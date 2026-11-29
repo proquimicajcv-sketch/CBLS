@@ -22,6 +22,7 @@ import { CollectionModule } from './components/CollectionModule';
 import { DashboardModule } from './components/DashboardModule';
 import { ExpressSightingModal } from './components/ExpressSightingModal';
 import { GisMapModule } from './components/GisMapModule';
+import { ModuleWildlifeBanner } from './components/ModuleWildlifeBanner';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { QuickTourModal } from './components/QuickTourModal';
 import { RankUpCelebrationModal } from './components/RankUpCelebrationModal';
@@ -568,13 +569,15 @@ export default function App() {
         )}
 
         {/* Main Active Module Workspace */}
-        <main
-          className={
-            activeModule === 'portada'
-              ? 'mx-auto max-w-[90rem]'
-              : 'mx-auto max-w-[90rem] px-4 pt-5 sm:px-6 sm:pt-6'
-          }
-        >
+        <main className="mx-auto max-w-[90rem]">
+          {activeModule !== 'portada' && (
+            <ModuleWildlifeBanner
+              moduleId={activeModule}
+              speciesCount={store.species.length}
+              sightingsCount={store.sightings.length}
+            />
+          )}
+
           {activeModule === 'portada' && (
             <DashboardModule
               species={store.species}
@@ -609,7 +612,9 @@ export default function App() {
             />
           )}
 
-          {activeModule === 'fichas' && (
+          {activeModule !== 'portada' && (
+            <div className="px-4 pt-5 sm:px-6 sm:pt-6">
+              {activeModule === 'fichas' && (
             <CatalogModule
               species={store.species}
               sightings={store.sightings}
@@ -691,6 +696,8 @@ export default function App() {
               onImportJson={store.importBackupJson}
               onResetAllDataToZero={store.resetAllDataToZero}
             />
+          )}
+            </div>
           )}
         </main>
 
