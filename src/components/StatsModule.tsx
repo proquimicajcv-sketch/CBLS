@@ -11,14 +11,16 @@ import {
   TAXON_COLOR_MAP,
   TAXON_GROUPS,
 } from '../utils/ecology';
+import { formatElevationAmplitude } from '../utils/fieldGuide';
 import { buildBrigadistaLeaderboard } from '../utils/ranks';
-import { BrigadistaLeaderboard } from './BrigadistaBadges';
+import { BrigadeChallengeCard, BrigadistaLeaderboard } from './BrigadistaBadges';
 import { Button, Surface } from './ui';
 
 interface StatsModuleProps {
   species: SpeciesRecord[];
   sightings: SightingEntry[];
   currentUser?: UserSession | null;
+  onOpenExpress?: () => void;
 }
 
 function computeDiversityMetrics(sightings: SightingEntry[]): {
@@ -64,6 +66,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
   species,
   sightings,
   currentUser,
+  onOpenExpress,
 }) => {
   const [copiedCsv, setCopiedCsv] = useState<boolean>(false);
 
@@ -74,6 +77,16 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
 
   const diversity = useMemo(
     () => computeDiversityMetrics(sightings),
+    [sightings],
+  );
+
+  const elevationDisplay = useMemo(
+    () => formatElevationAmplitude(sightings),
+    [sightings],
+  );
+
+  const totalIndividualsCount = useMemo(
+    () => sightings.reduce((sum, s) => sum + s.individualCount, 0),
     [sightings],
   );
 
@@ -214,12 +227,18 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
           </p>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="font-display text-3xl font-bold tabular-nums text-foreground">
-              {diversity.shannonH.toFixed(2)}
+              {diversity.observedRichness === 0
+                ? 'Sin datos aún'
+                : diversity.shannonH.toFixed(2)}
             </span>
-            <span className="font-mono text-xs text-secondary">nats</span>
+            {diversity.observedRichness > 0 && (
+              <span className="font-mono text-xs text-secondary">nats</span>
+            )}
           </div>
           <p className="mt-1.5 text-xs text-muted">
-            Sobre N = {sightings.reduce((s, o) => s + o.individualCount, 0)} individuos en S = {diversity.observedRichness} especies
+            {diversity.observedRichness === 0
+              ? 'Registra avistamientos en campo para calcular diversidad'
+              : `Sobre N = ${totalIndividualsCount.toLocaleString('es-CR')} individuo${totalIndividualsCount === 1 ? '' : 's'} en S = ${diversity.observedRichness} especie${diversity.observedRichness === 1 ? '' : 's'}`}
           </p>
         </div>
 
@@ -229,12 +248,22 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
           </p>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="font-display text-3xl font-bold tabular-nums text-foreground">
-              {diversity.pielouJ.toFixed(2)}
+              {diversity.observedRichness === 0
+                ? 'Sin datos aún'
+                : diversity.observedRichness === 1
+                  ? 'Dato único'
+                  : diversity.pielouJ.toFixed(2)}
             </span>
-            <span className="font-mono text-xs text-muted">escala 0–1</span>
+            {diversity.observedRichness > 1 && (
+              <span className="font-mono text-xs text-muted">escala 0–1</span>
+            )}
           </div>
           <p className="mt-1.5 text-xs text-muted">
-            Uniformidad relativa entre especies
+            {diversity.observedRichness === 0
+              ? 'Uniformidad relativa entre especies observadas'
+              : diversity.observedRichness === 1
+                ? 'Requiere al menos 2 especies distintas para comparar uniformidad'
+                : 'Uniformidad relativa entre especies registradas'}
           </p>
         </div>
 
@@ -242,21 +271,28 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
           <p className="text-xs font-medium text-muted">
             Amplitud altitudinal
           </p>
-          <div className="mt-2 flex items-baseline gap-2">
+          <div className="mt-2 flex flex-wrap items-baseline gap-2">
             <span className="font-display text-3xl font-bold tabular-nums text-primary">
-              {sightings.length > 0
-                ? `${Math.min(...sightings.map((s) => s.elevationM))}–${Math.max(
-                    ...sightings.map((s) => s.elevationM),
-                  )}`
-                : '0'}
+              {elevationDisplay.mainText}
             </span>
-            <span className="font-mono text-xs text-muted">m s.n.m.</span>
+            {elevationDisplay.unitText && (
+              <span className="font-mono text-xs text-muted">
+                {elevationDisplay.unitText}
+                {elevationDisplay.isSinglePoint ? ' (dato único)' : ''}
+              </span>
+            )}
           </div>
           <p className="mt-1.5 text-xs text-muted">
-            Rango registrado en campo
+            {elevationDisplay.helperText}
           </p>
         </div>
       </Surface>
+
+      {/* Active Collective Brigade Challenge */}
+      <BrigadeChallengeCard
+        sightings={sightings}
+        onQuickExpress={onOpenExpress}
+      />
 
       {/* Real-Time Brigadista Ranking + 13 Badges Showcase */}
       <BrigadistaLeaderboard

@@ -13,12 +13,19 @@ import {
   TAXON_COLOR_MAP,
   TAXON_GROUPS,
 } from '../utils/ecology';
+import {
+  getSpeciesQuickRole,
+  HABITAT_QUICK_FILTERS,
+  speciesMatchesHabitat,
+  type HabitatQuickFilterId,
+} from '../utils/fieldGuide';
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
 interface CollectionModuleProps {
   species: SpeciesRecord[];
   sightings: SightingEntry[];
   currentUser: UserSession | null;
+  communityMode?: boolean;
   onOpenSpeciesDetail: (speciesId: string) => void;
   onQuickSighting: (speciesId: string) => void;
   onOpenNewSpecies: () => void;
@@ -29,6 +36,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
   species,
   sightings,
   currentUser,
+  communityMode = false,
   onOpenSpeciesDetail,
   onQuickSighting,
   onOpenNewSpecies,
@@ -37,6 +45,8 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
   const [selectedTaxon, setSelectedTaxon] = useState<TaxonGroup | 'Todos'>(
     'Todos',
   );
+  const [habitatFilter, setHabitatFilter] =
+    useState<HabitatQuickFilterId>('todos');
   const [curationFilter, setCurationFilter] = useState<CurationStatus | 'Todos'>(
     'Todos',
   );
@@ -76,6 +86,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
     const normalized = query.trim().toLowerCase();
     return species.filter((sp) => {
       if (selectedTaxon !== 'Todos' && sp.taxon !== selectedTaxon) return false;
+      if (!speciesMatchesHabitat(sp, habitatFilter)) return false;
       if (curationFilter !== 'Todos' && sp.curationStatus !== curationFilter)
         return false;
       if (!normalized) return true;
@@ -88,10 +99,11 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
         (sp.botanicalGroup || '').toLowerCase().includes(normalized) ||
         (sp.locality || '').toLowerCase().includes(normalized) ||
         sp.catalogCode.toLowerCase().includes(normalized) ||
-        zoneName.includes(normalized)
+        zoneName.includes(normalized) ||
+        getSpeciesQuickRole(sp).toLowerCase().includes(normalized)
       );
     });
-  }, [species, selectedTaxon, curationFilter, query]);
+  }, [species, selectedTaxon, habitatFilter, curationFilter, query]);
 
   return (
     <div className="space-y-6">
@@ -161,8 +173,32 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
         </div>
       </Surface>
 
-      {/* Search Bar & Curation Filter */}
-      <Surface className="p-4">
+      {/* Search Bar, Habitat Quick Guide & Curation Filter */}
+      <Surface className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs font-medium text-emerald-300/85">
+            ¿Dónde lo viste?:
+          </span>
+          {HABITAT_QUICK_FILTERS.map((h) => {
+            const active = habitatFilter === h.id;
+            return (
+              <button
+                key={h.id}
+                type="button"
+                onClick={() => setHabitatFilter(h.id)}
+                title={h.hint}
+                className={`min-h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                  active
+                    ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                    : 'border-emerald-900/80 bg-[#0b1f18] text-emerald-200/80 hover:border-emerald-600/60 hover:text-white'
+                }`}
+              >
+                {h.label}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
           <div className="relative md:col-span-7">
             <label htmlFor="collection-search" className="sr-only">
@@ -304,7 +340,8 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                     </div>
 
                     <p className="line-clamp-2 text-xs leading-relaxed text-foreground/85">
-                      {sp.ecology.chromaticsAnatomy || 'Especie de muestra en catálogo CBLS.'}
+                      <span className="font-semibold text-emerald-300">Dato clave:</span>{' '}
+                      {getSpeciesQuickRole(sp)}
                     </p>
 
                     <div className="pt-1 font-mono text-xs text-muted">
@@ -343,7 +380,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {currentUser?.isAdmin && (
+                    {currentUser?.isAdmin && !communityMode && (
                       <button
                         type="button"
                         title="Eliminar especie (requiere código personal)"

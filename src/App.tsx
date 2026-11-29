@@ -4,12 +4,15 @@ import {
   BookOpen,
   Compass,
   Database,
+  HelpCircle,
   Home,
   Layers,
   Plus,
   UserCheck,
+  Users,
   Wifi,
   WifiOff,
+  Zap,
 } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import { AdminPinModal } from './components/AdminPinModal';
@@ -17,14 +20,28 @@ import { BackupModule } from './components/BackupModule';
 import { CatalogModule } from './components/CatalogModule';
 import { CollectionModule } from './components/CollectionModule';
 import { DashboardModule } from './components/DashboardModule';
+import { ExpressSightingModal } from './components/ExpressSightingModal';
 import { GisMapModule } from './components/GisMapModule';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { QuickTourModal } from './components/QuickTourModal';
+import { RankUpCelebrationModal } from './components/RankUpCelebrationModal';
+import { ShareSightingModal } from './components/ShareSightingModal';
 import { SightingModal } from './components/SightingModal';
 import { StatsModule } from './components/StatsModule';
 import { Button } from './components/ui';
 import { UserSessionModal } from './components/UserSessionModal';
-import { useCblsStore } from './hooks/useCblsStore';
-import type { AppModuleId, HoldridgeZoneId, SightingEntry } from './types/cbls';
+import { useCblsStore, type SightingMediaInput } from './hooks/useCblsStore';
+import type {
+  AppModuleId,
+  HoldridgeZoneId,
+  SightingEntry,
+  SpeciesRecord,
+} from './types/cbls';
+import {
+  calcularRangoBrigadista,
+  countSightingsForObserver,
+  type RangoCBLS,
+} from './utils/ranks';
 
 const LEFT_NAV_ITEMS: Array<{
   id: AppModuleId;
@@ -62,6 +79,66 @@ export default function App() {
   const [userSessionModalOpen, setUserSessionModalOpen] = useState<boolean>(
     () => !store.userSession,
   );
+
+  // View Mode: Brigadista (full) vs Comunidad / Explorar (simplified)
+  const [viewMode, setViewMode] = useState<'brigadista' | 'comunidad'>(() => {
+    try {
+      const saved = window.localStorage.getItem('cbls_view_mode_v1');
+      return saved === 'comunidad' ? 'comunidad' : 'brigadista';
+    } catch {
+      return 'brigadista';
+    }
+  });
+
+  const handleChangeViewMode = useCallback((next: 'brigadista' | 'comunidad') => {
+    setViewMode(next);
+    try {
+      window.localStorage.setItem('cbls_view_mode_v1', next);
+    } catch {
+      // ignore storage errors
+    }
+    if (next === 'comunidad') {
+      setActiveModule((curr) => (curr === 'respaldo' ? 'portada' : curr));
+    }
+  }, []);
+
+  // Guided 3-step quick tour & first-visit banner
+  const [quickTourOpen, setQuickTourOpen] = useState<boolean>(false);
+  const [showTourBanner, setShowTourBanner] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('cbls_tour_seen_v1') !== '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const dismissTourBanner = useCallback(() => {
+    setShowTourBanner(false);
+    try {
+      window.localStorage.setItem('cbls_tour_seen_v1', '1');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Express capture modal (15 s field mode)
+  const [expressModalOpen, setExpressModalOpen] = useState<boolean>(false);
+  const [expressSpeciesId, setExpressSpeciesId] = useState<string | undefined>(
+    undefined,
+  );
+
+  // Rank-up celebration modal
+  const [rankUpCelebration, setRankUpCelebration] = useState<{
+    memberName: string;
+    newRank: RangoCBLS;
+    totalSightings: number;
+  } | null>(null);
+
+  // Shareable sighting card modal
+  const [shareSightingState, setShareSightingState] = useState<{
+    sighting: SightingEntry;
+    species: SpeciesRecord | null;
+  } | null>(null);
 
   // Sighting modal states
   const [sightingModalOpen, setSightingModalOpen] = useState<boolean>(false);
@@ -171,6 +248,45 @@ export default function App() {
       setSightingModalOpen(true);
     },
     [store.userSession],
+  );
+
+  const handleOpenExpressSighting = useCallback(
+    (speciesId?: string) => {
+      if (!store.userSession) {
+        setUserSessionModalOpen(true);
+        return;
+      }
+      setExpressSpeciesId(speciesId ?? selectedSpeciesId ?? store.species[0]?.id);
+      setExpressModalOpen(true);
+    },
+    [selectedSpeciesId, store.species, store.userSession],
+  );
+
+  const handleAddSightingWithRankCheck = useCallback(
+    async (
+      entry: Omit<SightingEntry, 'id' | 'occurrenceId' | 'synced' | 'createdAt'>,
+      mediaInput?: SightingMediaInput,
+    ) => {
+      const observerName = entry.observer || store.userSession?.observerName || '';
+      const beforeCount = countSightingsForObserver(store.sightings, observerName);
+      const beforeProgress = calcularRangoBrigadista(beforeCount);
+
+      await store.addSighting(entry, mediaInput);
+
+      const afterCount = beforeCount + 1;
+      const afterProgress = calcularRangoBrigadista(afterCount);
+      if (
+        observerName &&
+        (beforeCount === 0 || afterProgress.actual.nivel > beforeProgress.actual.nivel)
+      ) {
+        setRankUpCelebration({
+          memberName: observerName,
+          newRank: afterProgress.actual,
+          totalSightings: afterCount,
+        });
+      }
+    },
+    [store],
   );
 
   const handleEditSighting = useCallback(
@@ -299,35 +415,73 @@ export default function App() {
                   title="Cambiar persona o código de acceso"
                 >
                   <UserCheck className="h-3.5 w-3.5 text-primary" />
-                  <span className="max-w-[140px] truncate font-medium">
+                  <span className="max-w-[130px] truncate font-medium">
                     {store.userSession?.observerName || 'Identificarme'}
                   </span>
-                  {store.userSession?.isAdmin && (
+                  {store.userSession?.isAdmin && viewMode === 'brigadista' && (
                     <span className="font-mono font-semibold text-primary">
                       · Admin
                     </span>
                   )}
                 </button>
 
-                <PWAInstallButton />
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleChangeViewMode(
+                      viewMode === 'brigadista' ? 'comunidad' : 'brigadista',
+                    )
+                  }
+                  title="Cambiar entre vista Brigadista y Comunidad / Explorar"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-[#061810] px-2.5 text-xs font-medium text-emerald-200 hover:border-primary/50"
+                >
+                  <Users className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>{viewMode === 'comunidad' ? 'Comunidad' : 'Brigadista'}</span>
+                </button>
 
                 <button
                   type="button"
-                  onClick={() => setActiveModule('respaldo')}
-                  className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-[#061810] px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/50"
+                  onClick={() => {
+                    dismissTourBanner();
+                    setQuickTourOpen(true);
+                  }}
+                  title="Guía rápida (30 segundos)"
+                  aria-label="Abrir guía rápida"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-[#061810] text-emerald-200 hover:border-primary/50 hover:text-white"
                 >
-                  {store.effectiveOffline ? (
-                    <>
-                      <WifiOff className="h-3.5 w-3.5 text-coral" />
-                      <span className="text-coral">Offline</span>
-                    </>
-                  ) : (
-                    <>
-                      <Wifi className="h-3.5 w-3.5 text-primary" />
-                      <span className="text-primary">En vivo</span>
-                    </>
-                  )}
+                  <HelpCircle className="h-4 w-4" />
                 </button>
+
+                <PWAInstallButton />
+
+                {viewMode === 'brigadista' && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule('respaldo')}
+                    className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-[#061810] px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/50"
+                  >
+                    {store.effectiveOffline ? (
+                      <>
+                        <WifiOff className="h-3.5 w-3.5 text-coral" />
+                        <span className="text-coral">Offline</span>
+                      </>
+                    ) : (
+                      <>
+                        <Wifi className="h-3.5 w-3.5 text-primary" />
+                        <span className="text-primary">En vivo</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                <Button
+                  tone="secondary"
+                  onClick={() => handleOpenExpressSighting()}
+                  className="min-h-9 px-3 text-xs"
+                >
+                  <Zap className="h-3.5 w-3.5 text-emerald-300" />
+                  Express
+                </Button>
 
                 <Button
                   tone="primary"
@@ -428,18 +582,30 @@ export default function App() {
               changeLogs={store.changeLogs}
               totalIndividuals={store.totalIndividuals}
               currentUser={store.userSession}
+              viewMode={viewMode}
+              onChangeViewMode={handleChangeViewMode}
               effectiveOffline={store.effectiveOffline}
               wsConnected={store.wsConnected}
               pendingSyncCount={store.pendingSyncCount}
               checksum={store.checksum}
               pwaInstallSlot={<PWAInstallButton />}
+              showTourBanner={showTourBanner}
+              onDismissTourBanner={dismissTourBanner}
+              onOpenQuickTour={() => {
+                dismissTourBanner();
+                setQuickTourOpen(true);
+              }}
               onRequestUserSession={() => setUserSessionModalOpen(true)}
               onNavigate={setActiveModule}
               onOpenSpeciesDetail={handleOpenSpeciesDetail}
               onOpenNewSpecies={handleOpenNewSpecies}
               onQuickSighting={handleQuickSighting}
+              onOpenExpressSighting={handleOpenExpressSighting}
               onEditSighting={handleEditSighting}
               onDeleteSighting={requestDeleteSighting}
+              onShareSighting={(sighting, sp) =>
+                setShareSightingState({ sighting, species: sp })
+              }
             />
           )}
 
@@ -451,6 +617,7 @@ export default function App() {
               startInCreateMode={startCatalogInCreate}
               autoOpenDetail={autoOpenSpeciesModal}
               currentUser={store.userSession}
+              communityMode={viewMode === 'comunidad'}
               onRequestUserSession={() => setUserSessionModalOpen(true)}
               onSelectSpecies={setSelectedSpeciesId}
               onClearCreateMode={handleClearCreateMode}
@@ -460,6 +627,9 @@ export default function App() {
               onQuickSighting={handleQuickSighting}
               onEditSighting={handleEditSighting}
               onDeleteSighting={requestDeleteSighting}
+              onShareSighting={(sighting, sp) =>
+                setShareSightingState({ sighting, species: sp })
+              }
             />
           )}
 
@@ -480,6 +650,7 @@ export default function App() {
               species={store.species}
               sightings={store.sightings}
               currentUser={store.userSession}
+              communityMode={viewMode === 'comunidad'}
               onOpenSpeciesDetail={handleOpenSpeciesDetail}
               onQuickSighting={handleQuickSighting}
               onOpenNewSpecies={handleOpenNewSpecies}
@@ -492,10 +663,11 @@ export default function App() {
               species={store.species}
               sightings={store.sightings}
               currentUser={store.userSession}
+              onOpenExpress={() => handleOpenExpressSighting()}
             />
           )}
 
-          {activeModule === 'respaldo' && (
+          {activeModule === 'respaldo' && viewMode === 'brigadista' && (
             <BackupModule
               species={store.species}
               sightings={store.sightings}
@@ -527,24 +699,42 @@ export default function App() {
           aria-label="Navegación principal de módulos CBLS"
           className="fixed inset-x-0 bottom-0 z-40 border-t border-primary/20 bg-[#04120C]/94 px-2 py-1.5 backdrop-blur-md"
         >
-          <ul className="mx-auto grid max-w-4xl grid-cols-7 items-center gap-1">
+          <ul
+            className={`mx-auto grid max-w-4xl items-center gap-1 ${
+              viewMode === 'comunidad' ? 'grid-cols-6' : 'grid-cols-7'
+            }`}
+          >
             {LEFT_NAV_ITEMS.map(renderNavButton)}
 
             <li className="flex justify-center">
               <button
                 type="button"
                 aria-label="Registrar avistamiento rápido"
-                title="Registrar avistamiento en campo"
-                onClick={() => handleQuickSighting()}
+                title="Captura Express en campo"
+                onClick={() => handleOpenExpressSighting()}
                 className="flex h-11 w-11 items-center justify-center rounded-full border border-primary/50 bg-[#0B2D1F] text-primary transition-transform hover:scale-105 hover:bg-primary hover:text-primary-foreground active:scale-95 focus-visible:outline-2 focus-visible:outline-primary"
               >
                 <Plus className="h-5 w-5" />
               </button>
             </li>
 
-            {RIGHT_NAV_ITEMS.map(renderNavButton)}
+            {(viewMode === 'comunidad'
+              ? RIGHT_NAV_ITEMS.filter((i) => i.id !== 'respaldo')
+              : RIGHT_NAV_ITEMS
+            ).map(renderNavButton)}
           </ul>
         </nav>
+
+        {/* Express 15-Second Field Capture Modal */}
+        <ExpressSightingModal
+          open={expressModalOpen}
+          speciesList={store.species}
+          initialSpeciesId={expressSpeciesId}
+          currentUser={store.userSession}
+          onRequestUserSession={() => setUserSessionModalOpen(true)}
+          onClose={() => setExpressModalOpen(false)}
+          onSave={handleAddSightingWithRankCheck}
+        />
 
         {/* Modal for Georeferenced Sighting Registration & Admin Editing */}
         <SightingModal
@@ -563,9 +753,38 @@ export default function App() {
             if (editingSighting) {
               await store.updateSighting(editingSighting.id, entry, mediaInput);
             } else {
-              await store.addSighting(entry, mediaInput);
+              await handleAddSightingWithRankCheck(entry, mediaInput);
             }
           }}
+        />
+
+        {/* Rank-Up Celebration Modal */}
+        <RankUpCelebrationModal
+          open={Boolean(rankUpCelebration)}
+          memberName={rankUpCelebration?.memberName ?? ''}
+          newRank={rankUpCelebration?.newRank ?? null}
+          totalSightings={rankUpCelebration?.totalSightings ?? 0}
+          onClose={() => setRankUpCelebration(null)}
+        />
+
+        {/* Shareable Sighting Visual Card Modal */}
+        <ShareSightingModal
+          open={Boolean(shareSightingState)}
+          sighting={shareSightingState?.sighting ?? null}
+          species={shareSightingState?.species ?? null}
+          allSightings={store.sightings}
+          onClose={() => setShareSightingState(null)}
+        />
+
+        {/* 3-Step Quick Onboarding Tour Modal */}
+        <QuickTourModal
+          open={quickTourOpen}
+          speciesCount={store.species.length}
+          onClose={() => {
+            dismissTourBanner();
+            setQuickTourOpen(false);
+          }}
+          onStartExpress={() => handleOpenExpressSighting()}
         />
 
         {/* Global Security Gate: Personal Admin Code Required for Every Deletion */}

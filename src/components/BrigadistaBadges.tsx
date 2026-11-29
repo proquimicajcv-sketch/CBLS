@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Crown,
+  Flag,
   Lock,
   Sparkles,
   Trophy,
@@ -11,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { SightingEntry, SpeciesRecord, UserSession } from '../types/cbls';
+import { computeBrigadeChallenge } from '../utils/fieldGuide';
 import {
   buildBrigadistaLeaderboard,
   calcularRangoBrigadista,
@@ -728,3 +730,74 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
     </div>
   );
 };
+
+export const BrigadeChallengeCard: React.FC<{
+  sightings: SightingEntry[];
+  onQuickExpress?: () => void;
+}> = ({ sightings, onQuickExpress }) => {
+  const challenge = useMemo(
+    () => computeBrigadeChallenge(sightings),
+    [sightings],
+  );
+
+  return (
+    <div className="rounded-2xl border border-emerald-800/70 bg-[#091a14] p-4 text-emerald-50">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/15 text-emerald-300">
+            <Flag className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+              {challenge.title} · {challenge.periodLabel}
+            </p>
+            <p className="text-xs text-emerald-200/85">
+              {challenge.encouragement}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="text-right font-mono">
+            <span className="text-base font-bold tabular-nums text-white">
+              {challenge.currentCount}
+            </span>
+            <span className="text-xs text-emerald-300/75">
+              /{challenge.targetCount}
+            </span>
+          </div>
+          {onQuickExpress && (
+            <button
+              type="button"
+              onClick={onQuickExpress}
+              className="min-h-8 shrink-0 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+            >
+              Sumar registro
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-3 h-2 w-full overflow-hidden rounded-full border border-emerald-900 bg-[#05100c]">
+        <div
+          className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-green-300 transition-all duration-500"
+          style={{ width: `${Math.max(challenge.currentCount > 0 ? 6 : 0, challenge.progressPct)}%` }}
+        />
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-300/75">
+        <span>
+          {challenge.activeBrigadistas}{' '}
+          {challenge.activeBrigadistas === 1 ? 'brigadista activo' : 'brigadistas activos'} esta semana
+          {challenge.cantonsCovered.length > 0
+            ? ` · Sectores: ${challenge.cantonsCovered.join(', ')}`
+            : ' · Tarrazú, Dota y León Cortés'}
+        </span>
+        <span className="font-mono font-semibold tabular-nums text-emerald-200">
+          {challenge.progressPct}%
+        </span>
+      </div>
+    </div>
+  );
+};
+

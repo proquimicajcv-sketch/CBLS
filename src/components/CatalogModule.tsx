@@ -13,6 +13,7 @@ import {
   PawPrint,
   Plus,
   Search,
+  Share2,
   Square,
   Trash2,
   Volume2,
@@ -41,6 +42,15 @@ import {
   playBioacousticPreview,
   TAXON_GROUPS,
 } from '../utils/ecology';
+import {
+  ENCOUNTER_QUICK_FILTERS,
+  getSpeciesQuickRole,
+  HABITAT_QUICK_FILTERS,
+  speciesMatchesEncounter,
+  speciesMatchesHabitat,
+  type EncounterQuickFilterId,
+  type HabitatQuickFilterId,
+} from '../utils/fieldGuide';
 import { idbGetMediaCapture } from '../utils/indexedDb';
 import { AdminPinModal } from './AdminPinModal';
 import {
@@ -60,6 +70,7 @@ interface CatalogModuleProps {
   startInCreateMode: boolean;
   autoOpenDetail?: boolean;
   currentUser: UserSession | null;
+  communityMode?: boolean;
   onRequestUserSession: () => void;
   onSelectSpecies: (id: string) => void;
   onClearCreateMode: () => void;
@@ -69,6 +80,7 @@ interface CatalogModuleProps {
   onQuickSighting: (speciesId: string) => void;
   onEditSighting: (sighting: SightingEntry) => void;
   onDeleteSighting: (sightingId: string) => Promise<boolean> | void;
+  onShareSighting?: (sighting: SightingEntry, species: SpeciesRecord | null) => void;
 }
 
 const IUCN_OPTIONS: { code: IucnCategory; label: string }[] = [
@@ -142,6 +154,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   startInCreateMode,
   autoOpenDetail = false,
   currentUser,
+  communityMode = false,
   onRequestUserSession,
   onSelectSpecies,
   onClearCreateMode,
@@ -151,11 +164,12 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   onQuickSighting,
   onEditSighting,
   onDeleteSighting,
+  onShareSighting,
 }) => {
   const activeSpecies =
     species.find((s) => s.id === selectedSpeciesId) ?? species[0] ?? null;
 
-  const isAdmin = Boolean(currentUser?.isAdmin);
+  const isAdmin = Boolean(currentUser?.isAdmin) && !communityMode;
   const [mode, setMode] = useState<'view' | 'edit' | 'create'>(
     isAdmin && startInCreateMode ? 'create' : 'view',
   );
@@ -182,6 +196,10 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   );
   const [listQuery, setListQuery] = useState<string>('');
   const [taxonFilter, setTaxonFilter] = useState<TaxonGroup | 'Todos'>('Todos');
+  const [habitatFilter, setHabitatFilter] =
+    useState<HabitatQuickFilterId>('todos');
+  const [encounterFilter, setEncounterFilter] =
+    useState<EncounterQuickFilterId>('todos');
 
   // Admin PIN Protection states (for editing/creating when not logged in as admin)
   const [adminPinModalOpen, setAdminPinModalOpen] = useState(false);
@@ -196,16 +214,25 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     const q = listQuery.trim().toLowerCase();
     return species.filter((sp) => {
       if (taxonFilter !== 'Todos' && sp.taxon !== taxonFilter) return false;
+      if (!speciesMatchesHabitat(sp, habitatFilter)) return false;
+      if (!speciesMatchesEncounter(sp, encounterFilter)) return false;
       if (!q) return true;
       return (
         sp.commonName.toLowerCase().includes(q) ||
         sp.scientificName.toLowerCase().includes(q) ||
         sp.catalogCode.toLowerCase().includes(q) ||
         sp.taxon.toLowerCase().includes(q) ||
-        (sp.botanicalGroup || '').toLowerCase().includes(q)
+        (sp.botanicalGroup || '').toLowerCase().includes(q) ||
+        getSpeciesQuickRole(sp).toLowerCase().includes(q)
       );
     });
-  }, [species, listQuery, taxonFilter]);
+  }, [species, listQuery, taxonFilter, habitatFilter, encounterFilter]);
+
+  const hasQuickGuideFilters =
+    habitatFilter !== 'todos' ||
+    encounterFilter !== 'todos' ||
+    taxonFilter !== 'Todos' ||
+    listQuery.trim().length > 0;
 
   const handleCloseModal = useCallback(() => {
     if (stopAudio) {
@@ -613,49 +640,121 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
         </div>
 
         {species.length > 0 && (
-          <div className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-12 sm:px-5">
-            <div className="relative sm:col-span-8">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-              <input
-                type="search"
-                placeholder="Filtrar lista (nombre común, científico, familia o código)..."
-                value={listQuery}
-                onChange={(e) => setListQuery(e.target.value)}
-                className={`${inputClassName} min-h-10 pl-9 pr-9 text-xs sm:text-sm`}
-              />
-              {listQuery && (
-                <button
-                  type="button"
-                  aria-label="Limpiar filtro"
-                  onClick={() => setListQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-foreground"
+          <div className="space-y-3.5 p-3.5 sm:px-5 sm:py-4">
+            {/* Search + Taxon */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+              <div className="relative sm:col-span-8">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                <input
+                  type="search"
+                  placeholder="Filtrar lista (nombre común, científico, rol ecológico o código)..."
+                  value={listQuery}
+                  onChange={(e) => setListQuery(e.target.value)}
+                  className={`${inputClassName} min-h-10 pl-9 pr-9 text-xs sm:text-sm`}
+                />
+                {listQuery && (
+                  <button
+                    type="button"
+                    aria-label="Limpiar filtro"
+                    onClick={() => setListQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-foreground"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              <div className="sm:col-span-4">
+                <select
+                  aria-label="Filtrar por grupo taxonómico"
+                  value={taxonFilter}
+                  onChange={(e) => setTaxonFilter(e.target.value as TaxonGroup | 'Todos')}
+                  className={`${inputClassName} min-h-10 text-xs sm:text-sm`}
                 >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
+                  <option value="Todos">Todos los grupos ({species.length})</option>
+                  {TAXON_GROUPS.map((group) => {
+                    const count = species.filter((s) => s.taxon === group).length;
+                    return (
+                      <option key={group} value={group}>
+                        {group === 'Plantas'
+                          ? 'Plantas / Flora'
+                          : group === 'Hongos'
+                            ? 'Hongos / Fungi'
+                            : group}{' '}
+                        ({count})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
             </div>
-            <div className="sm:col-span-4">
-              <select
-                aria-label="Filtrar por grupo taxonómico"
-                value={taxonFilter}
-                onChange={(e) => setTaxonFilter(e.target.value as TaxonGroup | 'Todos')}
-                className={`${inputClassName} min-h-10 text-xs sm:text-sm`}
-              >
-                <option value="Todos">Todos los grupos ({species.length})</option>
-                {TAXON_GROUPS.map((group) => {
-                  const count = species.filter((s) => s.taxon === group).length;
+
+            {/* Guía Visual Rápida: "¿Qué acabo de ver?" */}
+            <div className="space-y-2.5 rounded-xl border border-emerald-900/70 bg-[#071711] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-emerald-200">
+                  Guía rápida · ¿Qué acabo de ver?{' '}
+                  <span className="font-normal text-emerald-300/75">
+                    ({filteredListSpecies.length} de {species.length} especies)
+                  </span>
+                </p>
+                {hasQuickGuideFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setListQuery('');
+                      setTaxonFilter('Todos');
+                      setHabitatFilter('todos');
+                      setEncounterFilter('todos');
+                    }}
+                    className="text-xs font-medium text-emerald-300 underline hover:text-white"
+                  >
+                    Limpiar filtros
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[11px] text-emerald-300/70">Hábitat:</span>
+                {HABITAT_QUICK_FILTERS.map((h) => {
+                  const active = habitatFilter === h.id;
                   return (
-                    <option key={group} value={group}>
-                      {group === 'Plantas'
-                        ? 'Plantas / Flora'
-                        : group === 'Hongos'
-                          ? 'Hongos / Fungi'
-                          : group}{' '}
-                      ({count})
-                    </option>
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => setHabitatFilter(h.id)}
+                      title={h.hint}
+                      className={`min-h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                        active
+                          ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                          : 'border-emerald-900/80 bg-[#0b1f18] text-emerald-200/80 hover:border-emerald-600/60 hover:text-white'
+                      }`}
+                    >
+                      {h.label}
+                    </button>
                   );
                 })}
-              </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[11px] text-emerald-300/70">Encuentro:</span>
+                {ENCOUNTER_QUICK_FILTERS.map((enc) => {
+                  const active = encounterFilter === enc.id;
+                  return (
+                    <button
+                      key={enc.id}
+                      type="button"
+                      onClick={() => setEncounterFilter(enc.id)}
+                      className={`min-h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                        active
+                          ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                          : 'border-emerald-900/80 bg-[#0b1f18] text-emerald-200/80 hover:border-emerald-600/60 hover:text-white'
+                      }`}
+                    >
+                      {enc.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -686,6 +785,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
               onClick={() => {
                 setListQuery('');
                 setTaxonFilter('Todos');
+                setHabitatFilter('todos');
+                setEncounterFilter('todos');
               }}
               className="min-h-8 text-xs"
             >
@@ -746,6 +847,10 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     <p className="text-xs italic text-muted">
                       {sp.scientificName}
                       {sp.botanicalGroup ? ` · ${sp.botanicalGroup}` : ''}
+                    </p>
+                    <p className="mt-1 line-clamp-1 text-[11px] text-emerald-200/80">
+                      <span className="font-medium text-emerald-300">Rol ecológico:</span>{' '}
+                      {getSpeciesQuickRole(sp)}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
@@ -1106,26 +1211,38 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                           )}
                         </div>
 
-                        {currentUser?.isAdmin && (
-                          <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                          {onShareSighting && (
                             <button
                               type="button"
-                              onClick={() => onEditSighting(si)}
-                              className="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-2.5 py-1 text-xs font-medium text-secondary hover:bg-secondary/20"
+                              onClick={() => onShareSighting(si, activeSpecies)}
+                              className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25"
                             >
-                              <Edit3 className="h-3.5 w-3.5" />
-                              Editar
+                              <Share2 className="h-3.5 w-3.5" />
+                              Compartir hallazgo
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => void onDeleteSighting(si.id)}
-                              className="inline-flex items-center gap-1 rounded border border-coral/35 bg-coral/10 px-2.5 py-1 text-xs font-medium text-coral hover:bg-coral/20"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              Eliminar
-                            </button>
-                          </div>
-                        )}
+                          )}
+                          {isAdmin && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onEditSighting(si)}
+                                className="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-2.5 py-1 text-xs font-medium text-secondary hover:bg-secondary/20"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteSighting(si.id)}
+                                className="inline-flex items-center gap-1 rounded border border-coral/35 bg-coral/10 px-2.5 py-1 text-xs font-medium text-coral hover:bg-coral/20"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Eliminar
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     );
                   })}

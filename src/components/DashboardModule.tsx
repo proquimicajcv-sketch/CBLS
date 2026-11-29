@@ -6,16 +6,21 @@ import {
   Compass,
   Edit3,
   FilePlus2,
+  HelpCircle,
   History,
   LayoutGrid,
   Plus,
+  Share2,
   Square,
   Trash2,
   UserCheck,
+  Users,
   Video,
   Volume2,
   Wifi,
   WifiOff,
+  X,
+  Zap,
 } from 'lucide-react';
 import pumaBackdrop from '../assets/images/puma_hero_backdrop_1794610659168.jpg';
 import type {
@@ -30,8 +35,9 @@ import {
   HOLDRIDGE_ZONES,
   playBioacousticPreview,
 } from '../utils/ecology';
+import { formatElevationAmplitude } from '../utils/fieldGuide';
 import { countSightingsForObserver } from '../utils/ranks';
-import { BrigadistaRankCard } from './BrigadistaBadges';
+import { BrigadeChallengeCard, BrigadistaRankCard } from './BrigadistaBadges';
 import { Button, SpecimenImage, Surface } from './ui';
 
 interface DashboardModuleProps {
@@ -40,18 +46,25 @@ interface DashboardModuleProps {
   changeLogs: ChangeLogEntry[];
   totalIndividuals: number;
   currentUser: UserSession | null;
+  viewMode: 'brigadista' | 'comunidad';
+  onChangeViewMode: (mode: 'brigadista' | 'comunidad') => void;
   effectiveOffline: boolean;
   wsConnected: boolean;
   pendingSyncCount: number;
   checksum: string;
   pwaInstallSlot?: React.ReactNode;
+  showTourBanner?: boolean;
+  onDismissTourBanner?: () => void;
+  onOpenQuickTour: () => void;
   onRequestUserSession: () => void;
   onNavigate: (module: AppModuleId) => void;
   onOpenSpeciesDetail: (speciesId: string) => void;
   onOpenNewSpecies: () => void;
   onQuickSighting: (speciesId?: string) => void;
+  onOpenExpressSighting: (speciesId?: string) => void;
   onEditSighting: (sighting: SightingEntry) => void;
   onDeleteSighting: (sightingId: string) => Promise<boolean> | void;
+  onShareSighting: (sighting: SightingEntry, species: SpeciesRecord | null) => void;
 }
 
 export const DashboardModule: React.FC<DashboardModuleProps> = ({
@@ -60,19 +73,28 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   changeLogs,
   totalIndividuals,
   currentUser,
+  viewMode,
+  onChangeViewMode,
   effectiveOffline,
   wsConnected,
   pendingSyncCount,
   checksum,
   pwaInstallSlot,
+  showTourBanner = false,
+  onDismissTourBanner,
+  onOpenQuickTour,
   onRequestUserSession,
   onNavigate,
   onOpenSpeciesDetail,
   onOpenNewSpecies,
   onQuickSighting,
+  onOpenExpressSighting,
   onEditSighting,
   onDeleteSighting,
+  onShareSighting,
 }) => {
+  const isCommunityMode = viewMode === 'comunidad';
+  const elevationDisplay = formatElevationAmplitude(sightings);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [stopAudioFn, setStopAudioFn] = useState<(() => void) | null>(null);
   const [activityTab, setActivityTab] = useState<'sightings' | 'history'>(
@@ -198,13 +220,13 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                 </p>
               </div>
 
-              {/* Compact Status & Session Action Badges (Never displays access codes) */}
-              <div className="flex flex-wrap items-center gap-2.5">
+              {/* Compact Status, Role Switch & Tour Action Controls */}
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={onRequestUserSession}
                   title="Cambiar persona o código de acceso"
-                  className="inline-flex min-h-10 items-center gap-2.5 rounded-full border border-white/15 bg-[#070D0B]/75 px-3.5 py-1.5 text-left backdrop-blur-sm transition-colors hover:border-[#A7E8C3]/50"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-full border border-emerald-400/20 bg-[#071711]/85 px-3.5 py-1.5 text-left backdrop-blur-sm transition-colors hover:border-[#A7E8C3]/50"
                 >
                   <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-[#B8EBD0]">
                     <UserCheck className="h-3.5 w-3.5" />
@@ -215,57 +237,80 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     </span>
                     <span className="block text-xs font-semibold text-foreground">
                       {currentUser?.observerName || 'Identificarme'}
-                      {currentUser?.isAdmin ? ' · Admin' : ''}
+                      {currentUser?.isAdmin && !isCommunityMode ? ' · Admin' : ''}
                     </span>
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => onNavigate('respaldo')}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/15 bg-[#070D0B]/75 px-3.5 py-1.5 text-xs font-medium text-foreground backdrop-blur-sm transition-colors hover:border-[#A7E8C3]/50"
+                {/* Discrete Role Switch: Brigadista vs Comunidad / Explorar */}
+                <div
+                  role="group"
+                  aria-label="Modo de vista"
+                  className="inline-flex min-h-10 items-center rounded-full border border-emerald-400/20 bg-[#071711]/85 p-1 backdrop-blur-sm"
                 >
-                  <span
-                    aria-hidden="true"
-                    className={`h-2 w-2 rounded-full ${
-                      effectiveOffline
-                        ? 'bg-coral'
-                        : wsConnected
-                          ? 'bg-[#6EE7B7]'
-                          : 'bg-amber-300'
+                  <button
+                    type="button"
+                    onClick={() => onChangeViewMode('brigadista')}
+                    className={`rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                      !isCommunityMode
+                        ? 'bg-emerald-500/25 text-white'
+                        : 'text-emerald-200/75 hover:text-white'
                     }`}
-                  />
-                  <span>
-                    {effectiveOffline
-                      ? 'Modo Offline Autónomo'
-                      : wsConnected
-                        ? 'En vivo · Tiempo real activo'
-                        : 'Enlazando dispositivos...'}
-                  </span>
-                </button>
+                  >
+                    Brigadista
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeViewMode('comunidad')}
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                      isCommunityMode
+                        ? 'bg-emerald-500/25 text-white'
+                        : 'text-emerald-200/75 hover:text-white'
+                    }`}
+                  >
+                    <Users className="h-3 w-3" />
+                    Comunidad
+                  </button>
+                </div>
+
+                {!isCommunityMode && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('respaldo')}
+                    className="inline-flex min-h-10 items-center gap-2 rounded-full border border-emerald-400/20 bg-[#071711]/85 px-3.5 py-1.5 text-xs font-medium text-[#B8EBD0] backdrop-blur-sm transition-colors hover:border-[#A7E8C3]/50"
+                  >
+                    {effectiveOffline ? (
+                      <WifiOff className="h-3.5 w-3.5 text-coral" />
+                    ) : (
+                      <Wifi className="h-3.5 w-3.5 text-[#A7E8C3]" />
+                    )}
+                    <span>
+                      {effectiveOffline
+                        ? 'Offline autónomo'
+                        : pendingSyncCount > 0
+                          ? `${pendingSyncCount} en cola`
+                          : wsConnected
+                            ? 'En vivo · Sincronizado'
+                            : 'Enlazando…'}
+                    </span>
+                  </button>
+                )}
 
                 <button
                   type="button"
-                  onClick={() => onNavigate('respaldo')}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/15 bg-[#070D0B]/75 px-3.5 py-1.5 text-xs font-medium text-[#B8EBD0] backdrop-blur-sm transition-colors hover:border-[#A7E8C3]/50"
+                  onClick={onOpenQuickTour}
+                  title="Cómo usar en 30 segundos"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-emerald-400/25 bg-[#071711]/85 px-3.5 py-1.5 text-xs font-medium text-emerald-100 backdrop-blur-sm transition-colors hover:border-emerald-300/60 hover:text-white"
                 >
-                  {effectiveOffline ? (
-                    <WifiOff className="h-3.5 w-3.5 text-coral" />
-                  ) : (
-                    <Wifi className="h-3.5 w-3.5 text-[#A7E8C3]" />
-                  )}
-                  <span>
-                    {pendingSyncCount > 0
-                      ? `${pendingSyncCount} en cola · #${checksum.slice(0, 6)}`
-                      : `Sincronizado · #${checksum.slice(0, 6)}`}
-                  </span>
+                  <HelpCircle className="h-3.5 w-3.5 text-emerald-300" />
+                  Guía rápida
                 </button>
 
                 {pwaInstallSlot}
               </div>
 
-              {/* Hero Title & CBLS Scope Description */}
-              <div className="max-w-2xl space-y-2 pt-1">
+              {/* Hero Title, CBLS Scope Description & Primary Field Capture CTAs */}
+              <div className="max-w-2xl space-y-3 pt-1">
                 <h1 className="font-display text-4xl font-extrabold tracking-tight text-[#C7F2DA] drop-shadow-[0_2px_12px_rgba(0,0,0,0.85)] sm:text-6xl">
                   Bitácora CBLS
                 </h1>
@@ -280,29 +325,50 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                   <span className="italic text-[#B8EBD0]">Puma concolor</span>,
                   flora y fauna en Talamanca.
                 </p>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenExpressSighting()}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-300/60 bg-emerald-500 px-4 py-2 text-xs font-bold text-[#04140D] shadow-lg shadow-emerald-950/60 transition hover:bg-emerald-400 sm:text-sm"
+                  >
+                    <Zap className="h-4 w-4" />
+                    Captura Express (15 s)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onQuickSighting()}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-400/35 bg-[#091a14]/90 px-4 py-2 text-xs font-semibold text-emerald-100 backdrop-blur-sm transition hover:border-emerald-300/70 hover:bg-[#0d241c] sm:text-sm"
+                  >
+                    <Plus className="h-4 w-4 text-emerald-300" />
+                    + Avistamiento completo
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* Official Corredor Biológico Los Santos Logo */}
+            {/* Official Corredor Biológico Los Santos Logo — Harmonious Dark Emerald Frame */}
             <div className="shrink-0 self-start lg:self-center">
-              <div className="overflow-hidden rounded-2xl border border-white/25 bg-white/95 p-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.6)] sm:p-3">
-                <img
-                  src="/assets/aistudio/WhatsApp_Image_2026-11-12_at_10.43.47_e0604207.jpeg"
-                  alt="Logotipo del Corredor Biológico Los Santos"
-                  className="h-24 w-auto object-contain sm:h-28 lg:h-32"
-                />
+              <div className="rounded-2xl border border-emerald-400/25 bg-[#071711]/90 p-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)] backdrop-blur-md sm:p-3">
+                <div className="overflow-hidden rounded-xl bg-[#e9f5ee]/95 p-1.5 ring-1 ring-emerald-500/25">
+                  <img
+                    src="/assets/aistudio/WhatsApp_Image_2026-11-12_at_10.43.47_e0604207.jpeg"
+                    alt="Logotipo del Corredor Biológico Los Santos"
+                    className="h-24 w-auto object-contain mix-blend-multiply sm:h-28 lg:h-32"
+                  />
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Unified 3-Column Translucent Stat Strip so Puma Face stays visible */}
+          {/* Unified 3-Column Translucent Stat Strip with Safe Formatting */}
           <div className="grid grid-cols-1 divide-y divide-white/12 overflow-hidden rounded-xl border border-white/15 bg-[#050A08]/58 backdrop-blur-[2px] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             <div className="flex flex-col items-center justify-center px-4 py-6 text-center">
               <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-white/75">
                 Especies
               </span>
               <span className="mt-2 font-display text-4xl font-bold tabular-nums text-white drop-shadow sm:text-[2.75rem]">
-                {species.length}
+                {species.length.toLocaleString('es-CR')}
               </span>
               <span className="mt-1.5 text-[11px] text-white/75">
                 {faunaCount} fauna · {floraCount} flora · {fungiCount} hongos ·{' '}
@@ -315,10 +381,12 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                 Avistamientos
               </span>
               <span className="mt-2 font-display text-4xl font-bold tabular-nums text-white drop-shadow sm:text-[2.75rem]">
-                {sightings.length}
+                {sightings.length.toLocaleString('es-CR')}
               </span>
               <span className="mt-1.5 text-[11px] text-white/75">
-                IndexedDB autónomo · {HOLDRIDGE_ZONES.length} zonas Holdridge
+                {sightings.length === 0
+                  ? `Sin registros aún · ${HOLDRIDGE_ZONES.length} zonas Holdridge`
+                  : `Altitud: ${elevationDisplay.compactText}`}
               </span>
             </div>
 
@@ -327,10 +395,14 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                 Individuos
               </span>
               <span className="mt-2 font-display text-4xl font-bold tabular-nums text-white drop-shadow sm:text-[2.75rem]">
-                {totalIndividuals}
+                {totalIndividuals.toLocaleString('es-CR')}
               </span>
               <span className="mt-1.5 text-[11px] text-white/75">
-                especímenes contabilizados en sitio
+                {totalIndividuals === 0
+                  ? 'Sin especímenes registrados aún'
+                  : totalIndividuals === 1
+                    ? '1 espécimen contabilizado en sitio'
+                    : 'especímenes contabilizados en sitio'}
               </span>
             </div>
           </div>
@@ -532,8 +604,44 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
         </div>
       </section>
 
-      {/* Lower Workspace: Active Brigadista Rank + Recent Sightings / History + Holdridge Altitudinal Gradient */}
-      <div className="mx-auto max-w-6xl space-y-6 px-4 sm:px-6">
+      {/* Lower Workspace: First-Visit Tour Hint + Brigade Challenge + Active Brigadista Rank + Recent Sightings */}
+      <div className="mx-auto max-w-6xl space-y-5 px-4 sm:px-6">
+        {showTourBanner && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-[#0b1f18] px-4 py-3 text-emerald-50">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <HelpCircle className="h-4 w-4 shrink-0 text-emerald-300" />
+              <p className="text-xs text-emerald-100">
+                <strong className="font-semibold text-white">¿Primera vez en Bitácora CBLS?</strong>{' '}
+                Conoce cómo buscar especies, usar Captura Express y subir de rango en 30 segundos.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenQuickTour}
+                className="min-h-8 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-3 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30"
+              >
+                Ver guía (3 pasos)
+              </button>
+              {onDismissTourBanner && (
+                <button
+                  type="button"
+                  onClick={onDismissTourBanner}
+                  aria-label="Ocultar aviso de guía rápida"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-emerald-300/75 hover:bg-emerald-900/50 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <BrigadeChallengeCard
+          sightings={sightings}
+          onQuickExpress={() => onOpenExpressSighting()}
+        />
+
         <BrigadistaRankCard
           memberName={currentUser?.observerName || 'Brigadista CBLS'}
           totalSightings={
@@ -750,28 +858,39 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                             </p>
                           </div>
 
-                          {currentUser?.isAdmin && (
-                            <div className="flex flex-wrap items-center justify-end gap-1.5 font-sans">
-                              <button
-                                type="button"
-                                onClick={() => onEditSighting(obs)}
-                                title="Editar avistamiento"
-                                className="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-2 py-1 text-[11px] font-medium text-secondary hover:bg-secondary/20"
-                              >
-                                <Edit3 className="h-3 w-3" />
-                                Editar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void onDeleteSighting(obs.id)}
-                                title="Eliminar avistamiento (requiere código personal)"
-                                className="inline-flex items-center gap-1 rounded border border-coral/35 bg-coral/10 px-2 py-1 text-[11px] font-medium text-coral hover:bg-coral/20"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                                Eliminar
-                              </button>
-                            </div>
-                          )}
+                          <div className="flex flex-wrap items-center justify-end gap-1.5 font-sans">
+                            <button
+                              type="button"
+                              onClick={() => onShareSighting(obs, sp ?? null)}
+                              title="Compartir tarjeta de hallazgo"
+                              className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25"
+                            >
+                              <Share2 className="h-3 w-3" />
+                              Compartir
+                            </button>
+                            {currentUser?.isAdmin && !isCommunityMode && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => onEditSighting(obs)}
+                                  title="Editar avistamiento"
+                                  className="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-2 py-1 text-[11px] font-medium text-secondary hover:bg-secondary/20"
+                                >
+                                  <Edit3 className="h-3 w-3" />
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void onDeleteSighting(obs.id)}
+                                  title="Eliminar avistamiento (requiere código personal)"
+                                  className="inline-flex items-center gap-1 rounded border border-coral/35 bg-coral/10 px-2 py-1 text-[11px] font-medium text-coral hover:bg-coral/20"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  Eliminar
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
