@@ -94,7 +94,7 @@
         },
         "brigadaUsuario": {
           "type": "string",
-          "enum": ["Tarrazú", "Dota", "León Cortés"]
+          "enum": ["Tarrazú", "Dota", "León Cortés", "Coordinador General"]
         },
         "gpsAccuracyM": { "type": "integer" },
         "idCertainty": {
@@ -180,7 +180,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "nombre": { "type": "string", "minLength": 3, "maxLength": 80 },
-        "brigada": { "type": "string", "enum": ["Tarrazú", "Dota", "León Cortés"] },
+        "brigada": { "type": "string", "enum": ["Tarrazú", "Dota", "León Cortés", "Coordinador General"] },
         "pin": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
         "rol": { "type": "string", "enum": ["admin", "coordinador", "brigadista", "Admin", "Coordinador", "Brigadista"] },
         "isAdmin": { "type": "boolean" },

@@ -12,6 +12,7 @@ import {
   TAXON_COLOR_MAP,
   TAXON_GROUPS,
 } from '../utils/ecology';
+import { formatBrigadaLabel } from '../utils/brigadistas';
 import { formatElevationAmplitude } from '../utils/fieldGuide';
 import { buildBrigadistaLeaderboard } from '../utils/ranks';
 import { BrigadeChallengeCard, BrigadistaLeaderboard } from './BrigadistaBadges';
@@ -186,7 +187,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
       ...(rankedBrigadistas.length > 0
         ? rankedBrigadistas.map(
             (b, i) =>
-              `#${i + 1} ${b.name} [Brigada ${b.brigada}] — ${b.progress.actual.titulo} (N${b.progress.actual.nivel}): ${b.sightingsCount} avistamientos | ${b.individualsCount} individuos | ${b.distinctSpeciesCount} especies`,
+              `#${i + 1} ${b.name} [${formatBrigadaLabel(b.brigada)}] — ${b.progress.actual.titulo} (N${b.progress.actual.nivel}): ${b.sightingsCount} avistamientos | ${b.individualsCount} individuos | ${b.distinctSpeciesCount} especies`,
           )
         : ['- Sin avistamientos registrados aún.']),
       '',

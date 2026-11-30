@@ -1,4 +1,5 @@
 import type {
+  BrigadaAsignacion,
   BrigadaCanton,
   BrigadistaProfile,
   EstadoAprobacionBrigadista,
@@ -52,7 +53,7 @@ export const PERMISOS_POR_ROL: Record<RolBrigadista, PermisosRolCBLS> = {
   },
   [ROLES_CBLS.COORDINADOR]: {
     nivelJerarquia: 50,
-    etiquetaRol: 'Coordinador',
+    etiquetaRol: 'Coordinador General',
     puedeAprobarUsuarios: true,
     puedeGestionarRoles: false, // Solo el Admin está por encima del Coordinador
     puedeAgregarEspecies: true,
@@ -81,6 +82,8 @@ export const BRIGADAS_CBLS: readonly BrigadaCanton[] = [
   'Dota',
   'León Cortés',
 ] as const;
+
+export const COORDINADOR_GENERAL_LABEL = 'Coordinador General' as const;
 
 export const ESTADOS_APROBACION_CBLS = {
   APROBADO: 'aprobado',
@@ -117,6 +120,24 @@ export function isValidBrigada(value: unknown): value is BrigadaCanton {
     typeof value === 'string' &&
     (BRIGADAS_CBLS as readonly string[]).includes(value)
   );
+}
+
+export function isValidBrigadaAsignacion(
+  value: unknown,
+): value is BrigadaAsignacion {
+  return value === COORDINADOR_GENERAL_LABEL || isValidBrigada(value);
+}
+
+export function formatBrigadaLabel(
+  brigada?: BrigadaAsignacion | string | null,
+): string {
+  if (brigada === COORDINADOR_GENERAL_LABEL) {
+    return COORDINADOR_GENERAL_LABEL;
+  }
+  if (isValidBrigada(brigada)) {
+    return `Brigada ${brigada}`;
+  }
+  return 'Brigada Tarrazú';
 }
 
 export function isValidPin4(pin: string): boolean {
@@ -183,15 +204,22 @@ export function normalizarUsuarioBrigadaCBLS(
 
   const nowIso = new Date().toISOString();
 
+  const isErikS = normalizeBrigadistaKey(nombre) === 'eriks';
+  const resolvedBrigada: BrigadaAsignacion = isErikS
+    ? COORDINADOR_GENERAL_LABEL
+    : isValidBrigadaAsignacion(usuario.brigada)
+      ? usuario.brigada
+      : 'Tarrazú';
+
   return {
     id:
       typeof usuario.id === 'string' && usuario.id.trim()
         ? usuario.id.trim()
-        : normalizeBrigadistaKey(nombre) === 'eriks'
+        : isErikS
           ? ERIKS_DEFAULT_ID
           : buildBaseUserId(nombre),
     nombre,
-    brigada: isValidBrigada(usuario.brigada) ? usuario.brigada : 'Tarrazú',
+    brigada: resolvedBrigada,
     pin: resolvedPin,
     rol,
     isAdmin,
@@ -264,10 +292,7 @@ export function inicializarUsuariosConCoordinadorCBLS(
   const perfilErikS: BrigadistaProfile = {
     id: existingErik?.id || ERIKS_DEFAULT_ID,
     nombre: 'ErikS',
-    brigada:
-      existingErik && isValidBrigada(existingErik.brigada)
-        ? existingErik.brigada
-        : 'Tarrazú',
+    brigada: COORDINADOR_GENERAL_LABEL,
     rol: ROLES_CBLS.COORDINADOR,
     isAdmin: false,
     pin: resolvedErikPin,
@@ -344,6 +369,7 @@ export function mergeBrigadistasWithBase(
         ...existingBase,
         ...raw,
         id: existingBase.id,
+        brigada: key === 'eriks' ? COORDINADOR_GENERAL_LABEL : raw.brigada || existingBase.brigada,
         rol: resolvedRol,
         isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
         estadoAprobacion:
@@ -770,13 +796,14 @@ export function restablecerPinUsuarioCBLS(
 export function resolveBrigadaForObserver(
   observerName: string | null | undefined,
   brigadistas: BrigadistaProfile[] = [],
-): BrigadaCanton {
+): BrigadaAsignacion {
   if (!observerName) return 'Tarrazú';
   const target = normalizeBrigadistaKey(observerName);
+  if (target === 'eriks') return COORDINADOR_GENERAL_LABEL;
   const match = brigadistas.find(
     (u) => normalizeBrigadistaKey(u.nombre) === target,
   );
-  if (match && isValidBrigada(match.brigada)) {
+  if (match && isValidBrigadaAsignacion(match.brigada)) {
     return match.brigada;
   }
   return 'Tarrazú';

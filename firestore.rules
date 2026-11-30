@@ -192,7 +192,7 @@ service cloud.firestore {
         && (!('vitalStatus' in data) || (data.vitalStatus in ['Vivo', 'Muerto / Atropellado', 'Herido / Rescate', 'Rastro sin individuo']))
         && (!('mortality' in data) || isValidMortality(data.mortality))
         && (!('canton' in data) || (data.canton in ['Tarrazú', 'Dota', 'León Cortés Castro', 'Zona de amortiguamiento']))
-        && (!('brigadaUsuario' in data) || (data.brigadaUsuario in ['Tarrazú', 'Dota', 'León Cortés']))
+        && (!('brigadaUsuario' in data) || (data.brigadaUsuario in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General']))
         && (!('gpsAccuracyM' in data) || (data.gpsAccuracyM is int && data.gpsAccuracyM >= 1 && data.gpsAccuracyM <= 5000))
         && (!('idCertainty' in data) || (data.idCertainty in ['Confirmada en campo', 'Requiere revisión curatorial', 'Solo género / familia']))
         && (!('demography' in data) || (data.demography is string && data.demography.size() <= 200))
@@ -266,7 +266,7 @@ service cloud.firestore {
         ])
         && isValidId(data.id)
         && data.nombre is string && data.nombre.size() >= 3 && data.nombre.size() <= 80
-        && data.brigada in ['Tarrazú', 'Dota', 'León Cortés']
+        && data.brigada in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General']
         && data.pin is string && data.pin.size() == 4 && data.pin.matches('^[0-9]{4}$')
         && data.rol in ['admin', 'coordinador', 'brigadista', 'Admin', 'Coordinador', 'Brigadista']
         && data.isAdmin is bool
@@ -377,7 +377,7 @@ service cloud.firestore {
 
     match /brigadistas/{brigadistaId} {
       allow get: if isValidId(brigadistaId);
-      allow list: if resource.data.brigada in ['Tarrazú', 'Dota', 'León Cortés'];
+      allow list: if resource.data.brigada in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General'];
       allow create: if isValidId(brigadistaId)
         && incoming().id == brigadistaId
         && isValidBrigadista(incoming())

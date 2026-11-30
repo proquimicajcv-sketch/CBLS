@@ -272,7 +272,7 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
   }
   if (
     raw.brigadaUsuario &&
-    ['Tarrazú', 'Dota', 'León Cortés'].includes(raw.brigadaUsuario)
+    ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General'].includes(raw.brigadaUsuario)
   ) {
     payload.brigadaUsuario = raw.brigadaUsuario;
   }
@@ -378,10 +378,13 @@ export function toFirestoreBrigadistaPayload(
 ): BrigadistaProfile {
   const id = sanitizeFirestoreId(raw.id, 'usr');
   const nowIso = new Date().toISOString();
+  const cleanName = String(raw.nombre || '').trim().toLowerCase();
   const brigada =
-    raw.brigada === 'Dota' || raw.brigada === 'León Cortés'
-      ? raw.brigada
-      : 'Tarrazú';
+    cleanName === 'eriks' || raw.brigada === 'Coordinador General'
+      ? 'Coordinador General'
+      : raw.brigada === 'Dota' || raw.brigada === 'León Cortés'
+        ? raw.brigada
+        : 'Tarrazú';
   const estadoAprobacion =
     raw.estadoAprobacion === 'pendiente' || raw.estadoAprobacion === 'rechazado'
       ? raw.estadoAprobacion
@@ -390,7 +393,6 @@ export function toFirestoreBrigadistaPayload(
     .replace(/\D/g, '')
     .slice(0, 4)
     .padStart(4, '0');
-  const cleanName = String(raw.nombre || '').trim().toLowerCase();
   const rawRol = String(raw.rol || '').trim().toLowerCase();
   const resolvedRol =
     cleanName === 'jorge c' || rawRol === 'admin' || Boolean(raw.isAdmin)

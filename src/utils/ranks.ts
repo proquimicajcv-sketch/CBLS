@@ -1,4 +1,5 @@
 import type {
+  BrigadaAsignacion,
   BrigadaCanton,
   BrigadistaProfile,
   RolBrigadista,
@@ -6,9 +7,10 @@ import type {
   SpeciesRecord,
 } from '../types/cbls';
 import {
+  COORDINADOR_GENERAL_LABEL,
   ESTADOS_APROBACION_CBLS,
   isGenericPlaceholderBrigadista,
-  isValidBrigada,
+  isValidBrigadaAsignacion,
   normalizeRolCBLS,
   ROLES_CBLS,
 } from './brigadistas';
@@ -230,7 +232,7 @@ export function countSightingsForObserver(
 export interface BrigadistaLeaderboardEntry {
   key: string;
   name: string;
-  brigada: BrigadaCanton;
+  brigada: BrigadaAsignacion;
   rol: RolBrigadista;
   isAdmin: boolean;
   sightingsCount: number;
@@ -273,7 +275,7 @@ export function buildBrigadistaLeaderboard(
     string,
     {
       name: string;
-      brigada: BrigadaCanton;
+      brigada: BrigadaAsignacion;
       rol: RolBrigadista;
       isAdmin: boolean;
       sightingsCount: number;
@@ -296,7 +298,12 @@ export function buildBrigadistaLeaderboard(
           const rol = normalizeRolCBLS(profile.rol, profile.nombre, profile.isAdmin);
           map.set(key, {
             name: profile.nombre,
-            brigada: isValidBrigada(profile.brigada) ? profile.brigada : 'Tarrazú',
+            brigada:
+              key === 'eriks'
+                ? COORDINADOR_GENERAL_LABEL
+                : isValidBrigadaAsignacion(profile.brigada)
+                  ? profile.brigada
+                  : 'Tarrazú',
             rol,
             isAdmin: rol === ROLES_CBLS.ADMIN,
             sightingsCount: 0,
@@ -349,11 +356,14 @@ export function buildBrigadistaLeaderboard(
       const matchingLegacy = Object.values(ASSIGNED_USER_CODES).find(
         (p) => normalizeObserverName(p.assignedName) === key,
       );
-      const resolvedBrigada: BrigadaCanton = registeredProfile && isValidBrigada(registeredProfile.brigada)
-        ? registeredProfile.brigada
-        : isValidBrigada(s.brigadaUsuario)
-          ? s.brigadaUsuario
-          : 'Tarrazú';
+      const resolvedBrigada: BrigadaAsignacion =
+        key === 'eriks'
+          ? COORDINADOR_GENERAL_LABEL
+          : registeredProfile && isValidBrigadaAsignacion(registeredProfile.brigada)
+            ? registeredProfile.brigada
+            : isValidBrigadaAsignacion(s.brigadaUsuario)
+              ? s.brigadaUsuario
+              : 'Tarrazú';
 
       const spSet = new Set<string>();
       if (s.speciesId && (validSpeciesIds.size === 0 || validSpeciesIds.has(s.speciesId))) {

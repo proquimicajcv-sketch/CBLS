@@ -36,6 +36,8 @@ import {
   playBioacousticPreview,
 } from '../utils/ecology';
 import {
+  COORDINADOR_GENERAL_LABEL,
+  formatBrigadaLabel,
   obtenerPermisosUsuarioCBLS,
   ROLES_CBLS,
 } from '../utils/brigadistas';
@@ -246,7 +248,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                   <span className="leading-tight">
                     <span className="block font-mono text-[9px] uppercase tracking-wider text-white/65">
                       {currentUser
-                        ? `Brigada ${currentUser.brigada || 'Tarrazú'}`
+                        ? formatBrigadaLabel(currentUser.brigada)
                         : 'Observador activo'}
                     </span>
                     <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
@@ -254,7 +256,9 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                         {currentUser?.observerName || 'Identificarme'}
                         {!isCommunityMode && permisos.rol === ROLES_CBLS.ADMIN
                           ? ' · Admin'
-                          : !isCommunityMode && permisos.rol === ROLES_CBLS.COORDINADOR
+                          : !isCommunityMode &&
+                              permisos.rol === ROLES_CBLS.COORDINADOR &&
+                              currentUser?.brigada !== COORDINADOR_GENERAL_LABEL
                             ? ' · Coordinador'
                             : ''}
                       </span>

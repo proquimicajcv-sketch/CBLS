@@ -27,7 +27,9 @@ import type {
 import {
   aplicarPermisosEnInterfazCBLS,
   BRIGADAS_CBLS,
+  COORDINADOR_GENERAL_LABEL,
   ESTADOS_APROBACION_CBLS,
+  formatBrigadaLabel,
   isGenericPlaceholderBrigadista,
   isValidPin4,
   normalizeBrigadistaKey,
@@ -413,7 +415,14 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
               </h2>
               <p className="truncate text-xs text-emerald-200/75">
                 {currentSession
-                  ? `Activo: ${currentSession.observerName} · Brigada ${currentSession.brigada || 'Tarrazú'}${permisosActivos.rol === ROLES_CBLS.ADMIN ? ' · Admin' : permisosActivos.rol === ROLES_CBLS.COORDINADOR ? ' · Coordinador' : ''}`
+                  ? `Activo: ${currentSession.observerName} · ${formatBrigadaLabel(currentSession.brigada)}${
+                      permisosActivos.rol === ROLES_CBLS.ADMIN
+                        ? ' · Admin'
+                        : permisosActivos.rol === ROLES_CBLS.COORDINADOR &&
+                            currentSession.brigada !== COORDINADOR_GENERAL_LABEL
+                          ? ' · Coordinador'
+                          : ''
+                    }`
                   : 'Acceso por brigada cantonal y PIN de 4 dígitos'}
               </p>
             </div>
@@ -560,7 +569,9 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                               )}
                               {user.rol === ROLES_CBLS.COORDINADOR && (
                                 <span className="rounded-md border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
-                                  Coordinador
+                                  {user.brigada === COORDINADOR_GENERAL_LABEL
+                                    ? COORDINADOR_GENERAL_LABEL
+                                    : 'Coordinador'}
                                 </span>
                               )}
                               {isPending && (
@@ -570,10 +581,12 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                                 </span>
                               )}
                             </div>
-                            <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-emerald-300/80">
-                              <MapPin className="h-3 w-3 shrink-0 text-emerald-400/80" />
-                              Brigada {user.brigada}
-                            </span>
+                            {user.brigada !== COORDINADOR_GENERAL_LABEL && (
+                              <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-emerald-300/80">
+                                <MapPin className="h-3 w-3 shrink-0 text-emerald-400/80" />
+                                {formatBrigadaLabel(user.brigada)}
+                              </span>
+                            )}
                           </div>
 
                           <div
@@ -1030,13 +1043,18 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                               )}
                               {isUserCoordinator && (
                                 <span className="rounded-md border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
-                                  Coordinador
+                                  {user.brigada === COORDINADOR_GENERAL_LABEL
+                                    ? COORDINADOR_GENERAL_LABEL
+                                    : 'Coordinador'}
                                 </span>
                               )}
                             </div>
                             <p className="mt-0.5 text-xs text-emerald-300/80">
-                              Brigada {user.brigada}
-                              {user.aprobadoPor ? ` · Aprobado por ${user.aprobadoPor}` : ''}
+                              {user.brigada === COORDINADOR_GENERAL_LABEL
+                                ? user.aprobadoPor
+                                  ? `Aprobado por ${user.aprobadoPor}`
+                                  : COORDINADOR_GENERAL_LABEL
+                                : `${formatBrigadaLabel(user.brigada)}${user.aprobadoPor ? ` · Aprobado por ${user.aprobadoPor}` : ''}`}
                             </p>
                           </div>
 
@@ -1160,7 +1178,7 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                             {user.nombre}
                           </span>
                           <span className="ml-2 text-emerald-300/65">
-                            Brigada {user.brigada}
+                            {formatBrigadaLabel(user.brigada)}
                           </span>
                         </div>
                         <button

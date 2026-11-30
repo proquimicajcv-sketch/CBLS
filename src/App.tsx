@@ -40,6 +40,7 @@ import type {
 } from './types/cbls';
 import {
   aplicarPermisosEnInterfazCBLS,
+  COORDINADOR_GENERAL_LABEL,
   ROLES_CBLS,
 } from './utils/brigadistas';
 import {
@@ -434,11 +435,18 @@ export default function App() {
                   <span className="max-w-[130px] truncate font-medium">
                     {store.userSession?.observerName || 'Identificarme'}
                   </span>
-                  {store.userSession && (
-                    <span className="hidden text-[11px] text-emerald-300/80 sm:inline">
-                      · {store.userSession.brigada || 'Tarrazú'}
-                    </span>
-                  )}
+                  {store.userSession &&
+                    store.userSession.brigada === COORDINADOR_GENERAL_LABEL && (
+                      <span className="font-mono font-semibold text-cyan-300">
+                        · {COORDINADOR_GENERAL_LABEL}
+                      </span>
+                    )}
+                  {store.userSession &&
+                    store.userSession.brigada !== COORDINADOR_GENERAL_LABEL && (
+                      <span className="hidden text-[11px] text-emerald-300/80 sm:inline">
+                        · {store.userSession.brigada || 'Tarrazú'}
+                      </span>
+                    )}
                   {store.userPermissions.rol === ROLES_CBLS.ADMIN &&
                     viewMode === 'brigadista' && (
                       <span className="font-mono font-semibold text-primary">
@@ -446,6 +454,7 @@ export default function App() {
                       </span>
                     )}
                   {store.userPermissions.rol === ROLES_CBLS.COORDINADOR &&
+                    store.userSession?.brigada !== COORDINADOR_GENERAL_LABEL &&
                     viewMode === 'brigadista' && (
                       <span className="font-mono font-semibold text-cyan-300">
                         · Coord.

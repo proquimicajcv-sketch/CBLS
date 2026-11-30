@@ -41,8 +41,10 @@ import {
   actualizarRolUsuarioCBLS,
   aplicarPermisosEnInterfazCBLS,
   autenticarBrigadistaCBLS,
+  COORDINADOR_GENERAL_LABEL,
   crearNuevoBrigadistaCBLS,
   ESTADOS_APROBACION_CBLS,
+  formatBrigadaLabel,
   getInitialBaseBrigadistas,
   mergeBrigadistasWithBase,
   normalizeBrigadistaKey,
@@ -241,11 +243,15 @@ export function useCblsStore() {
           if (check.valid) {
             const resolvedName = check.assignedName || parsed.observerName.trim();
             const resolvedRol = normalizeRolCBLS(parsed.rol, resolvedName, check.isAdmin);
+            const resolvedBrigada =
+              normalizeBrigadistaKey(resolvedName) === 'eriks'
+                ? COORDINADOR_GENERAL_LABEL
+                : parsed.brigada || 'Tarrazú';
             return {
               userId: parsed.userId,
               observerName: resolvedName,
               observerCode: check.normalized,
-              brigada: parsed.brigada || 'Tarrazú',
+              brigada: resolvedBrigada,
               rol: resolvedRol,
               isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
               estadoAprobacion: ESTADOS_APROBACION_CBLS.APROBADO,
@@ -259,11 +265,15 @@ export function useCblsStore() {
           ) {
             const resolvedName = parsed.observerName.trim();
             const resolvedRol = normalizeRolCBLS(parsed.rol, resolvedName, parsed.isAdmin);
+            const resolvedBrigada =
+              normalizeBrigadistaKey(resolvedName) === 'eriks'
+                ? COORDINADOR_GENERAL_LABEL
+                : parsed.brigada || 'Tarrazú';
             return {
               userId: parsed.userId,
               observerName: resolvedName,
               observerCode: String(parsed.observerCode).trim(),
-              brigada: parsed.brigada || 'Tarrazú',
+              brigada: resolvedBrigada,
               rol: resolvedRol,
               isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
               estadoAprobacion: ESTADOS_APROBACION_CBLS.APROBADO,
@@ -676,7 +686,7 @@ export function useCblsStore() {
     );
     const brigadistasQuery = query(
       collection(db, 'brigadistas'),
-      where('brigada', 'in', ['Tarrazú', 'Dota', 'León Cortés']),
+      where('brigada', 'in', ['Tarrazú', 'Dota', 'León Cortés', COORDINADOR_GENERAL_LABEL]),
     );
 
     const pendingCounts = { sp: 0, si: 0 };
@@ -792,6 +802,32 @@ export function useCblsStore() {
         setBrigadistas(merged);
         brigadistasRef.current = merged;
         void idbReplaceBrigadistas(merged).catch(() => undefined);
+
+        // Silently migrate legacy cloud ErikS record from any cantonal brigade to Coordinador General
+        if (!snapshot.metadata.fromCache) {
+          const staleCloudErik = cloudUsers.find(
+            (u) =>
+              normalizeBrigadistaKey(u.nombre) === 'eriks' &&
+              u.brigada !== COORDINADOR_GENERAL_LABEL,
+          );
+          if (staleCloudErik) {
+            const normalizedErik = merged.find(
+              (u) => normalizeBrigadistaKey(u.nombre) === 'eriks',
+            );
+            if (normalizedErik) {
+              const docId = sanitizeFirestoreId(staleCloudErik.id || normalizedErik.id, 'usr');
+              void setDoc(
+                doc(db, 'brigadistas', docId),
+                toFirestoreBrigadistaPayload({
+                  ...normalizedErik,
+                  id: docId,
+                  brigada: COORDINADOR_GENERAL_LABEL,
+                }),
+                { merge: true },
+              ).catch(() => undefined);
+            }
+          }
+        }
       },
       (error) => {
         try {
@@ -900,10 +936,14 @@ export function useCblsStore() {
           normalizeBrigadistaKey(u.nombre) === normalizeBrigadistaKey(prev.observerName),
       );
       if (!matched) {
-        if (!prev.brigada) {
+        const expectedBrigada =
+          normalizeBrigadistaKey(prev.observerName) === 'eriks'
+            ? COORDINADOR_GENERAL_LABEL
+            : prev.brigada || 'Tarrazú';
+        if (prev.brigada !== expectedBrigada) {
           const updated: UserSession = {
             ...prev,
-            brigada: 'Tarrazú',
+            brigada: expectedBrigada,
             estadoAprobacion: ESTADOS_APROBACION_CBLS.APROBADO,
           };
           try {
@@ -1046,10 +1086,14 @@ export function useCblsStore() {
           return { ok: false, error: 'Por favor selecciona o indica tu nombre.' };
         }
         const resolvedRol = normalizeRolCBLS(undefined, resolvedName, check.isAdmin);
+        const fallbackBrigada =
+          normalizeBrigadistaKey(resolvedName) === 'eriks'
+            ? COORDINADOR_GENERAL_LABEL
+            : 'Tarrazú';
         const fallbackSession: UserSession = {
           observerName: resolvedName,
           observerCode: check.normalized,
-          brigada: 'Tarrazú',
+          brigada: fallbackBrigada,
           rol: resolvedRol,
           isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
           estadoAprobacion: ESTADOS_APROBACION_CBLS.APROBADO,
@@ -1060,8 +1104,15 @@ export function useCblsStore() {
         } catch {
           // ignore
         }
+        const fallbackRoleSuffix =
+          resolvedRol === ROLES_CBLS.ADMIN
+            ? ' · Admin'
+            : resolvedRol === ROLES_CBLS.COORDINADOR &&
+                fallbackBrigada !== COORDINADOR_GENERAL_LABEL
+              ? ' · Coordinador'
+              : '';
         setStatusMessage(
-          `Sesión activa: ${fallbackSession.observerName} · Brigada Tarrazú${resolvedRol === ROLES_CBLS.ADMIN ? ' · Admin' : resolvedRol === ROLES_CBLS.COORDINADOR ? ' · Coordinador' : ''}`,
+          `Sesión activa: ${fallbackSession.observerName} · ${formatBrigadaLabel(fallbackBrigada)}${fallbackRoleSuffix}`,
         );
         return { ok: true, isAdmin: fallbackSession.isAdmin };
       }
@@ -1076,11 +1127,15 @@ export function useCblsStore() {
       }
 
       const resolvedRol = normalizeRolCBLS(matched.rol, matched.nombre, matched.isAdmin);
+      const resolvedBrigada =
+        normalizeBrigadistaKey(matched.nombre) === 'eriks'
+          ? COORDINADOR_GENERAL_LABEL
+          : matched.brigada || 'Tarrazú';
       const session: UserSession = {
         userId: matched.id,
         observerName: matched.nombre,
         observerCode: matched.pin || cleanPin,
-        brigada: matched.brigada || 'Tarrazú',
+        brigada: resolvedBrigada,
         rol: resolvedRol,
         isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
         estadoAprobacion: matched.estadoAprobacion,
@@ -1094,11 +1149,12 @@ export function useCblsStore() {
       const roleSuffix =
         resolvedRol === ROLES_CBLS.ADMIN
           ? ' · Admin'
-          : resolvedRol === ROLES_CBLS.COORDINADOR
+          : resolvedRol === ROLES_CBLS.COORDINADOR &&
+              resolvedBrigada !== COORDINADOR_GENERAL_LABEL
             ? ' · Coordinador'
             : '';
       setStatusMessage(
-        `Sesión activa: ${session.observerName} · Brigada ${session.brigada}${roleSuffix}`,
+        `Sesión activa: ${session.observerName} · ${formatBrigadaLabel(session.brigada)}${roleSuffix}`,
       );
       return { ok: true, isAdmin: session.isAdmin };
     },
@@ -1168,7 +1224,7 @@ export function useCblsStore() {
         await persistBrigadistaProfile(target);
         await appendCloudChangeLog(
           'Gestionó brigadista',
-          `${target.nombre} (Brigada ${target.brigada})`,
+          `${target.nombre} (${formatBrigadaLabel(target.brigada)})`,
           nuevoEstado === ESTADOS_APROBACION_CBLS.APROBADO
             ? `Ingreso aprobado por ${actorTag}`
             : `Solicitud rechazada por ${actorTag}`,
@@ -1176,7 +1232,7 @@ export function useCblsStore() {
         );
         setStatusMessage(
           nuevoEstado === ESTADOS_APROBACION_CBLS.APROBADO
-            ? `Ingreso aprobado: ${target.nombre} ya puede iniciar sesión en Brigada ${target.brigada}.`
+            ? `Ingreso aprobado: ${target.nombre} ya puede iniciar sesión (${formatBrigadaLabel(target.brigada)}).`
             : `Solicitud de ${target.nombre} marcada como rechazada.`,
         );
         return { ok: true };
@@ -1219,12 +1275,12 @@ export function useCblsStore() {
         await persistBrigadistaProfile(target);
         await appendCloudChangeLog(
           'Gestionó brigadista',
-          `${target.nombre} (Brigada ${target.brigada})`,
+          `${target.nombre} (${formatBrigadaLabel(target.brigada)})`,
           `PIN de 4 dígitos restablecido por ${session?.observerName || 'Admin'}`,
           session?.observerName,
         );
         setStatusMessage(
-          `PIN actualizado correctamente para ${target.nombre} (Brigada ${target.brigada}).`,
+          `PIN actualizado correctamente para ${target.nombre} (${formatBrigadaLabel(target.brigada)}).`,
         );
         return { ok: true };
       } catch (err) {
@@ -1259,7 +1315,7 @@ export function useCblsStore() {
         await persistBrigadistaProfile(target);
         await appendCloudChangeLog(
           'Gestionó brigadista',
-          `${target.nombre} (Brigada ${target.brigada})`,
+          `${target.nombre} (${formatBrigadaLabel(target.brigada)})`,
           `Rol actualizado a ${nuevoRol === ROLES_CBLS.COORDINADOR ? 'Coordinador' : 'Brigadista'} por ${session?.observerName || 'Jorge C'}`,
           session?.observerName,
         );

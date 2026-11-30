@@ -13,13 +13,18 @@ import {
   Users,
 } from 'lucide-react';
 import type {
+  BrigadaAsignacion,
   BrigadaCanton,
   BrigadistaProfile,
   SightingEntry,
   SpeciesRecord,
   UserSession,
 } from '../types/cbls';
-import { BRIGADAS_CBLS } from '../utils/brigadistas';
+import {
+  BRIGADAS_CBLS,
+  COORDINADOR_GENERAL_LABEL,
+  formatBrigadaLabel,
+} from '../utils/brigadistas';
 import { computeBrigadeChallenge } from '../utils/fieldGuide';
 import {
   buildBrigadistaLeaderboard,
@@ -257,7 +262,7 @@ export const RankBadgeAvatar: React.FC<{
 
 interface BrigadistaRankCardProps {
   memberName: string;
-  memberBrigada?: BrigadaCanton;
+  memberBrigada?: BrigadaAsignacion;
   totalSightings: number;
   isCurrentUser?: boolean;
   defaultOpen?: boolean;
@@ -321,9 +326,17 @@ export const BrigadistaRankCard: React.FC<BrigadistaRankCardProps> = ({
                   </span>
                 )}
                 {memberBrigada && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-[#071711] px-2 py-0.5 text-[10px] font-medium text-emerald-300/90">
-                    <MapPin className="h-2.5 w-2.5 text-emerald-400" />
-                    Brigada {memberBrigada}
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                      memberBrigada === COORDINADOR_GENERAL_LABEL
+                        ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+                        : 'border-emerald-500/30 bg-[#071711] text-emerald-300/90'
+                    }`}
+                  >
+                    {memberBrigada !== COORDINADOR_GENERAL_LABEL && (
+                      <MapPin className="h-2.5 w-2.5 text-emerald-400" />
+                    )}
+                    {formatBrigadaLabel(memberBrigada)}
                   </span>
                 )}
               </div>
@@ -714,7 +727,9 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
                         )}
                         {entry.rol === 'coordinador' && (
                           <span className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200">
-                            Coord.
+                            {entry.brigada === COORDINADOR_GENERAL_LABEL
+                              ? COORDINADOR_GENERAL_LABEL
+                              : 'Coord.'}
                           </span>
                         )}
                       </div>
@@ -725,10 +740,14 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
                             ? entry.progress.actual.titulo
                             : 'Sin iniciar (Meta: Brote de Roble)'}
                         </span>
-                        <span className="text-muted">·</span>
-                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-800/80 bg-[#071711] px-1.5 py-0.5 text-[10px] font-medium text-emerald-200/90">
-                          {entry.brigada}
-                        </span>
+                        {entry.brigada !== COORDINADOR_GENERAL_LABEL && (
+                          <>
+                            <span className="text-muted">·</span>
+                            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-800/80 bg-[#071711] px-1.5 py-0.5 text-[10px] font-medium text-emerald-200/90">
+                              {entry.brigada}
+                            </span>
+                          </>
+                        )}
                         <span className="text-muted">·</span>
                         <span className="text-[11px] text-muted">
                           {entry.progress.desbloqueados}/13 insignias

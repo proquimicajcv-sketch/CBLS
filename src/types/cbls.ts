@@ -140,6 +140,8 @@ export interface SightingMortalityDetails {
 
 export type BrigadaCanton = 'Tarrazú' | 'Dota' | 'León Cortés';
 
+export type BrigadaAsignacion = BrigadaCanton | 'Coordinador General';
+
 export type EstadoAprobacionBrigadista = 'aprobado' | 'pendiente' | 'rechazado';
 
 export type RolBrigadista = 'admin' | 'coordinador' | 'brigadista';
@@ -147,7 +149,7 @@ export type RolBrigadista = 'admin' | 'coordinador' | 'brigadista';
 export interface BrigadistaProfile {
   id: string;
   nombre: string;
-  brigada: BrigadaCanton;
+  brigada: BrigadaAsignacion;
   pin: string;
   rol: RolBrigadista;
   isAdmin: boolean;
@@ -168,7 +170,7 @@ export interface SightingEntry {
   vitalStatus?: SightingVitalStatus;
   mortality?: SightingMortalityDetails;
   canton?: SightingCanton;
-  brigadaUsuario?: BrigadaCanton;
+  brigadaUsuario?: BrigadaAsignacion;
   enCbls?: boolean;
   corredorNombre?: string;
   sitioExterno?: string;
@@ -234,7 +236,7 @@ export interface UserSession {
   userId?: string;
   observerName: string;
   observerCode: string;
-  brigada?: BrigadaCanton;
+  brigada?: BrigadaAsignacion;
   rol?: RolBrigadista;
   isAdmin?: boolean;
   estadoAprobacion?: EstadoAprobacionBrigadista;
