@@ -8,6 +8,7 @@ import {
   Share2,
   X,
 } from 'lucide-react';
+import pumaBackdrop from '../assets/images/puma_hero_backdrop_1794610659168.jpg';
 import type { SightingEntry, SpeciesRecord } from '../types/cbls';
 import { getHoldridgeZoneInfo } from '../utils/ecology';
 import { obtenerFraseCBLS } from '../utils/frasesCbls';
@@ -15,6 +16,7 @@ import {
   calcularRangoBrigadista,
   countSightingsForObserver,
 } from '../utils/ranks';
+import { renderSightingShareCardBlob } from '../utils/shareCardCanvas';
 import { RankBadgeAvatar } from './BrigadistaBadges';
 import { Button, SpecimenImage } from './ui';
 
@@ -24,51 +26,6 @@ interface ShareSightingModalProps {
   species: SpeciesRecord | null;
   allSightings: SightingEntry[];
   onClose: () => void;
-}
-
-function loadImageElement(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
-}
-
-function wrapCanvasText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  maxWidth: number,
-  lineHeight: number,
-  maxLines = 3,
-): number {
-  const words = text.split(/\s+/);
-  let line = '';
-  let linesDrawn = 0;
-
-  for (let n = 0; n < words.length; n++) {
-    const testLine = line ? `${line} ${words[n]}` : words[n];
-    if (ctx.measureText(testLine).width > maxWidth && line) {
-      linesDrawn += 1;
-      if (linesDrawn >= maxLines) {
-        ctx.fillText(`${line.trimEnd()}…`, x, y);
-        return y + lineHeight;
-      }
-      ctx.fillText(line, x, y);
-      line = words[n];
-      y += lineHeight;
-    } else {
-      line = testLine;
-    }
-  }
-  if (line) {
-    ctx.fillText(line, x, y);
-    y += lineHeight;
-  }
-  return y;
 }
 
 export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
@@ -121,131 +78,20 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
     }
   };
 
-  const renderCardBlob = async (): Promise<Blob | null> => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 1080;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-
-    // Background gradient matching #071711 -> #0b1f18
-    const bg = ctx.createLinearGradient(0, 0, 1080, 1080);
-    bg.addColorStop(0, '#071711');
-    bg.addColorStop(0.55, '#091a14');
-    bg.addColorStop(1, '#0d261d');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 1080, 1080);
-
-    // Subtle border frame
-    ctx.strokeStyle = 'rgba(134, 239, 172, 0.28)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(36, 36, 1008, 1008);
-
-    // Header kicker
-    ctx.fillStyle = '#86efac';
-    ctx.font = '600 24px system-ui, -apple-system, sans-serif';
-    ctx.fillText('BITÁCORA CBLS · CORREDOR BIOLÓGICO LOS SANTOS', 76, 108);
-
-    ctx.fillStyle = 'rgba(209, 250, 229, 0.72)';
-    ctx.font = '400 22px system-ui, -apple-system, sans-serif';
-    ctx.fillText('Tarrazú · Dota · León Cortés Castro, Costa Rica', 76, 144);
-
-    // Species name block
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 54px system-ui, -apple-system, sans-serif';
-    const nextY = wrapCanvasText(ctx, commonName, 76, 236, 928, 62, 2);
-
-    ctx.fillStyle = '#a7f3d0';
-    ctx.font = 'italic 34px Georgia, serif';
-    ctx.fillText(scientificName, 76, nextY + 6);
-
-    // Metadata box
-    const boxY = nextY + 46;
-    ctx.fillStyle = 'rgba(7, 23, 17, 0.85)';
-    ctx.fillRect(76, boxY, 928, 250);
-    ctx.strokeStyle = 'rgba(52, 211, 153, 0.28)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(76, boxY, 928, 250);
-
-    ctx.fillStyle = '#6ee7b7';
-    ctx.font = '600 22px system-ui, -apple-system, sans-serif';
-    ctx.fillText('SECTOR Y CANTÓN', 110, boxY + 50);
-    ctx.fillStyle = '#f0fdf4';
-    ctx.font = '500 28px system-ui, -apple-system, sans-serif';
-    wrapCanvasText(ctx, sectorLabel, 110, boxY + 88, 860, 34, 1);
-
-    ctx.fillStyle = '#6ee7b7';
-    ctx.font = '600 22px system-ui, -apple-system, sans-serif';
-    ctx.fillText('FECHA Y HORA', 110, boxY + 158);
-    ctx.fillText('ALTITUD', 430, boxY + 158);
-    ctx.fillText('REGISTRO', 720, boxY + 158);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '600 26px ui-monospace, monospace';
-    ctx.fillText(`${sighting.observedDate} · ${sighting.observedTime}`, 110, boxY + 198);
-    ctx.fillText(`${sighting.elevationM.toLocaleString('es-CR')} m s.n.m.`, 430, boxY + 198);
-    ctx.fillText(`${sighting.individualCount} ind.`, 720, boxY + 198);
-
-    // Brigadista + Rank badge row
-    const badgeSectionY = boxY + 296;
-    try {
-      const badgeImg = await loadImageElement(
-        `/img/${rankProgress.actual.archivo}.png`,
-      );
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(146, badgeSectionY + 56, 56, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
-      ctx.drawImage(badgeImg, 82, badgeSectionY - 8, 128, 128);
-      ctx.restore();
-
-      ctx.strokeStyle = '#6ee7b7';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(146, badgeSectionY + 56, 56, 0, Math.PI * 2);
-      ctx.stroke();
-    } catch {
-      // Fallback circle if badge cannot draw
-      ctx.fillStyle = '#0d261d';
-      ctx.beginPath();
-      ctx.arc(146, badgeSectionY + 56, 56, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.fillStyle = '#6ee7b7';
-    ctx.font = '600 22px system-ui, -apple-system, sans-serif';
-    ctx.fillText('REGISTRADO POR', 230, badgeSectionY + 34);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 34px system-ui, -apple-system, sans-serif';
-    ctx.fillText(sighting.observer, 230, badgeSectionY + 74);
-
-    ctx.fillStyle = '#a7f3d0';
-    ctx.font = '500 24px system-ui, -apple-system, sans-serif';
-    ctx.fillText(
-      `Nivel ${rankProgress.actual.nivel} · ${rankProgress.actual.titulo}`,
-      230,
-      badgeSectionY + 108,
-    );
-
-    // Conservation quote footer
-    if (quote) {
-      ctx.fillStyle = 'rgba(209, 250, 229, 0.82)';
-      ctx.font = 'italic 26px Georgia, serif';
-      wrapCanvasText(ctx, `“${quote}”`, 76, 910, 928, 36, 3);
-    }
-
-    return new Promise((resolve) => {
-      canvas.toBlob((blob) => resolve(blob), 'image/png');
-    });
-  };
-
   const handleDownloadOrShareImage = async (preferNativeShare: boolean) => {
     setExportingImage(true);
     setFeedback(null);
     try {
-      const blob = await renderCardBlob();
+      const blob = await renderSightingShareCardBlob({
+        sighting,
+        species,
+        commonName,
+        scientificName,
+        sectorLabel,
+        rank: rankProgress.actual,
+        quote,
+      });
+
       if (!blob) {
         setFeedback('No se pudo generar la tarjeta en este dispositivo.');
         return;
@@ -313,103 +159,125 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
           </button>
         </div>
 
-        {/* Visual Summary Card Preview */}
+        {/* Visual Summary Card Preview — matching the exported PNG with Portada Puma face backdrop */}
         <div className="overflow-y-auto p-5">
-          <div className="overflow-hidden rounded-2xl border border-emerald-500/35 bg-gradient-to-br from-[#071711] via-[#091a14] to-[#0d261d] p-5 shadow-lg">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-300/85">
-              <span className="font-mono font-semibold tracking-wide">
-                BITÁCORA CBLS · LOS SANTOS
-              </span>
-              <span className="font-mono text-emerald-200/70">
-                {species?.catalogCode || sighting.occurrenceId}
-              </span>
+          <div className="relative overflow-hidden rounded-2xl border border-emerald-400/35 bg-[#040706] shadow-xl">
+            {/* Puma Face Chiaroscuro Backdrop */}
+            <div className="pointer-events-none absolute inset-0 select-none overflow-hidden">
+              <img
+                src={pumaBackdrop}
+                alt=""
+                aria-hidden="true"
+                className="h-[68%] w-full object-cover object-[center_30%] opacity-90 brightness-110 contrast-110 saturate-[0.75]"
+              />
+              <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_30%,rgba(4,7,6,0.05)_0%,rgba(4,10,8,0.48)_58%,rgba(3,15,10,0.94)_100%)]" />
+              <div className="absolute inset-0 bg-gradient-to-b from-[#040807]/75 via-[#030F0A]/25 via-40% to-[#030F0A]" />
             </div>
 
-            <div className="mt-3.5 flex items-center gap-3.5">
-              {(sighting.photoUrl || species?.photoUrl) && (
-                <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-emerald-500/30 bg-[#05100c]">
-                  <SpecimenImage
-                    src={sighting.photoUrl || species?.photoUrl || ''}
-                    alt={commonName}
-                    scientificName={scientificName}
-                    title={commonName}
-                    showZoomHint={false}
-                    className="h-full w-full"
-                  />
-                </div>
-              )}
-              <div className="min-w-0 flex-1">
-                <h3 className="text-lg font-bold leading-snug text-white">
-                  {commonName}
-                </h3>
-                <p className="truncate text-sm italic text-emerald-200/90">
-                  {scientificName}
-                </p>
-                <p className="mt-0.5 text-xs text-emerald-300/75">
-                  {species?.taxon || 'Biodiversidad'} · {sighting.individualCount} ind. ·{' '}
-                  {sighting.observationMethod || 'En persona'}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-xl border border-emerald-800/60 bg-[#071711]/85 p-3 text-xs">
-              <div className="col-span-2 flex items-start gap-2">
-                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                <div className="min-w-0">
-                  <span className="block text-[10px] uppercase tracking-wider text-emerald-300/70">
-                    Sector / Cantón
-                  </span>
-                  <span className="font-medium text-white">{sectorLabel}</span>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2">
-                <Mountain className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            <div className="relative z-10 p-5">
+              <div className="flex items-start justify-between gap-2 text-[11px] text-[#A7E8C3]">
                 <div>
-                  <span className="block text-[10px] uppercase tracking-wider text-emerald-300/70">
-                    Altitud
+                  <span className="block font-mono font-semibold tracking-wide">
+                    BITÁCORA CBLS · LOS SANTOS
+                  </span>
+                  <span className="text-[10px] text-emerald-100/75">
+                    Tarrazú · Dota · León Cortés Castro
+                  </span>
+                </div>
+                <span className="font-mono text-emerald-200/80">
+                  {species?.catalogCode || sighting.occurrenceId}
+                </span>
+              </div>
+
+              {/* Breathing window so the Puma's face & eyes remain prominently visible */}
+              <div className="h-24 sm:h-28" aria-hidden="true" />
+
+              <div className="flex items-center gap-3.5">
+                {(sighting.photoUrl || species?.photoUrl) && (
+                  <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-emerald-400/40 bg-[#05100c] shadow-md">
+                    <SpecimenImage
+                      src={sighting.photoUrl || species?.photoUrl || ''}
+                      alt={commonName}
+                      scientificName={scientificName}
+                      title={commonName}
+                      showZoomHint={false}
+                      className="h-full w-full"
+                    />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-lg font-bold leading-snug text-white drop-shadow-sm">
+                    {commonName}
+                  </h3>
+                  <p className="truncate text-sm italic text-emerald-200/95 drop-shadow-sm">
+                    {scientificName}
+                  </p>
+                  <p className="mt-0.5 text-xs text-emerald-200/80">
+                    {species?.taxon || 'Biodiversidad'} · {sighting.individualCount} ind. ·{' '}
+                    {sighting.observationMethod || 'En persona'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-xl border border-emerald-400/25 bg-[#05140E]/82 p-3 text-xs backdrop-blur-sm">
+                <div className="col-span-2 flex items-start gap-2">
+                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <div className="min-w-0">
+                    <span className="block text-[10px] uppercase tracking-wider text-emerald-300/75">
+                      Sector / Cantón
+                    </span>
+                    <span className="font-medium text-white">{sectorLabel}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-2">
+                  <Mountain className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <div>
+                    <span className="block text-[10px] uppercase tracking-wider text-emerald-300/75">
+                      Altitud
+                    </span>
+                    <span className="font-mono font-semibold tabular-nums text-white">
+                      {sighting.elevationM.toLocaleString('es-CR')} m s.n.m.
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="block text-[10px] uppercase tracking-wider text-emerald-300/75">
+                    Fecha y hora
                   </span>
                   <span className="font-mono font-semibold tabular-nums text-white">
-                    {sighting.elevationM.toLocaleString('es-CR')} m s.n.m.
+                    {sighting.observedDate} · {sighting.observedTime}
                   </span>
                 </div>
               </div>
 
-              <div>
-                <span className="block text-[10px] uppercase tracking-wider text-emerald-300/70">
-                  Fecha y hora
-                </span>
-                <span className="font-mono font-semibold tabular-nums text-white">
-                  {sighting.observedDate} · {sighting.observedTime}
-                </span>
+              <div className="mt-4 flex items-center gap-3 border-t border-emerald-500/20 pt-3.5">
+                <RankBadgeAvatar
+                  rango={rankProgress.actual}
+                  sizeClass="w-11 h-11"
+                  locked={observerTotal === 0}
+                  showLevelPill
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] text-emerald-300/80">
+                    Registrado por
+                  </p>
+                  <p className="truncate text-sm font-bold text-white">
+                    {sighting.observer}
+                  </p>
+                  <p className="truncate text-xs text-emerald-200/85">
+                    {rankProgress.actual.titulo} (N{rankProgress.actual.nivel})
+                  </p>
+                </div>
               </div>
-            </div>
 
-            <div className="mt-4 flex items-center gap-3 border-t border-emerald-800/60 pt-3.5">
-              <RankBadgeAvatar
-                rango={rankProgress.actual}
-                sizeClass="w-11 h-11"
-                locked={observerTotal === 0}
-                showLevelPill
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] text-emerald-300/75">
-                  Registrado por
+              {quote && (
+                <p className="cbls-quote-bar mt-3.5 border-t border-emerald-500/20 pt-3 text-emerald-100/90">
+                  “{quote}”
                 </p>
-                <p className="truncate text-sm font-bold text-white">
-                  {sighting.observer}
-                </p>
-                <p className="truncate text-xs text-emerald-200/85">
-                  {rankProgress.actual.titulo} (N{rankProgress.actual.nivel})
-                </p>
-              </div>
+              )}
             </div>
-
-            {quote && (
-              <p className="cbls-quote-bar mt-3.5 border-t border-emerald-900/70 pt-3 text-emerald-100/85">
-                “{quote}”
-              </p>
-            )}
           </div>
 
           {feedback && (
