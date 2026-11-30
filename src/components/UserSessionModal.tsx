@@ -209,6 +209,11 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
     setAdminFeedback(null);
   }, [open, currentSession, namedBrigadistas, approvedBrigadistas]);
 
+  useEffect(() => {
+    if (!open) return;
+    aplicarPermisosEnInterfazCBLS(currentSession);
+  }, [open, activeTab, currentSession, brigadistas]);
+
   if (!open) return null;
 
   const sanitizeDigits4 = (raw: string) => raw.replace(/\D/g, '').slice(0, 4);
@@ -377,11 +382,6 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
       setAdminActionBusyId(null);
     }
   };
-
-  useEffect(() => {
-    if (!open) return;
-    aplicarPermisosEnInterfazCBLS(currentSession);
-  }, [open, activeTab, currentSession, brigadistas]);
 
   const toggleRevealPin = (userId: string) => {
     setRevealedPinIds((prev) => ({ ...prev, [userId]: !prev[userId] }));
