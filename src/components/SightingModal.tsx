@@ -28,6 +28,10 @@ import type {
   UserSession,
 } from '../types/cbls';
 import {
+  CORREDORES_EXTERNOS_CR,
+  NOMBRE_CORREDOR_CBLS,
+} from '../utils/corredoresCr';
+import {
   detectHoldridgeZoneByElevation,
   estimateCblsElevationFromCoords,
   HOLDRIDGE_ZONES,
@@ -139,6 +143,11 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     'Retirado de la calzada',
   );
   const [canton, setCanton] = useState<SightingCanton>('Dota');
+  const [enCbls, setEnCbls] = useState<boolean>(true);
+  const [corredorNombre, setCorredorNombre] = useState<string>(
+    CORREDORES_EXTERNOS_CR[0],
+  );
+  const [sitioExterno, setSitioExterno] = useState<string>('');
   const [gpsAccuracyM, setGpsAccuracyM] = useState<string>('');
   const [idCertainty, setIdCertainty] =
     useState<SightingIdCertainty>('Confirmada en campo');
@@ -276,6 +285,18 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       setMortalitySiteAction(
         editingSighting.mortality?.siteAction || 'Retirado de la calzada',
       );
+      const isRecordCbls = editingSighting.enCbls !== false;
+      setEnCbls(isRecordCbls);
+      setCorredorNombre(
+        isRecordCbls
+          ? CORREDORES_EXTERNOS_CR[0]
+          : editingSighting.corredorNombre || CORREDORES_EXTERNOS_CR[0],
+      );
+      setSitioExterno(
+        isRecordCbls
+          ? ''
+          : editingSighting.sitioExterno || editingSighting.locality || '',
+      );
       setCanton(editingSighting.canton || 'Dota');
       setGpsAccuracyM(
         typeof editingSighting.gpsAccuracyM === 'number'
@@ -357,6 +378,9 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     setMortalityCause('Atropello vehicular');
     setMortalityRoadType('Carretera asfaltada principal');
     setMortalitySiteAction('Retirado de la calzada');
+    setEnCbls(true);
+    setCorredorNombre(CORREDORES_EXTERNOS_CR[0]);
+    setSitioExterno('');
     setCanton('Dota');
     setGpsAccuracyM('');
     setIdCertainty('Confirmada en campo');
@@ -580,6 +604,14 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         ? Math.min(5000, Math.round(parsedAccuracy))
         : undefined;
 
+    const resolvedCorredor = enCbls
+      ? NOMBRE_CORREDOR_CBLS
+      : corredorNombre.trim() || 'Otro corredor de Costa Rica';
+    const resolvedSitioExterno = enCbls ? '' : sitioExterno.trim();
+    const resolvedLocality = enCbls
+      ? locality.trim() || 'Sector Corredor Biológico Los Santos'
+      : locality.trim() || resolvedSitioExterno || resolvedCorredor;
+
     void onSave(
       {
         speciesId,
@@ -594,7 +626,10 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               siteAction: mortalitySiteAction,
             }
           : undefined,
-        canton,
+        enCbls,
+        corredorNombre: resolvedCorredor,
+        sitioExterno: resolvedSitioExterno || undefined,
+        canton: enCbls ? canton : undefined,
         gpsAccuracyM: validAccuracy,
         idCertainty,
         demography:
@@ -606,7 +641,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         latitude,
         longitude,
         elevationM,
-        locality: locality.trim() || 'Sector Corredor Biológico Los Santos',
+        locality: resolvedLocality,
         holdridgeZone,
         microhabitat: microhabitat.trim() || 'Observación directa en transecto',
         notes: notes.trim() || undefined,
@@ -996,29 +1031,131 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               )}
             </div>
 
-            {/* 3. CANTÓN CBLS + PRECISIÓN GPS + CERTEZA TAXONÓMICA */}
-            <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-3">
-              <div>
-                <label
-                  htmlFor="obs-canton"
-                  className="mb-1 block text-xs font-medium text-emerald-100/90"
+            {/* 2B. CONTEXTO GEOGRÁFICO: DENTRO DEL CBLS VS. OTRO CORREDOR DE CR */}
+            <div className="space-y-3 rounded-xl border border-emerald-800/60 bg-[#091a14] p-3.5 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-emerald-100">
+                  Contexto geográfico del avistamiento
+                </span>
+                <span
+                  className={`font-mono text-[10px] ${
+                    enCbls ? 'text-emerald-300/85' : 'text-amber-200/90'
+                  }`}
                 >
-                  Cantón Zona de los Santos
-                </label>
-                <select
-                  id="obs-canton"
-                  value={canton}
-                  onChange={(e) => setCanton(e.target.value as SightingCanton)}
-                  className="w-full rounded-xl border border-emerald-800/70 bg-[#0b1f18] px-3 py-2.5 text-sm text-emerald-50 focus:border-emerald-400 focus:outline-none"
-                >
-                  <option value="Tarrazú">Tarrazú</option>
-                  <option value="Dota">Dota</option>
-                  <option value="León Cortés Castro">León Cortés Castro</option>
-                  <option value="Zona de amortiguamiento">
-                    Zona de amortiguamiento / límite
-                  </option>
-                </select>
+                  {enCbls
+                    ? 'Suma al inventario y rangos oficiales del CBLS'
+                    : 'Registro externo en CR · No altera métricas oficiales CBLS'}
+                </span>
               </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  aria-pressed={enCbls}
+                  onClick={() => setEnCbls(true)}
+                  className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                    enCbls
+                      ? 'border-emerald-400 bg-emerald-500/18 text-white shadow-sm'
+                      : 'border-emerald-900/70 bg-[#0b1f18] text-emerald-200/80 hover:border-emerald-600/60'
+                  }`}
+                >
+                  <span className="block text-xs font-semibold">
+                    Dentro del CBLS
+                  </span>
+                  <span className="block text-[11px] text-emerald-200/75">
+                    Tarrazú / Dota / León Cortés
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={!enCbls}
+                  onClick={() => setEnCbls(false)}
+                  className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                    !enCbls
+                      ? 'border-amber-400/80 bg-amber-500/15 text-amber-50 shadow-sm'
+                      : 'border-emerald-900/70 bg-[#0b1f18] text-emerald-200/80 hover:border-amber-500/50'
+                  }`}
+                >
+                  <span className="block text-xs font-semibold">
+                    Otro corredor / Fuera del CBLS
+                  </span>
+                  <span className="block text-[11px] text-amber-200/75">
+                    Otros corredores o rutas de Costa Rica
+                  </span>
+                </button>
+              </div>
+
+              {!enCbls && (
+                <div className="grid grid-cols-1 gap-3 rounded-xl border border-amber-500/35 bg-amber-950/20 p-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="obs-external-corridor"
+                      className="mb-1 block text-xs font-medium text-amber-100"
+                    >
+                      Corredor biológico o zona de CR
+                    </label>
+                    <input
+                      id="obs-external-corridor"
+                      list="cbls-corredores-externos-list"
+                      type="text"
+                      value={corredorNombre}
+                      onChange={(e) => setCorredorNombre(e.target.value)}
+                      placeholder="Elegir o escribir corredor de Costa Rica…"
+                      className="w-full rounded-xl border border-amber-500/35 bg-[#0b1f18] px-3 py-2 text-xs text-emerald-50 placeholder:text-emerald-300/50 focus:border-amber-400 focus:outline-none"
+                    />
+                    <datalist id="cbls-corredores-externos-list">
+                      {CORREDORES_EXTERNOS_CR.map((corredor) => (
+                        <option key={corredor} value={corredor} />
+                      ))}
+                    </datalist>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="obs-external-site"
+                      className="mb-1 block text-xs font-medium text-amber-100"
+                    >
+                      Sitio específico o cantón
+                    </label>
+                    <input
+                      id="obs-external-site"
+                      type="text"
+                      value={sitioExterno}
+                      onChange={(e) => setSitioExterno(e.target.value)}
+                      placeholder="Ej. San Gerardo de Rivas, Pérez Zeledón"
+                      className="w-full rounded-xl border border-amber-500/35 bg-[#0b1f18] px-3 py-2 text-xs text-emerald-50 placeholder:text-emerald-300/50 focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 3. CANTÓN CBLS + PRECISIÓN GPS + CERTEZA TAXONÓMICA */}
+            <div className={`grid grid-cols-1 gap-3 sm:col-span-2 ${enCbls ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+              {enCbls && (
+                <div>
+                  <label
+                    htmlFor="obs-canton"
+                    className="mb-1 block text-xs font-medium text-emerald-100/90"
+                  >
+                    Cantón Zona de los Santos
+                  </label>
+                  <select
+                    id="obs-canton"
+                    value={canton}
+                    onChange={(e) => setCanton(e.target.value as SightingCanton)}
+                    className="w-full rounded-xl border border-emerald-800/70 bg-[#0b1f18] px-3 py-2.5 text-sm text-emerald-50 focus:border-emerald-400 focus:outline-none"
+                  >
+                    <option value="Tarrazú">Tarrazú</option>
+                    <option value="Dota">Dota</option>
+                    <option value="León Cortés Castro">León Cortés Castro</option>
+                    <option value="Zona de amortiguamiento">
+                      Zona de amortiguamiento / límite
+                    </option>
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label

@@ -157,6 +157,7 @@ service cloud.firestore {
           'vitalStatus',
           'mortality',
           'canton',
+          'brigadaUsuario',
           'gpsAccuracyM',
           'idCertainty',
           'demography',
@@ -191,6 +192,7 @@ service cloud.firestore {
         && (!('vitalStatus' in data) || (data.vitalStatus in ['Vivo', 'Muerto / Atropellado', 'Herido / Rescate', 'Rastro sin individuo']))
         && (!('mortality' in data) || isValidMortality(data.mortality))
         && (!('canton' in data) || (data.canton in ['Tarrazú', 'Dota', 'León Cortés Castro', 'Zona de amortiguamiento']))
+        && (!('brigadaUsuario' in data) || (data.brigadaUsuario in ['Tarrazú', 'Dota', 'León Cortés']))
         && (!('gpsAccuracyM' in data) || (data.gpsAccuracyM is int && data.gpsAccuracyM >= 1 && data.gpsAccuracyM <= 5000))
         && (!('idCertainty' in data) || (data.idCertainty in ['Confirmada en campo', 'Requiere revisión curatorial', 'Solo género / familia']))
         && (!('demography' in data) || (data.demography is string && data.demography.size() <= 200))
@@ -235,6 +237,44 @@ service cloud.firestore {
         && data.timestamp is string && data.timestamp.size() <= 64
         && data.recordsSynced is int && data.recordsSynced >= 0 && data.recordsSynced <= 50000
         && data.deviceProfile is string && data.deviceProfile.size() >= 1 && data.deviceProfile.size() <= 120;
+    }
+
+    function isValidBrigadista(data) {
+      return data.keys().hasAll([
+          'id',
+          'nombre',
+          'brigada',
+          'pin',
+          'rol',
+          'isAdmin',
+          'estadoAprobacion',
+          'creadoEn',
+          'actualizadoEn'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'nombre',
+          'brigada',
+          'pin',
+          'rol',
+          'isAdmin',
+          'estadoAprobacion',
+          'aprobadoPor',
+          'creadoEn',
+          'actualizadoEn',
+          'esBaseInicial'
+        ])
+        && isValidId(data.id)
+        && data.nombre is string && data.nombre.size() >= 3 && data.nombre.size() <= 80
+        && data.brigada in ['Tarrazú', 'Dota', 'León Cortés']
+        && data.pin is string && data.pin.size() == 4 && data.pin.matches('^[0-9]{4}$')
+        && data.rol in ['admin', 'coordinador', 'brigadista', 'Admin', 'Coordinador', 'Brigadista']
+        && data.isAdmin is bool
+        && data.estadoAprobacion in ['aprobado', 'pendiente', 'rechazado']
+        && (!('aprobadoPor' in data) || (data.aprobadoPor is string && data.aprobadoPor.size() <= 120))
+        && data.creadoEn is string && data.creadoEn.size() <= 64
+        && data.actualizadoEn is string && data.actualizadoEn.size() <= 64
+        && (!('esBaseInicial' in data) || data.esBaseInicial is bool);
     }
 
     match /test/connection {
@@ -293,6 +333,7 @@ service cloud.firestore {
           'vitalStatus',
           'mortality',
           'canton',
+          'brigadaUsuario',
           'gpsAccuracyM',
           'idCertainty',
           'demography',
@@ -332,6 +373,30 @@ service cloud.firestore {
       allow list: if resource.data.recordsSynced >= 0;
       allow create: if isValidId(syncLogId) && incoming().batchHash == syncLogId && isValidSyncLog(incoming());
       allow delete: if isValidId(syncLogId);
+    }
+
+    match /brigadistas/{brigadistaId} {
+      allow get: if isValidId(brigadistaId);
+      allow list: if resource.data.brigada in ['Tarrazú', 'Dota', 'León Cortés'];
+      allow create: if isValidId(brigadistaId)
+        && incoming().id == brigadistaId
+        && isValidBrigadista(incoming())
+        && (incoming().esBaseInicial == true || (incoming().isAdmin == false && incoming().rol in ['brigadista', 'Brigadista'] && incoming().estadoAprobacion == 'pendiente'));
+      allow update: if isValidId(brigadistaId)
+        && incoming().id == existing().id
+        && incoming().creadoEn == existing().creadoEn
+        && incoming().isAdmin == existing().isAdmin
+        && ((existing().isAdmin == true && incoming().rol == existing().rol)
+          || (existing().isAdmin == false && incoming().rol in ['brigadista', 'coordinador']))
+        && isValidBrigadista(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'brigada',
+          'pin',
+          'rol',
+          'estadoAprobacion',
+          'aprobadoPor',
+          'actualizadoEn'
+        ]);
     }
   }
 }

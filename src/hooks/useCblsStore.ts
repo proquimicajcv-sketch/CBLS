@@ -16,6 +16,7 @@ import {
   handleFirestoreError,
   OperationType,
   sanitizeFirestoreId,
+  toFirestoreBrigadistaPayload,
   toFirestoreChangeLogPayload,
   toFirestoreSightingPayload,
   toFirestoreSpeciesPayload,
@@ -23,8 +24,11 @@ import {
   uploadSightingMediaCapture,
 } from '../firebase';
 import type {
+  BrigadaCanton,
+  BrigadistaProfile,
   ChangeLogAction,
   ChangeLogEntry,
+  EstadoAprobacionBrigadista,
   LocalMediaCapture,
   OfflineOutboxItem,
   SightingEntry,
@@ -32,6 +36,24 @@ import type {
   SyncBatchLog,
   UserSession,
 } from '../types/cbls';
+import {
+  actualizarAprobacionUsuarioCBLS,
+  actualizarRolUsuarioCBLS,
+  aplicarPermisosEnInterfazCBLS,
+  autenticarBrigadistaCBLS,
+  crearNuevoBrigadistaCBLS,
+  ESTADOS_APROBACION_CBLS,
+  getInitialBaseBrigadistas,
+  mergeBrigadistasWithBase,
+  normalizeBrigadistaKey,
+  normalizeRolCBLS,
+  obtenerPermisosUsuarioCBLS,
+  resolveBrigadaForObserver,
+  restablecerPinUsuarioCBLS,
+  ROLES_CBLS,
+  verificarPermisoAccionCBLS,
+  verificarPinAutorizadoEspeciesCBLS,
+} from '../utils/brigadistas';
 import {
   computeDatasetChecksum,
   isPersonalAdminCode,
@@ -43,6 +65,7 @@ import {
   idbDeleteSighting,
   idbDeleteSpecies,
   idbEnqueueOutboxItem,
+  idbGetAllBrigadistas,
   idbGetAllChangeLogs,
   idbGetAllMediaCaptures,
   idbGetAllOutboxItems,
@@ -52,6 +75,8 @@ import {
   idbGetMediaCapture,
   idbRemoveOutboxItem,
   idbReplaceAll,
+  idbReplaceBrigadistas,
+  idbSaveBrigadista,
   idbSaveChangeLog,
   idbSaveMediaCapture,
   idbSaveSighting,
@@ -153,6 +178,27 @@ function mergePendingChangeLogs(
   );
 }
 
+function mergePendingBrigadistas(
+  cloudItems: BrigadistaProfile[],
+  outbox: OfflineOutboxItem[],
+): BrigadistaProfile[] {
+  const combined = [...cloudItems];
+  for (const item of outbox) {
+    if (item.kind === 'brigadista_upsert') {
+      const profile = item.payload as BrigadistaProfile;
+      if (profile && profile.id) {
+        const idx = combined.findIndex((u) => u.id === profile.id);
+        if (idx >= 0) {
+          combined[idx] = profile;
+        } else {
+          combined.push(profile);
+        }
+      }
+    }
+  }
+  return mergeBrigadistasWithBase(combined);
+}
+
 function formatMb(bytes: number): string {
   if (bytes < 1024 * 1024) {
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -165,6 +211,9 @@ export function useCblsStore() {
   const [sightings, setSightings] = useState<SightingEntry[]>([]);
   const [syncLogs, setSyncLogs] = useState<SyncBatchLog[]>([]);
   const [changeLogs, setChangeLogs] = useState<ChangeLogEntry[]>([]);
+  const [brigadistas, setBrigadistas] = useState<BrigadistaProfile[]>(() =>
+    getInitialBaseBrigadistas(),
+  );
   const [outboxItems, setOutboxItems] = useState<OfflineOutboxItem[]>([]);
   const [localMediaStats, setLocalMediaStats] = useState<{
     count: number;
@@ -190,10 +239,34 @@ export function useCblsStore() {
         if (parsed.observerName && parsed.observerCode) {
           const check = validateAccessCode(parsed.observerCode);
           if (check.valid) {
+            const resolvedName = check.assignedName || parsed.observerName.trim();
+            const resolvedRol = normalizeRolCBLS(parsed.rol, resolvedName, check.isAdmin);
             return {
-              observerName: check.assignedName || parsed.observerName.trim(),
+              userId: parsed.userId,
+              observerName: resolvedName,
               observerCode: check.normalized,
-              isAdmin: check.isAdmin,
+              brigada: parsed.brigada || 'Tarrazú',
+              rol: resolvedRol,
+              isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
+              estadoAprobacion: ESTADOS_APROBACION_CBLS.APROBADO,
+            };
+          }
+          // Preserve newly created approved brigadista & coordinator sessions across reloads
+          if (
+            /^\d{4}$/.test(String(parsed.observerCode).trim()) &&
+            parsed.estadoAprobacion !== ESTADOS_APROBACION_CBLS.PENDIENTE &&
+            parsed.estadoAprobacion !== ESTADOS_APROBACION_CBLS.RECHAZADO
+          ) {
+            const resolvedName = parsed.observerName.trim();
+            const resolvedRol = normalizeRolCBLS(parsed.rol, resolvedName, parsed.isAdmin);
+            return {
+              userId: parsed.userId,
+              observerName: resolvedName,
+              observerCode: String(parsed.observerCode).trim(),
+              brigada: parsed.brigada || 'Tarrazú',
+              rol: resolvedRol,
+              isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
+              estadoAprobacion: ESTADOS_APROBACION_CBLS.APROBADO,
             };
           }
         }
@@ -207,6 +280,9 @@ export function useCblsStore() {
 
   const userSessionRef = useRef(userSession);
   userSessionRef.current = userSession;
+
+  const brigadistasRef = useRef<BrigadistaProfile[]>(brigadistas);
+  brigadistasRef.current = brigadistas;
 
   const outboxRef = useRef<OfflineOutboxItem[]>([]);
   outboxRef.current = outboxItems;
@@ -244,14 +320,16 @@ export function useCblsStore() {
   const reloadFromIdb = useCallback(async () => {
     const readPromise = (async () => {
       try {
-        const [spList, siList, logs, history, queued, mediaList] = await Promise.all([
-          idbGetAllSpecies(),
-          idbGetAllSightings(),
-          idbGetAllSyncLogs(),
-          idbGetAllChangeLogs(),
-          idbGetAllOutboxItems(),
-          idbGetAllMediaCaptures(),
-        ]);
+        const [spList, siList, logs, history, queued, mediaList, localBrigadistas] =
+          await Promise.all([
+            idbGetAllSpecies(),
+            idbGetAllSightings(),
+            idbGetAllSyncLogs(),
+            idbGetAllChangeLogs(),
+            idbGetAllOutboxItems(),
+            idbGetAllMediaCaptures(),
+            idbGetAllBrigadistas().catch(() => []),
+          ]);
 
         outboxRef.current = queued;
         setOutboxItems(queued);
@@ -266,11 +344,14 @@ export function useCblsStore() {
         const mergedSp = mergePendingSpecies(spList, queued);
         const mergedSi = mergePendingSightings(cleanSi, queued);
         const mergedCh = mergePendingChangeLogs(history, queued);
+        const mergedBr = mergePendingBrigadistas(localBrigadistas, queued);
 
         setSpecies(mergedSp);
         setSightings(mergedSi);
         setSyncLogs(logs);
         setChangeLogs(mergedCh);
+        setBrigadistas(mergedBr);
+        brigadistasRef.current = mergedBr;
         return { species: mergedSp, sightings: mergedSi };
       } catch (err) {
         console.error('Error al leer IndexedDB:', err);
@@ -316,8 +397,9 @@ export function useCblsStore() {
         try {
           await enableNetwork(db).catch(() => undefined);
 
-          // Respect dependency order: species upserts -> sightings -> updates -> deletes -> changelogs
+          // Respect dependency order: brigadistas -> species upserts -> sightings -> updates -> deletes -> changelogs
           const orderWeight: Record<OfflineOutboxItem['kind'], number> = {
+            brigadista_upsert: 0,
             species_upsert: 1,
             sighting_create: 2,
             sighting_update: 3,
@@ -416,6 +498,13 @@ export function useCblsStore() {
                 const cleanCh = toFirestoreChangeLogPayload(rawCh);
                 await setDoc(doc(db, 'changelogs', cleanCh.id), cleanCh);
                 await idbSaveChangeLog(cleanCh);
+                await idbRemoveOutboxItem(item.id);
+                syncedCount += 1;
+              } else if (item.kind === 'brigadista_upsert') {
+                const rawBr = item.payload as BrigadistaProfile;
+                const cleanBr = toFirestoreBrigadistaPayload(rawBr);
+                await setDoc(doc(db, 'brigadistas', cleanBr.id), cleanBr);
+                await idbSaveBrigadista(cleanBr);
                 await idbRemoveOutboxItem(item.id);
                 syncedCount += 1;
               }
@@ -585,6 +674,10 @@ export function useCblsStore() {
       collection(db, 'synclogs'),
       where('recordsSynced', '>=', 0),
     );
+    const brigadistasQuery = query(
+      collection(db, 'brigadistas'),
+      where('brigada', 'in', ['Tarrazú', 'Dota', 'León Cortés']),
+    );
 
     const pendingCounts = { sp: 0, si: 0 };
     const updatePending = () => setPendingCloudWrites(pendingCounts.sp + pendingCounts.si);
@@ -691,6 +784,24 @@ export function useCblsStore() {
       },
     );
 
+    const unsubBrigadistas = onSnapshot(
+      brigadistasQuery,
+      (snapshot) => {
+        const cloudUsers = snapshot.docs.map((d) => d.data() as BrigadistaProfile);
+        const merged = mergePendingBrigadistas(cloudUsers, outboxRef.current);
+        setBrigadistas(merged);
+        brigadistasRef.current = merged;
+        void idbReplaceBrigadistas(merged).catch(() => undefined);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'brigadistas');
+        } catch {
+          // keep UI running with local IndexedDB + base users
+        }
+      },
+    );
+
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
@@ -699,6 +810,7 @@ export function useCblsStore() {
       unsubSightings();
       unsubChangeLogs();
       unsubSyncLogs();
+      unsubBrigadistas();
     };
   }, [
     reloadFromIdb,
@@ -778,42 +890,200 @@ export function useCblsStore() {
     [userSession, enqueueOutbox],
   );
 
-  const saveUserSession = useCallback(
-    (name: string, code: string): { ok: boolean; error?: string; isAdmin?: boolean } => {
-      const check = validateAccessCode(code);
-      if (!check.valid) {
+  // Keep active user session synchronized with silent migration (brigada: "Tarrazú") & approval updates
+  useEffect(() => {
+    setUserSession((prev) => {
+      if (!prev) return prev;
+      const matched = brigadistas.find(
+        (u) =>
+          (prev.userId && u.id === prev.userId) ||
+          normalizeBrigadistaKey(u.nombre) === normalizeBrigadistaKey(prev.observerName),
+      );
+      if (!matched) {
+        if (!prev.brigada) {
+          const updated: UserSession = {
+            ...prev,
+            brigada: 'Tarrazú',
+            estadoAprobacion: ESTADOS_APROBACION_CBLS.APROBADO,
+          };
+          try {
+            localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updated));
+          } catch {
+            // ignore
+          }
+          return updated;
+        }
+        return prev;
+      }
+
+      if (matched.estadoAprobacion !== ESTADOS_APROBACION_CBLS.APROBADO && !matched.isAdmin) {
+        try {
+          localStorage.removeItem(SESSION_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+        return null;
+      }
+
+      if (
+        prev.userId === matched.id &&
+        prev.brigada === matched.brigada &&
+        prev.rol === matched.rol &&
+        prev.isAdmin === matched.isAdmin &&
+        prev.estadoAprobacion === matched.estadoAprobacion &&
+        prev.observerName === matched.nombre
+      ) {
+        return prev;
+      }
+
+      const syncedSession: UserSession = {
+        userId: matched.id,
+        observerName: matched.nombre,
+        observerCode: matched.pin || prev.observerCode,
+        brigada: matched.brigada,
+        rol: matched.rol,
+        isAdmin: matched.isAdmin,
+        estadoAprobacion: matched.estadoAprobacion,
+      };
+      try {
+        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(syncedSession));
+      } catch {
+        // ignore
+      }
+      return syncedSession;
+    });
+  }, [brigadistas]);
+
+  // Apply visible DOM permission rules whenever active session changes
+  useEffect(() => {
+    aplicarPermisosEnInterfazCBLS(userSession);
+  }, [userSession, brigadistas]);
+
+  const persistBrigadistaProfile = useCallback(
+    async (profile: BrigadistaProfile): Promise<void> => {
+      const clean = toFirestoreBrigadistaPayload(profile);
+      await idbSaveBrigadista(clean).catch(() => undefined);
+
+      setBrigadistas((prev) => {
+        const exists = prev.some((u) => u.id === clean.id);
+        const nextList = exists
+          ? prev.map((u) => (u.id === clean.id ? clean : u))
+          : [...prev, clean];
+        const merged = mergeBrigadistasWithBase(nextList);
+        brigadistasRef.current = merged;
+        return merged;
+      });
+
+      const isOfflineNow = offlineAutonomousRef.current || !navigator.onLine;
+      if (isOfflineNow) {
+        await enqueueOutbox({
+          id: `outbox-usr-${clean.id}`,
+          kind: 'brigadista_upsert',
+          entityId: clean.id,
+          payload: clean,
+          createdAt: clean.actualizadoEn,
+          retries: 0,
+        });
+        return;
+      }
+
+      try {
+        await setDoc(doc(db, 'brigadistas', clean.id), clean);
+      } catch (err) {
+        console.warn('Perfil de brigadista guardado en cola offline:', err);
+        await enqueueOutbox({
+          id: `outbox-usr-${clean.id}`,
+          kind: 'brigadista_upsert',
+          entityId: clean.id,
+          payload: clean,
+          createdAt: clean.actualizadoEn,
+          retries: 0,
+        });
+      }
+    },
+    [enqueueOutbox],
+  );
+
+  const loginBrigadista = useCallback(
+    (
+      userIdOrName: string,
+      pin: string,
+    ): { ok: boolean; error?: string; isAdmin?: boolean; pending?: boolean } => {
+      const cleanPin = String(pin || '').trim();
+      const targetQuery = String(userIdOrName || '').trim();
+      const currentUsers = brigadistasRef.current;
+
+      let matched = currentUsers.find(
+        (u) =>
+          u.id === targetQuery ||
+          normalizeBrigadistaKey(u.nombre) === normalizeBrigadistaKey(targetQuery),
+      );
+
+      // Compatibility: if user typed only a legacy assigned PIN without selecting from dropdown
+      if (!matched && cleanPin) {
+        matched = currentUsers.find(
+          (u) =>
+            u.pin === cleanPin &&
+            (!targetQuery ||
+              normalizeBrigadistaKey(u.nombre).startsWith(
+                normalizeBrigadistaKey(targetQuery),
+              )),
+        );
+      }
+
+      if (!matched) {
+        // Fallback to legacy code validation
+        const check = validateAccessCode(cleanPin);
+        if (!check.valid) {
+          return {
+            ok: false,
+            error:
+              'Selecciona tu perfil registrado e ingresa tu PIN de 4 dígitos.',
+          };
+        }
+        const resolvedName = check.assignedName || targetQuery;
+        if (!resolvedName) {
+          return { ok: false, error: 'Por favor selecciona o indica tu nombre.' };
+        }
+        const resolvedRol = normalizeRolCBLS(undefined, resolvedName, check.isAdmin);
+        const fallbackSession: UserSession = {
+          observerName: resolvedName,
+          observerCode: check.normalized,
+          brigada: 'Tarrazú',
+          rol: resolvedRol,
+          isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
+          estadoAprobacion: ESTADOS_APROBACION_CBLS.APROBADO,
+        };
+        setUserSession(fallbackSession);
+        try {
+          localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(fallbackSession));
+        } catch {
+          // ignore
+        }
+        setStatusMessage(
+          `Sesión activa: ${fallbackSession.observerName} · Brigada Tarrazú${resolvedRol === ROLES_CBLS.ADMIN ? ' · Admin' : resolvedRol === ROLES_CBLS.COORDINADOR ? ' · Coordinador' : ''}`,
+        );
+        return { ok: true, isAdmin: fallbackSession.isAdmin };
+      }
+
+      const authRes = autenticarBrigadistaCBLS(matched, cleanPin);
+      if (!authRes.ok) {
         return {
           ok: false,
-          error:
-            'Código no autorizado. Ingresa tu código personal o uno de los códigos de campo asignados.',
+          error: authRes.error,
+          pending: authRes.reason === 'pending',
         };
       }
 
-      const cleanName = name.trim();
-      let resolvedName = cleanName;
-
-      if (check.assignedName) {
-        const normInput = cleanName.toLowerCase().replace(/\./g, '');
-        const normAssigned = check.assignedName.toLowerCase().replace(/\./g, '');
-        if (
-          cleanName &&
-          normInput !== normAssigned &&
-          !normAssigned.startsWith(normInput)
-        ) {
-          return {
-            ok: false,
-            error: `Este código personal está asignado exclusivamente a ${check.assignedName}.`,
-          };
-        }
-        resolvedName = check.assignedName;
-      } else if (!cleanName) {
-        return { ok: false, error: 'Por favor indica tu nombre completo.' };
-      }
-
+      const resolvedRol = normalizeRolCBLS(matched.rol, matched.nombre, matched.isAdmin);
       const session: UserSession = {
-        observerName: resolvedName,
-        observerCode: check.normalized,
-        isAdmin: check.isAdmin,
+        userId: matched.id,
+        observerName: matched.nombre,
+        observerCode: matched.pin || cleanPin,
+        brigada: matched.brigada || 'Tarrazú',
+        rol: resolvedRol,
+        isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
+        estadoAprobacion: matched.estadoAprobacion,
       };
       setUserSession(session);
       try {
@@ -821,12 +1091,205 @@ export function useCblsStore() {
       } catch {
         // ignore
       }
+      const roleSuffix =
+        resolvedRol === ROLES_CBLS.ADMIN
+          ? ' · Admin'
+          : resolvedRol === ROLES_CBLS.COORDINADOR
+            ? ' · Coordinador'
+            : '';
       setStatusMessage(
-        `Sesión activa: ${session.observerName}${check.isAdmin ? ' · Administrador autorizado' : ''}`,
+        `Sesión activa: ${session.observerName} · Brigada ${session.brigada}${roleSuffix}`,
       );
-      return { ok: true, isAdmin: check.isAdmin };
+      return { ok: true, isAdmin: session.isAdmin };
     },
     [],
+  );
+
+  const registerNewBrigadista = useCallback(
+    async (input: {
+      nombre: string;
+      brigada: BrigadaCanton;
+      pin: string;
+      confirmarPin: string;
+    }): Promise<{ ok: boolean; error?: string; profile?: BrigadistaProfile }> => {
+      try {
+        const nuevo = crearNuevoBrigadistaCBLS(input, brigadistasRef.current);
+        await persistBrigadistaProfile(nuevo);
+        setStatusMessage(
+          `Solicitud enviada para ${nuevo.nombre} (Brigada ${nuevo.brigada}). Pendiente de aprobación por el Administrador.`,
+        );
+        return { ok: true, profile: nuevo };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'No se pudo registrar la solicitud de usuario.',
+        };
+      }
+    },
+    [persistBrigadistaProfile],
+  );
+
+  const approveOrRejectBrigadista = useCallback(
+    async (
+      usuarioId: string,
+      nuevoEstado: EstadoAprobacionBrigadista,
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const session = userSessionRef.current;
+      try {
+        verificarPermisoAccionCBLS(session, 'aprobar_usuario');
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Solo el Administrador o Coordinador puede aprobar o rechazar solicitudes.',
+        };
+      }
+
+      try {
+        const permisosActor = obtenerPermisosUsuarioCBLS(session);
+        const actorTag = `${session?.observerName || 'Jorge C'} (${permisosActor.etiquetaRol})`;
+        const updatedList = actualizarAprobacionUsuarioCBLS(
+          brigadistasRef.current,
+          usuarioId,
+          nuevoEstado,
+          actorTag,
+          session,
+        );
+        const target = updatedList.find((u) => u.id === usuarioId);
+        if (!target) {
+          return { ok: false, error: 'No se encontró el usuario seleccionado.' };
+        }
+
+        await persistBrigadistaProfile(target);
+        await appendCloudChangeLog(
+          'Gestionó brigadista',
+          `${target.nombre} (Brigada ${target.brigada})`,
+          nuevoEstado === ESTADOS_APROBACION_CBLS.APROBADO
+            ? `Ingreso aprobado por ${actorTag}`
+            : `Solicitud rechazada por ${actorTag}`,
+          session?.observerName,
+        );
+        setStatusMessage(
+          nuevoEstado === ESTADOS_APROBACION_CBLS.APROBADO
+            ? `Ingreso aprobado: ${target.nombre} ya puede iniciar sesión en Brigada ${target.brigada}.`
+            : `Solicitud de ${target.nombre} marcada como rechazada.`,
+        );
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Error al actualizar aprobación.',
+        };
+      }
+    },
+    [persistBrigadistaProfile, appendCloudChangeLog],
+  );
+
+  const resetBrigadistaPin = useCallback(
+    async (
+      usuarioId: string,
+      nuevoPin: string,
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const session = userSessionRef.current;
+      const permisosActor = obtenerPermisosUsuarioCBLS(session);
+      if (!permisosActor.puedeAprobarUsuarios) {
+        return {
+          ok: false,
+          error: 'Solo el Administrador o Coordinador autorizado puede restablecer PINs.',
+        };
+      }
+
+      try {
+        const updatedList = restablecerPinUsuarioCBLS(
+          brigadistasRef.current,
+          usuarioId,
+          nuevoPin,
+          session,
+        );
+        const target = updatedList.find((u) => u.id === usuarioId);
+        if (!target) {
+          return { ok: false, error: 'No se encontró el brigadista seleccionado.' };
+        }
+
+        await persistBrigadistaProfile(target);
+        await appendCloudChangeLog(
+          'Gestionó brigadista',
+          `${target.nombre} (Brigada ${target.brigada})`,
+          `PIN de 4 dígitos restablecido por ${session?.observerName || 'Admin'}`,
+          session?.observerName,
+        );
+        setStatusMessage(
+          `PIN actualizado correctamente para ${target.nombre} (Brigada ${target.brigada}).`,
+        );
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'No se pudo actualizar el PIN.',
+        };
+      }
+    },
+    [persistBrigadistaProfile, appendCloudChangeLog],
+  );
+
+  const updateBrigadistaRole = useCallback(
+    async (
+      usuarioId: string,
+      nuevoRol: 'coordinador' | 'brigadista',
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const session = userSessionRef.current;
+      try {
+        verificarPermisoAccionCBLS(session, 'gestionar_roles');
+        const updatedList = actualizarRolUsuarioCBLS(
+          brigadistasRef.current,
+          usuarioId,
+          nuevoRol,
+          session,
+        );
+        const target = updatedList.find((u) => u.id === usuarioId);
+        if (!target) {
+          return { ok: false, error: 'No se encontró el integrante seleccionado.' };
+        }
+
+        await persistBrigadistaProfile(target);
+        await appendCloudChangeLog(
+          'Gestionó brigadista',
+          `${target.nombre} (Brigada ${target.brigada})`,
+          `Rol actualizado a ${nuevoRol === ROLES_CBLS.COORDINADOR ? 'Coordinador' : 'Brigadista'} por ${session?.observerName || 'Jorge C'}`,
+          session?.observerName,
+        );
+        setStatusMessage(
+          `Rol actualizado: ${target.nombre} ahora tiene rol de ${nuevoRol === ROLES_CBLS.COORDINADOR ? 'Coordinador' : 'Brigadista'}.`,
+        );
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'No se pudo actualizar el rol.',
+        };
+      }
+    },
+    [persistBrigadistaProfile, appendCloudChangeLog],
+  );
+
+  const saveUserSession = useCallback(
+    (name: string, code: string): { ok: boolean; error?: string; isAdmin?: boolean } => {
+      return loginBrigadista(name, code);
+    },
+    [loginBrigadista],
+  );
+
+  const pendingBrigadistasCount = useMemo(
+    () =>
+      brigadistas.filter(
+        (u) => u.estadoAprobacion === ESTADOS_APROBACION_CBLS.PENDIENTE,
+      ).length,
+    [brigadistas],
   );
 
   const pendingSyncCount = useMemo(() => {
@@ -882,15 +1345,42 @@ export function useCblsStore() {
   // Upsert sample species (offline-safe IndexedDB + Cloud Firestore auto-sync)
   const upsertSpecies = useCallback(
     async (record: SpeciesRecord, overrideAdminCode?: string): Promise<boolean> => {
-      const authCode = overrideAdminCode || userSession?.observerCode || '';
-      const authCheck = validateAccessCode(authCode);
-      if (!authCheck.isAdmin) {
-        setStorageError('Se requiere clave de administrador para agregar o editar especies.');
-        return false;
+      const exists = species.some((s) => s.id === record.id);
+      const accionRequerida = exists ? 'editar_especie' : 'agregar_especie';
+
+      let actorAutorizado = userSession?.observerName || 'Administrador';
+      const permisosSesion = obtenerPermisosUsuarioCBLS(userSession);
+      const sesionAutorizada = exists
+        ? permisosSesion.puedeEditarEspecies
+        : permisosSesion.puedeAgregarEspecies;
+
+      if (!sesionAutorizada) {
+        const pinCheck = verificarPinAutorizadoEspeciesCBLS(
+          overrideAdminCode || userSession?.observerCode || '',
+          brigadistasRef.current,
+          accionRequerida,
+        );
+        if (!pinCheck.ok) {
+          setStorageError(
+            'Acceso restringido: solo el Administrador (Jorge C) o Coordinador (ErikS) pueden agregar o editar especies.',
+          );
+          return false;
+        }
+        actorAutorizado = pinCheck.actorName || actorAutorizado;
+      } else {
+        try {
+          verificarPermisoAccionCBLS(userSession, accionRequerida);
+        } catch (err) {
+          setStorageError(
+            err instanceof Error
+              ? err.message
+              : 'No tienes permiso para guardar especies.',
+          );
+          return false;
+        }
       }
 
       const nowIso = new Date().toISOString();
-      const exists = species.some((s) => s.id === record.id);
       const { creatorCode: _omitCreatorCode, ...restRecord } = record;
       void _omitCreatorCode;
 
@@ -898,7 +1388,7 @@ export function useCblsStore() {
         {
           ...restRecord,
           isSample: true,
-          creatorName: restRecord.creatorName || userSession?.observerName || 'Administrador',
+          creatorName: restRecord.creatorName || actorAutorizado,
           updatedAt: nowIso,
         },
         nowIso,
@@ -978,16 +1468,22 @@ export function useCblsStore() {
     [species, userSession, effectiveOffline, enqueueOutbox, appendCloudChangeLog],
   );
 
-  // Delete Species + its sightings (strictly requires explicit personal admin code)
+  // Delete Species + its sightings (requires verified Admin or Coordinador personal PIN)
   const deleteSpecies = useCallback(
     async (speciesId: string, overrideAdminCode?: string): Promise<boolean> => {
-      if (!isPersonalAdminCode(overrideAdminCode)) {
+      const pinCheck = verificarPinAutorizadoEspeciesCBLS(
+        overrideAdminCode,
+        brigadistasRef.current,
+        'borrar_especie',
+      );
+      if (!pinCheck.ok) {
         setStorageError(
-          'Código de seguridad inválido. Solo el código personal exclusivo del administrador puede eliminar fichas.',
+          'Código de seguridad inválido. Solo el Administrador (Jorge C) o Coordinador (ErikS) pueden eliminar fichas de especies.',
         );
         return false;
       }
 
+      const actorName = pinCheck.actorName || userSession?.observerName || 'Jorge C';
       const targetSp = species.find((s) => s.id === speciesId);
       const targetLabel = targetSp
         ? `${targetSp.commonName} (${targetSp.catalogCode})`
@@ -1014,7 +1510,7 @@ export function useCblsStore() {
           createdAt: new Date().toISOString(),
           retries: 0,
         });
-        await appendCloudChangeLog('Eliminó especie', targetLabel, 'Pendiente de sincronizar', 'Jorge C');
+        await appendCloudChangeLog('Eliminó especie', targetLabel, 'Pendiente de sincronizar', actorName);
         setStatusMessage('Especie eliminada localmente. Se actualizará en la nube al reconectar.');
         return true;
       }
@@ -1027,7 +1523,7 @@ export function useCblsStore() {
         });
         await batch.commit();
 
-        await appendCloudChangeLog('Eliminó especie', targetLabel, undefined, 'Jorge C');
+        await appendCloudChangeLog('Eliminó especie', targetLabel, undefined, actorName);
         setLastSavedIso(new Date().toISOString());
         setStatusMessage('Especie eliminada en tiempo real en todos los dispositivos.');
         return true;
@@ -1126,8 +1622,25 @@ export function useCblsStore() {
 
       void refreshMediaStats();
 
+      const activeSession = userSessionRef.current;
+      if (
+        activeSession?.estadoAprobacion === ESTADOS_APROBACION_CBLS.PENDIENTE ||
+        activeSession?.estadoAprobacion === ESTADOS_APROBACION_CBLS.RECHAZADO
+      ) {
+        setStorageError(
+          'Tu cuenta aún está pendiente de autorización por el Administrador antes de registrar avistamientos.',
+        );
+        return;
+      }
+
+      const resolvedBrigada =
+        cleanEntry.brigadaUsuario ||
+        activeSession?.brigada ||
+        resolveBrigadaForObserver(cleanEntry.observer, brigadistasRef.current);
+
       const basePayload = toFirestoreSightingPayload({
         ...cleanEntry,
+        brigadaUsuario: resolvedBrigada,
         id: sightingId,
         occurrenceId: `urn:catalog:CBLS:${year}:OBS-${Date.now().toString().slice(-4)}`,
         localPhotoId,
@@ -1812,16 +2325,29 @@ export function useCblsStore() {
     [checksum, species, sightings, syncLogs, changeLogs],
   );
 
+  const userPermissions = useMemo(
+    () => obtenerPermisosUsuarioCBLS(userSession),
+    [userSession],
+  );
+
   return {
     species,
     sightings,
     syncLogs,
     changeLogs,
+    brigadistas,
+    pendingBrigadistasCount,
     outboxCount: outboxItems.length,
     localMediaStats,
     isAutoSyncing,
     userSession,
+    userPermissions,
     saveUserSession,
+    loginBrigadista,
+    registerNewBrigadista,
+    approveOrRejectBrigadista,
+    resetBrigadistaPin,
+    updateBrigadistaRole,
     offlineAutonomousMode,
     effectiveOffline,
     wsConnected,

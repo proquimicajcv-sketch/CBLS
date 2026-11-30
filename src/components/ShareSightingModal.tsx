@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import pumaBackdrop from '../assets/images/puma_hero_backdrop_1794610659168.jpg';
 import type { SightingEntry, SpeciesRecord } from '../types/cbls';
+import { normalizarContextoGeografico } from '../utils/corredoresCr';
 import { getHoldridgeZoneInfo } from '../utils/ecology';
 import { obtenerFraseCBLS } from '../utils/frasesCbls';
 import {
@@ -46,19 +47,29 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
 
   if (!open || !sighting) return null;
 
+  const normalizedSighting = normalizarContextoGeografico(sighting);
+  const isCbls = normalizedSighting.enCbls;
   const observerTotal = countSightingsForObserver(allSightings, sighting.observer);
   const rankProgress = calcularRangoBrigadista(observerTotal);
   const zoneInfo = getHoldridgeZoneInfo(sighting.holdridgeZone);
   const commonName = species?.commonName || 'Especie registrada';
   const scientificName = species?.scientificName || 'Pendiente de determinación';
-  const sectorLabel = sighting.canton
-    ? `${sighting.locality} · ${sighting.canton}`
-    : sighting.locality;
+  const sectorLabel = isCbls
+    ? sighting.canton
+      ? `${sighting.locality} · ${sighting.canton}`
+      : sighting.locality
+    : normalizedSighting.sitioExterno || sighting.locality;
+
+  const shareHeaderTitle = isCbls
+    ? 'Bitácora CBLS — Corredor Biológico Los Santos'
+    : `Bitácora CBLS (Registro externo) — ${normalizedSighting.corredorNombre}`;
 
   const summaryText = [
-    `Hallazgo en el Corredor Biológico Los Santos (Bitácora CBLS)`,
+    shareHeaderTitle,
     `Especie: ${commonName} (${scientificName})`,
-    `Sector: ${sectorLabel}`,
+    isCbls
+      ? `Sector: ${sectorLabel}`
+      : `Corredor / Sitio: ${normalizedSighting.corredorNombre} · ${sectorLabel}`,
     `Altitud: ${sighting.elevationM.toLocaleString('es-CR')} m s.n.m. (${zoneInfo.shortName})`,
     `Fecha: ${sighting.observedDate} · ${sighting.observedTime} · ${sighting.individualCount} ind. (${sighting.observationMethod || 'En persona'})`,
     `Brigadista: ${sighting.observer} · ${rankProgress.actual.titulo} (N${rankProgress.actual.nivel})`,
@@ -175,16 +186,26 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
             </div>
 
             <div className="relative z-10 p-5">
-              <div className="flex items-start justify-between gap-2 text-[11px] text-[#A7E8C3]">
-                <div>
+              <div
+                className={`flex items-start justify-between gap-2 text-[11px] ${
+                  isCbls ? 'text-[#A7E8C3]' : 'text-amber-200'
+                }`}
+              >
+                <div className="min-w-0">
                   <span className="block font-mono font-semibold tracking-wide">
-                    BITÁCORA CBLS · LOS SANTOS
+                    {shareHeaderTitle}
                   </span>
-                  <span className="text-[10px] text-emerald-100/75">
-                    Tarrazú · Dota · León Cortés Castro
+                  <span
+                    className={`text-[10px] ${
+                      isCbls ? 'text-emerald-100/75' : 'text-amber-100/80'
+                    }`}
+                  >
+                    {isCbls
+                      ? 'Tarrazú · Dota · León Cortés Castro, Costa Rica'
+                      : 'Costa Rica · Fuera del CBLS'}
                   </span>
                 </div>
-                <span className="font-mono text-emerald-200/80">
+                <span className="shrink-0 font-mono text-emerald-200/80">
                   {species?.catalogCode || sighting.occurrenceId}
                 </span>
               </div>

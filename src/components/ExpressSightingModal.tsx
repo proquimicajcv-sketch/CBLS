@@ -22,6 +22,10 @@ import type {
   UserSession,
 } from '../types/cbls';
 import {
+  CORREDORES_EXTERNOS_CR,
+  NOMBRE_CORREDOR_CBLS,
+} from '../utils/corredoresCr';
+import {
   detectHoldridgeZoneByElevation,
   estimateCblsElevationFromCoords,
 } from '../utils/ecology';
@@ -70,6 +74,11 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const [elevationM, setElevationM] = useState<number>(2240);
   const [holdridgeZone, setHoldridgeZone] = useState<HoldridgeZoneId>('bp-MB');
   const [canton, setCanton] = useState<SightingCanton>('Dota');
+  const [enCbls, setEnCbls] = useState<boolean>(true);
+  const [corredorNombre, setCorredorNombre] = useState<string>(
+    CORREDORES_EXTERNOS_CR[0],
+  );
+  const [sitioExterno, setSitioExterno] = useState<string>('');
   const [gpsAccuracyM, setGpsAccuracyM] = useState<number | undefined>(undefined);
   const [gpsStatus, setGpsStatus] = useState<string>('Obteniendo ubicación GPS…');
   const [locating, setLocating] = useState<boolean>(false);
@@ -140,6 +149,9 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     setUnknownMode(false);
     setUnknownHint('');
     setQuickNotes('');
+    setEnCbls(true);
+    setCorredorNombre(CORREDORES_EXTERNOS_CR[0]);
+    setSitioExterno('');
     setPhotoFile(null);
     setPhotoPreviewUrl(null);
     setAudioBlob(null);
@@ -296,13 +308,21 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
             }
           : undefined;
 
+      const resolvedCorredor = enCbls
+        ? NOMBRE_CORREDOR_CBLS
+        : corredorNombre.trim() || 'Otro corredor de Costa Rica';
+      const resolvedSitioExterno = enCbls ? '' : sitioExterno.trim();
+
       await onSave(
         {
           speciesId: targetSpId,
           individualCount: 1,
           observationMethod,
           vitalStatus: 'Vivo',
-          canton,
+          enCbls,
+          corredorNombre: resolvedCorredor,
+          sitioExterno: resolvedSitioExterno || undefined,
+          canton: enCbls ? canton : undefined,
           gpsAccuracyM,
           idCertainty: unknownMode
             ? 'Requiere revisión curatorial'
@@ -314,7 +334,9 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
           latitude,
           longitude,
           elevationM,
-          locality: `Campo Express · ${canton}`,
+          locality: enCbls
+            ? `Campo Express · ${canton}`
+            : resolvedSitioExterno || resolvedCorredor,
           holdridgeZone,
           microhabitat: 'Pendiente de completar en edición',
           notes: noteParts.join(' '),
@@ -413,6 +435,99 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                   <Compass className={`h-4 w-4 ${locating ? 'animate-spin' : ''}`} />
                 </button>
               </div>
+            </div>
+
+            {/* Geographic Context Selector: Dentro del CBLS vs Otro corredor de CR */}
+            <div className="space-y-2 rounded-xl border border-emerald-800/60 bg-[#091a14] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <p className="text-xs font-semibold text-emerald-100">
+                  Ubicación del hallazgo
+                </p>
+                <span
+                  className={`font-mono text-[10px] ${
+                    enCbls ? 'text-emerald-300/80' : 'text-amber-200/90'
+                  }`}
+                >
+                  {enCbls ? 'Inventario CBLS' : 'Registro externo CR'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  aria-pressed={enCbls}
+                  onClick={() => setEnCbls(true)}
+                  className={`rounded-lg border px-2.5 py-2 text-left transition ${
+                    enCbls
+                      ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                      : 'border-emerald-900/70 bg-[#0b1f18] text-emerald-200/80 hover:border-emerald-600/60'
+                  }`}
+                >
+                  <span className="block text-xs font-semibold">Dentro del CBLS</span>
+                  <span className="block text-[10px] text-emerald-200/75">
+                    Tarrazú / Dota / León Cortés
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!enCbls}
+                  onClick={() => setEnCbls(false)}
+                  className={`rounded-lg border px-2.5 py-2 text-left transition ${
+                    !enCbls
+                      ? 'border-amber-400/80 bg-amber-500/15 text-amber-50'
+                      : 'border-emerald-900/70 bg-[#0b1f18] text-emerald-200/80 hover:border-amber-500/50'
+                  }`}
+                >
+                  <span className="block text-xs font-semibold">
+                    Otro corredor / Fuera del CBLS
+                  </span>
+                  <span className="block text-[10px] text-amber-200/75">
+                    Otros corredores o rutas de CR
+                  </span>
+                </button>
+              </div>
+
+              {!enCbls && (
+                <div className="grid grid-cols-1 gap-2 rounded-lg border border-amber-500/35 bg-amber-950/20 p-2.5 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="express-corredor-cr"
+                      className="mb-1 block text-[11px] font-medium text-amber-100"
+                    >
+                      Corredor biológico (CR)
+                    </label>
+                    <input
+                      id="express-corredor-cr"
+                      list="express-corredores-cr-list"
+                      type="text"
+                      value={corredorNombre}
+                      onChange={(e) => setCorredorNombre(e.target.value)}
+                      placeholder="Corredor biológico…"
+                      className="w-full rounded-lg border border-amber-500/35 bg-[#0b1f18] px-2.5 py-1.5 text-xs text-emerald-50 focus:border-amber-400 focus:outline-none"
+                    />
+                    <datalist id="express-corredores-cr-list">
+                      {CORREDORES_EXTERNOS_CR.map((corredor) => (
+                        <option key={corredor} value={corredor} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="express-sitio-externo"
+                      className="mb-1 block text-[11px] font-medium text-amber-100"
+                    >
+                      Sitio o cantón
+                    </label>
+                    <input
+                      id="express-sitio-externo"
+                      type="text"
+                      value={sitioExterno}
+                      onChange={(e) => setSitioExterno(e.target.value)}
+                      placeholder="Ej. San Gerardo de Rivas, Pérez Zeledón"
+                      className="w-full rounded-lg border border-amber-500/35 bg-[#0b1f18] px-2.5 py-1.5 text-xs text-emerald-50 focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Quick Media Capture: Camera / Photo + Fast Audio */}

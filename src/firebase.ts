@@ -10,6 +10,7 @@ import {
 import { getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 import type {
+  BrigadistaProfile,
   ChangeLogEntry,
   LocalMediaCapture,
   SightingEntry,
@@ -270,6 +271,12 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
     payload.canton = raw.canton;
   }
   if (
+    raw.brigadaUsuario &&
+    ['Tarrazú', 'Dota', 'León Cortés'].includes(raw.brigadaUsuario)
+  ) {
+    payload.brigadaUsuario = raw.brigadaUsuario;
+  }
+  if (
     typeof raw.gpsAccuracyM === 'number' &&
     Number.isFinite(raw.gpsAccuracyM) &&
     raw.gpsAccuracyM >= 1
@@ -365,3 +372,53 @@ export function toFirestoreSyncLogPayload(raw: SyncBatchLog): SyncBatchLog {
       String(raw.deviceProfile || 'Dispositivo CBLS').trim().slice(0, 120) || 'Dispositivo CBLS',
   };
 }
+
+export function toFirestoreBrigadistaPayload(
+  raw: BrigadistaProfile,
+): BrigadistaProfile {
+  const id = sanitizeFirestoreId(raw.id, 'usr');
+  const nowIso = new Date().toISOString();
+  const brigada =
+    raw.brigada === 'Dota' || raw.brigada === 'León Cortés'
+      ? raw.brigada
+      : 'Tarrazú';
+  const estadoAprobacion =
+    raw.estadoAprobacion === 'pendiente' || raw.estadoAprobacion === 'rechazado'
+      ? raw.estadoAprobacion
+      : 'aprobado';
+  const cleanPin = String(raw.pin || '')
+    .replace(/\D/g, '')
+    .slice(0, 4)
+    .padStart(4, '0');
+  const cleanName = String(raw.nombre || '').trim().toLowerCase();
+  const rawRol = String(raw.rol || '').trim().toLowerCase();
+  const resolvedRol =
+    cleanName === 'jorge c' || rawRol === 'admin' || Boolean(raw.isAdmin)
+      ? 'admin'
+      : cleanName === 'eriks' || rawRol === 'coordinador'
+        ? 'coordinador'
+        : 'brigadista';
+  const isAdmin = resolvedRol === 'admin';
+
+  const payload: BrigadistaProfile = {
+    id,
+    nombre: String(raw.nombre || 'Brigadista CBLS').trim().slice(0, 80) || 'Brigadista CBLS',
+    brigada,
+    pin: cleanPin,
+    rol: resolvedRol,
+    isAdmin,
+    estadoAprobacion,
+    creadoEn: String(raw.creadoEn || nowIso).slice(0, 64),
+    actualizadoEn: String(raw.actualizadoEn || nowIso).slice(0, 64),
+  };
+
+  if (typeof raw.aprobadoPor === 'string' && raw.aprobadoPor.trim()) {
+    payload.aprobadoPor = raw.aprobadoPor.trim().slice(0, 120);
+  }
+  if (raw.esBaseInicial !== undefined) {
+    payload.esBaseInicial = Boolean(raw.esBaseInicial);
+  }
+
+  return payload;
+}
+

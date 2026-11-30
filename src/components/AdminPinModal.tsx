@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { KeyRound, Lock, X } from 'lucide-react';
+import type { BrigadistaProfile } from '../types/cbls';
+import { verificarPinAutorizadoEspeciesCBLS } from '../utils/brigadistas';
 import { isPersonalAdminCode } from '../utils/ecology';
 import { Button, Field, inputClassName, Surface } from './ui';
 
@@ -8,6 +10,8 @@ interface AdminPinModalProps {
   title: string;
   actionDescription: string;
   confirmLabel?: string;
+  allowCoordinator?: boolean;
+  brigadistas?: BrigadistaProfile[];
   onSuccess: (verifiedPin: string) => void;
   onClose: () => void;
 }
@@ -17,6 +21,8 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
   title,
   actionDescription,
   confirmLabel = 'Autorizar con código',
+  allowCoordinator = false,
+  brigadistas = [],
   onSuccess,
   onClose,
 }) => {
@@ -53,7 +59,11 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = pin.trim();
-    if (isPersonalAdminCode(cleaned)) {
+    const isAllowed = allowCoordinator
+      ? verificarPinAutorizadoEspeciesCBLS(cleaned, brigadistas, 'borrar_especie').ok
+      : isPersonalAdminCode(cleaned);
+
+    if (isAllowed) {
       setError(false);
       setPin('');
       onSuccess(cleaned);
@@ -92,10 +102,19 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <p className="text-xs text-muted leading-relaxed">
-            {actionDescription}. Por seguridad, debes ingresar tu código personal exclusivo de administrador para autorizar esta acción.
+            {actionDescription}. Por seguridad, debes ingresar tu código personal de{' '}
+            {allowCoordinator ? 'Administrador o Coordinador' : 'Administrador'} para
+            autorizar esta acción.
           </p>
 
-          <Field label="Código personal de administrador" htmlFor="admin-pin-input">
+          <Field
+            label={
+              allowCoordinator
+                ? 'Código personal (Admin o Coordinador)'
+                : 'Código personal de administrador'
+            }
+            htmlFor="admin-pin-input"
+          >
             <div className="relative">
               <input
                 id="admin-pin-input"
@@ -118,7 +137,10 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
 
           {error && (
             <p role="alert" className="text-xs font-medium text-coral text-center">
-              Código incorrecto. Ningún otro código está autorizado para realizar esta acción.
+              Código incorrecto.{' '}
+              {allowCoordinator
+                ? 'Solo el Administrador o un Coordinador autorizado pueden ejecutar esta acción.'
+                : 'Ningún otro código está autorizado para realizar esta acción.'}
             </p>
           )}
 

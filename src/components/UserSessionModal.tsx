@@ -1,165 +1,1190 @@
-import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, ShieldCheck, UserCheck } from 'lucide-react';
-import type { UserSession } from '../types/cbls';
-import { validateAccessCode } from '../utils/ecology';
-import { Button, Field, inputClassName, Surface } from './ui';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Eye,
+  EyeOff,
+  HelpCircle,
+  KeyRound,
+  MapPin,
+  Search,
+  Shield,
+  ShieldCheck,
+  UserCheck,
+  UserPlus,
+  Users,
+  X,
+  XCircle,
+} from 'lucide-react';
+import type {
+  BrigadaCanton,
+  BrigadistaProfile,
+  EstadoAprobacionBrigadista,
+  UserSession,
+} from '../types/cbls';
+import {
+  aplicarPermisosEnInterfazCBLS,
+  BRIGADAS_CBLS,
+  ESTADOS_APROBACION_CBLS,
+  isGenericPlaceholderBrigadista,
+  isValidPin4,
+  normalizeBrigadistaKey,
+  obtenerPermisosUsuarioCBLS,
+  ROLES_CBLS,
+} from '../utils/brigadistas';
+import { Button, Field, inputClassName } from './ui';
+
+type ModalTab = 'login' | 'register' | 'admin';
 
 interface UserSessionModalProps {
   open: boolean;
   currentSession: UserSession | null;
-  onSave: (name: string, code: string) => { ok: boolean; error?: string };
+  brigadistas: BrigadistaProfile[];
+  onLogin: (
+    userIdOrName: string,
+    pin: string,
+  ) => { ok: boolean; error?: string; pending?: boolean };
+  onRegister: (input: {
+    nombre: string;
+    brigada: BrigadaCanton;
+    pin: string;
+    confirmarPin: string;
+  }) => Promise<{ ok: boolean; error?: string; profile?: BrigadistaProfile }>;
+  onApproveOrReject: (
+    usuarioId: string,
+    nuevoEstado: EstadoAprobacionBrigadista,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onResetPin: (
+    usuarioId: string,
+    nuevoPin: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onUpdateRole?: (
+    usuarioId: string,
+    nuevoRol: 'coordinador' | 'brigadista',
+  ) => Promise<{ ok: boolean; error?: string }>;
   onClose?: () => void;
   canCancel?: boolean;
 }
 
+const BRIGADA_DESCRIPTIONS: Record<BrigadaCanton, string> = {
+  Tarrazú: 'San Marcos, San Lorenzo y cuenca del Pirrís',
+  Dota: 'Santa María, Copey, Jardín y San Gerardo',
+  'León Cortés': 'San Pablo, San Andrés, Llano Bonito y Santa Cruz',
+};
+
 export const UserSessionModal: React.FC<UserSessionModalProps> = ({
   open,
   currentSession,
-  onSave,
+  brigadistas,
+  onLogin,
+  onRegister,
+  onApproveOrReject,
+  onResetPin,
+  onUpdateRole,
   onClose,
   canCancel = false,
 }) => {
-  const [name, setName] = useState(currentSession?.observerName || '');
-  const [code, setCode] = useState('');
-  const [showCode, setShowCode] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const permisosActivos = useMemo(
+    () => obtenerPermisosUsuarioCBLS(currentSession),
+    [currentSession],
+  );
+  const canViewManagementPanel = permisosActivos.puedeVerPanelAdmin;
+  const canManageRoles = permisosActivos.puedeGestionarRoles;
 
-  const codeCheck = validateAccessCode(code);
+  const [activeTab, setActiveTab] = useState<ModalTab>('login');
+
+  // Tab A — Login state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedUserId, setSelectedUserId] = useState('');
+  const [loginPin, setLoginPin] = useState('');
+  const [showLoginPin, setShowLoginPin] = useState(false);
+  const [showForgotPinHint, setShowForgotPinHint] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginPendingNotice, setLoginPendingNotice] = useState<string | null>(null);
+
+  // Tab B — Registration state
+  const [regNombre, setRegNombre] = useState('');
+  const [regBrigada, setRegBrigada] = useState<BrigadaCanton>('Tarrazú');
+  const [regPin, setRegPin] = useState('');
+  const [regConfirmPin, setRegConfirmPin] = useState('');
+  const [showRegPin, setShowRegPin] = useState(false);
+  const [regSubmitting, setRegSubmitting] = useState(false);
+  const [regError, setRegError] = useState<string | null>(null);
+  const [regSuccessProfile, setRegSuccessProfile] =
+    useState<BrigadistaProfile | null>(null);
+
+  // Tab C — Admin panel state
+  const [revealedPinIds, setRevealedPinIds] = useState<Record<string, boolean>>({});
+  const [editingPinUserId, setEditingPinUserId] = useState<string | null>(null);
+  const [newAdminPin, setNewAdminPin] = useState('');
+  const [adminActionBusyId, setAdminActionBusyId] = useState<string | null>(null);
+  const [adminFeedback, setAdminFeedback] = useState<{
+    tone: 'ok' | 'error';
+    text: string;
+  } | null>(null);
+
+  // Visible named brigadistas (hide generic legacy placeholders from selector & admin list)
+  const namedBrigadistas = useMemo(
+    () =>
+      brigadistas.filter((u) => !isGenericPlaceholderBrigadista(u.nombre)),
+    [brigadistas],
+  );
+
+  const pendingBrigadistas = useMemo(
+    () =>
+      namedBrigadistas.filter(
+        (u) => u.estadoAprobacion === ESTADOS_APROBACION_CBLS.PENDIENTE,
+      ),
+    [namedBrigadistas],
+  );
+
+  const approvedBrigadistas = useMemo(
+    () =>
+      namedBrigadistas.filter(
+        (u) => u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
+      ),
+    [namedBrigadistas],
+  );
+
+  const rejectedBrigadistas = useMemo(
+    () =>
+      namedBrigadistas.filter(
+        (u) => u.estadoAprobacion === ESTADOS_APROBACION_CBLS.RECHAZADO,
+      ),
+    [namedBrigadistas],
+  );
+
+  const filteredLoginUsers = useMemo(() => {
+    const q = normalizeBrigadistaKey(searchQuery);
+    const list = namedBrigadistas.filter(
+      (u) => u.estadoAprobacion !== ESTADOS_APROBACION_CBLS.RECHAZADO,
+    );
+    if (!q) return list;
+    return list.filter(
+      (u) =>
+        normalizeBrigadistaKey(u.nombre).includes(q) ||
+        normalizeBrigadistaKey(u.brigada).includes(q),
+    );
+  }, [namedBrigadistas, searchQuery]);
+
+  const selectedLoginUser = useMemo(
+    () => namedBrigadistas.find((u) => u.id === selectedUserId) ?? null,
+    [namedBrigadistas, selectedUserId],
+  );
 
   useEffect(() => {
-    if (open) {
-      setName(currentSession?.observerName || '');
-      setCode('');
-      setShowCode(false);
-      setError(null);
-    }
-  }, [open, currentSession]);
+    if (!open) return;
+    setActiveTab('login');
+    setSearchQuery('');
+    setLoginPin('');
+    setShowLoginPin(false);
+    setShowForgotPinHint(false);
+    setLoginError(null);
+    setLoginPendingNotice(null);
+
+    // Pre-select current user if active
+    const currentMatch = currentSession
+      ? namedBrigadistas.find(
+          (u) =>
+            (currentSession.userId && u.id === currentSession.userId) ||
+            normalizeBrigadistaKey(u.nombre) ===
+              normalizeBrigadistaKey(currentSession.observerName),
+        )
+      : null;
+    setSelectedUserId(currentMatch?.id || approvedBrigadistas[0]?.id || '');
+
+    setRegNombre('');
+    setRegBrigada('Tarrazú');
+    setRegPin('');
+    setRegConfirmPin('');
+    setShowRegPin(false);
+    setRegError(null);
+    setRegSuccessProfile(null);
+
+    setRevealedPinIds({});
+    setEditingPinUserId(null);
+    setNewAdminPin('');
+    setAdminFeedback(null);
+  }, [open, currentSession, namedBrigadistas, approvedBrigadistas]);
 
   if (!open) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const sanitizeDigits4 = (raw: string) => raw.replace(/\D/g, '').slice(0, 4);
+
+  const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const resolvedInputName = name.trim() || codeCheck.assignedName || '';
-    if (!resolvedInputName) {
-      setError('Por favor indica tu nombre completo.');
-      return;
-    }
-    if (!code.trim()) {
-      setError('Ingresa tu código de acceso autorizado.');
+    setLoginError(null);
+    setLoginPendingNotice(null);
+
+    if (
+      selectedLoginUser &&
+      selectedLoginUser.estadoAprobacion === ESTADOS_APROBACION_CBLS.PENDIENTE
+    ) {
+      setLoginPendingNotice(
+        'Tu solicitud fue enviada. El Administrador debe verificar tu identidad y autorizar tu ingreso al grupo antes de registrar avistamientos o entrar al ranking.',
+      );
       return;
     }
 
-    const res = onSave(resolvedInputName, code.trim().toUpperCase());
-    if (!res.ok) {
-      setError(res.error || 'Código de acceso no autorizado.');
+    if (!selectedUserId && !searchQuery.trim()) {
+      setLoginError('Selecciona tu perfil de brigadista de la lista.');
       return;
     }
+
+    if (!isValidPin4(loginPin)) {
+      setLoginError('Ingresa tu PIN numérico de exactamente 4 dígitos.');
+      return;
+    }
+
+    const res = onLogin(selectedUserId || searchQuery.trim(), loginPin);
+    if (!res.ok) {
+      if (res.pending) {
+        setLoginPendingNotice(
+          res.error ||
+            'Tu solicitud fue enviada. El Administrador debe verificar tu identidad y autorizar tu ingreso al grupo antes de registrar avistamientos o entrar al ranking.',
+        );
+      } else {
+        setLoginError(res.error || 'PIN incorrecto para el brigadista seleccionado.');
+      }
+      return;
+    }
+
     if (onClose) onClose();
+  };
+
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRegError(null);
+    setRegSuccessProfile(null);
+
+    if (regNombre.trim().length < 3) {
+      setRegError('Escribe un nombre o alias de al menos 3 caracteres.');
+      return;
+    }
+    if (!isValidPin4(regPin)) {
+      setRegError('La contraseña debe ser un PIN numérico de exactamente 4 dígitos.');
+      return;
+    }
+    if (regPin !== regConfirmPin) {
+      setRegError('Los PIN de 4 dígitos no coinciden.');
+      return;
+    }
+
+    setRegSubmitting(true);
+    try {
+      const res = await onRegister({
+        nombre: regNombre.trim(),
+        brigada: regBrigada,
+        pin: regPin,
+        confirmarPin: regConfirmPin,
+      });
+      if (!res.ok) {
+        setRegError(res.error || 'No se pudo enviar la solicitud.');
+        return;
+      }
+      setRegSuccessProfile(res.profile ?? null);
+      setRegNombre('');
+      setRegPin('');
+      setRegConfirmPin('');
+    } finally {
+      setRegSubmitting(false);
+    }
+  };
+
+  const handleAdminApproveReject = async (
+    usuarioId: string,
+    nuevoEstado: EstadoAprobacionBrigadista,
+  ) => {
+    setAdminActionBusyId(usuarioId);
+    setAdminFeedback(null);
+    try {
+      const res = await onApproveOrReject(usuarioId, nuevoEstado);
+      if (res.ok) {
+        setAdminFeedback({
+          tone: 'ok',
+          text:
+            nuevoEstado === ESTADOS_APROBACION_CBLS.APROBADO
+              ? 'Brigadista aprobado y sincronizado en tiempo real.'
+              : 'Solicitud rechazada.',
+        });
+      } else {
+        setAdminFeedback({
+          tone: 'error',
+          text: res.error || 'No se pudo actualizar el estado.',
+        });
+      }
+    } finally {
+      setAdminActionBusyId(null);
+    }
+  };
+
+  const handleAdminSavePin = async (usuarioId: string) => {
+    if (!isValidPin4(newAdminPin)) {
+      setAdminFeedback({
+        tone: 'error',
+        text: 'El nuevo PIN debe tener exactamente 4 dígitos numéricos.',
+      });
+      return;
+    }
+    setAdminActionBusyId(usuarioId);
+    setAdminFeedback(null);
+    try {
+      const res = await onResetPin(usuarioId, newAdminPin);
+      if (res.ok) {
+        setAdminFeedback({
+          tone: 'ok',
+          text: 'PIN actualizado y sincronizado correctamente.',
+        });
+        setEditingPinUserId(null);
+        setNewAdminPin('');
+      } else {
+        setAdminFeedback({
+          tone: 'error',
+          text: res.error || 'No se pudo restablecer el PIN.',
+        });
+      }
+    } finally {
+      setAdminActionBusyId(null);
+    }
+  };
+
+  const handleAdminChangeRole = async (
+    usuarioId: string,
+    nuevoRol: 'coordinador' | 'brigadista',
+  ) => {
+    if (!onUpdateRole || !canManageRoles) return;
+    setAdminActionBusyId(usuarioId);
+    setAdminFeedback(null);
+    try {
+      const res = await onUpdateRole(usuarioId, nuevoRol);
+      if (res.ok) {
+        setAdminFeedback({
+          tone: 'ok',
+          text:
+            nuevoRol === ROLES_CBLS.COORDINADOR
+              ? 'Rol actualizado a Coordinador y sincronizado en tiempo real.'
+              : 'Rol actualizado a Brigadista y sincronizado en tiempo real.',
+        });
+      } else {
+        setAdminFeedback({
+          tone: 'error',
+          text: res.error || 'No se pudo cambiar el rol del integrante.',
+        });
+      }
+    } finally {
+      setAdminActionBusyId(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    aplicarPermisosEnInterfazCBLS(currentSession);
+  }, [open, activeTab, currentSession, brigadistas]);
+
+  const toggleRevealPin = (userId: string) => {
+    setRevealedPinIds((prev) => ({ ...prev, [userId]: !prev[userId] }));
   };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/90 p-4"
+      aria-labelledby="perfil-brigadista-title"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#020805]/88 p-4 backdrop-blur-md"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && canCancel && onClose) onClose();
+      }}
     >
-      <Surface elevated className="w-full max-w-md rounded-xl p-6 shadow-2xl border border-primary/30">
-        <div className="flex items-center gap-3 border-b border-border pb-4">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/15 text-primary">
-            <UserCheck className="h-5 w-5" />
+      <div className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-emerald-700/60 bg-[#071711] text-emerald-50 shadow-2xl">
+        {/* Header */}
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-emerald-900/70 bg-[#091a14] px-5 py-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-emerald-500/35 bg-emerald-500/15 text-emerald-300">
+              <UserCheck className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h2
+                id="perfil-brigadista-title"
+                className="truncate text-base font-bold text-white sm:text-lg"
+              >
+                Mi Perfil de Brigadista
+              </h2>
+              <p className="truncate text-xs text-emerald-200/75">
+                {currentSession
+                  ? `Activo: ${currentSession.observerName} · Brigada ${currentSession.brigada || 'Tarrazú'}${permisosActivos.rol === ROLES_CBLS.ADMIN ? ' · Admin' : permisosActivos.rol === ROLES_CBLS.COORDINADOR ? ' · Coordinador' : ''}`
+                  : 'Acceso por brigada cantonal y PIN de 4 dígitos'}
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-lg font-bold text-foreground">Acceso a Bitácora CBLS</h2>
-            <p className="text-xs text-muted">Ingreso con código autorizado</p>
-          </div>
+
+          {canCancel && onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar modal de perfil"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-800/70 bg-[#0b1f18] text-emerald-200 transition hover:border-emerald-400/50 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <p className="text-xs text-foreground/85 leading-relaxed">
-            Ingresa tu nombre o identificador de brigadista y tu código de acceso asignado para el Corredor Biológico Los Santos.{' '}
-            <span className="text-secondary font-medium">
-              Tu nombre quedará vinculado a cada avistamiento y cambio para la vista consolidada del equipo.
-            </span>
-          </p>
-
-          <Field label="Nombre o ID del brigadista" htmlFor="observer-name-input">
-            <input
-              id="observer-name-input"
-              type="text"
-              required={!codeCheck.assignedName}
-              autoFocus
-              placeholder="Ej. Jorge C / Brigadista 1"
-              value={codeCheck.assignedName && !name.trim() ? codeCheck.assignedName : name}
-              onChange={(e) => {
-                setName(e.target.value);
-                setError(null);
-              }}
-              className={inputClassName}
-            />
-          </Field>
-
-          <Field
-            label="Código de acceso"
-            hint="4 dígitos"
-            htmlFor="observer-code-input"
+        {/* Navigation Tabs */}
+        <div className="flex shrink-0 gap-1.5 border-b border-emerald-900/70 bg-[#081913] px-4 py-2.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('login')}
+            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+              activeTab === 'login'
+                ? 'border border-emerald-400/50 bg-emerald-500/20 text-white'
+                : 'border border-transparent text-emerald-200/75 hover:bg-[#0b1f18] hover:text-white'
+            }`}
           >
-            <div className="relative">
-              <input
-                id="observer-code-input"
-                type={showCode ? 'text' : 'password'}
-                inputMode="numeric"
-                maxLength={8}
-                required
-                placeholder="Ingresa tu código asignado"
-                value={code}
-                onChange={(e) => {
-                  const nextCode = e.target.value.toUpperCase();
-                  setCode(nextCode);
-                  const matched = validateAccessCode(nextCode);
-                  if (matched.assignedName) {
-                    setName(matched.assignedName);
-                  }
-                  setError(null);
-                }}
-                className={`${inputClassName} font-mono tracking-widest pr-20`}
-              />
-              <button
-                type="button"
-                onClick={() => setShowCode((v) => !v)}
-                aria-label={showCode ? 'Ocultar código' : 'Mostrar código'}
-                className="absolute right-9 top-1/2 -translate-y-1/2 p-1 text-muted hover:text-foreground"
+            <KeyRound className="h-3.5 w-3.5 shrink-0" />
+            <span>Iniciar sesión</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('register')}
+            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+              activeTab === 'register'
+                ? 'border border-emerald-400/50 bg-emerald-500/20 text-white'
+                : 'border border-transparent text-emerald-200/75 hover:bg-[#0b1f18] hover:text-white'
+            }`}
+          >
+            <UserPlus className="h-3.5 w-3.5 shrink-0" />
+            <span>Crear nuevo usuario</span>
+          </button>
+
+          {canViewManagementPanel && (
+            <button
+              type="button"
+              data-seccion="aprobacion-usuarios"
+              onClick={() => setActiveTab('admin')}
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                activeTab === 'admin'
+                  ? 'border border-amber-400/50 bg-amber-500/20 text-amber-100'
+                  : 'border border-transparent text-amber-200/80 hover:bg-[#0b1f18] hover:text-amber-100'
+              }`}
+            >
+              <Shield className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Solicitudes y Brigadistas</span>
+              {pendingBrigadistas.length > 0 && (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-400 px-1.5 font-mono text-[10px] font-bold text-[#071711]">
+                  {pendingBrigadistas.length}
+                </span>
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Scrollable Body */}
+        <div className="overflow-y-auto p-5">
+          {/* PESTAÑA A — INICIAR SESIÓN */}
+          {activeTab === 'login' && (
+            <form onSubmit={handleLoginSubmit} className="space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="brigadista-search-input"
+                    className="text-xs font-semibold uppercase tracking-wider text-emerald-300/90"
+                  >
+                    Selecciona tu usuario registrado
+                  </label>
+                  <span className="font-mono text-[11px] text-emerald-300/70">
+                    {approvedBrigadistas.length} aprobados
+                  </span>
+                </div>
+
+                {/* Search Box */}
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-400/70" />
+                  <input
+                    id="brigadista-search-input"
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setLoginError(null);
+                      setLoginPendingNotice(null);
+                    }}
+                    placeholder="Buscar por nombre o brigada (Tarrazú, Dota, León Cortés)..."
+                    className={`${inputClassName} pl-9`}
+                  />
+                </div>
+
+                {/* Registered Brigadistas Selector List (never shows PINs) */}
+                <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-2xl border border-emerald-900/70 bg-[#05100c] p-2">
+                  {filteredLoginUsers.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-emerald-200/70">
+                      No encontramos ese nombre. Si eres nuevo, usa la pestaña “Crear nuevo usuario”.
+                    </p>
+                  ) : (
+                    filteredLoginUsers.map((user) => {
+                      const isSelected = selectedUserId === user.id;
+                      const isPending =
+                        user.estadoAprobacion === ESTADOS_APROBACION_CBLS.PENDIENTE;
+                      return (
+                        <button
+                          key={user.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedUserId(user.id);
+                            setLoginError(null);
+                            if (isPending) {
+                              setLoginPendingNotice(
+                                'Tu solicitud fue enviada. El Administrador debe verificar tu identidad y autorizar tu ingreso al grupo antes de registrar avistamientos o entrar al ranking.',
+                              );
+                            } else {
+                              setLoginPendingNotice(null);
+                            }
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                            isSelected
+                              ? 'border-emerald-400/70 bg-emerald-500/18 text-white'
+                              : 'border-transparent bg-[#091a14]/70 text-emerald-100/90 hover:border-emerald-800/80 hover:bg-[#0b1f18]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-sm font-semibold">
+                                {user.nombre}
+                              </span>
+                              {user.rol === ROLES_CBLS.ADMIN && (
+                                <span className="rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                                  Admin
+                                </span>
+                              )}
+                              {user.rol === ROLES_CBLS.COORDINADOR && (
+                                <span className="rounded-md border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
+                                  Coordinador
+                                </span>
+                              )}
+                              {isPending && (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                  <Clock className="h-2.5 w-2.5" />
+                                  Pendiente
+                                </span>
+                              )}
+                            </div>
+                            <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-emerald-300/80">
+                              <MapPin className="h-3 w-3 shrink-0 text-emerald-400/80" />
+                              Brigada {user.brigada}
+                            </span>
+                          </div>
+
+                          <div
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                              isSelected
+                                ? 'border-emerald-300 bg-emerald-400 text-[#071711]'
+                                : 'border-emerald-800 bg-[#071711]'
+                            }`}
+                          >
+                            {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* 4-digit PIN Input */}
+              <Field
+                label="PIN personal de 4 dígitos"
+                hint="Solo números"
+                htmlFor="login-pin-input"
               >
-                {showCode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-              <ShieldCheck className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary" />
+                <div className="relative">
+                  <input
+                    id="login-pin-input"
+                    type={showLoginPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    pattern="\d{4}"
+                    maxLength={4}
+                    autoComplete="current-password"
+                    placeholder="••••"
+                    value={loginPin}
+                    onChange={(e) => {
+                      setLoginPin(sanitizeDigits4(e.target.value));
+                      setLoginError(null);
+                    }}
+                    className={`${inputClassName} pr-20 font-mono text-base tracking-[0.4em]`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPin((v) => !v)}
+                    aria-label={showLoginPin ? 'Ocultar PIN' : 'Mostrar PIN'}
+                    className="absolute right-9 top-1/2 -translate-y-1/2 p-1 text-emerald-300/75 hover:text-white"
+                  >
+                    {showLoginPin ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                  <ShieldCheck className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-400" />
+                </div>
+              </Field>
+
+              {/* Forgot PIN Help Toggle */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowForgotPinHint((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300/85 underline decoration-emerald-500/40 underline-offset-4 hover:text-emerald-200"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" />
+                  ¿Olvidaste tu PIN de 4 dígitos?
+                </button>
+
+                {showForgotPinHint && (
+                  <div className="mt-2 rounded-xl border border-emerald-700/60 bg-[#0b1f18] p-3 text-xs leading-relaxed text-emerald-100/90">
+                    Para recuperar tu PIN o pedir un restablecimiento de 4 dígitos, comunicate directamente con el{' '}
+                    <strong className="text-white">Administrador (Jorge C)</strong>. Él puede consultar tu PIN registrado o asignarte uno nuevo desde el panel de gestión.
+                  </div>
+                )}
+              </div>
+
+              {loginPendingNotice && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2.5 rounded-xl border border-amber-400/45 bg-amber-950/35 p-3 text-xs leading-relaxed text-amber-100"
+                >
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                  <span>{loginPendingNotice}</span>
+                </div>
+              )}
+
+              {loginError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-coral/40 bg-coral/10 p-3 text-xs font-medium text-coral"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{loginError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-emerald-900/70 pt-4">
+                {canCancel && onClose && (
+                  <Button tone="quiet" onClick={onClose}>
+                    Cerrar
+                  </Button>
+                )}
+                <Button
+                  tone="primary"
+                  type="submit"
+                  disabled={
+                    selectedLoginUser?.estadoAprobacion ===
+                    ESTADOS_APROBACION_CBLS.PENDIENTE
+                  }
+                  className="min-h-10 w-full sm:w-auto"
+                >
+                  Entrar
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {/* PESTAÑA B — CREAR NUEVO USUARIO */}
+          {activeTab === 'register' && (
+            <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
+              {regSuccessProfile ? (
+                <div className="space-y-4 rounded-2xl border border-amber-400/40 bg-[#0b1f18] p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-amber-400/40 bg-amber-500/15 text-amber-300">
+                      <Clock className="h-5 w-5" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <h3 className="text-sm font-bold text-white">
+                        Solicitud enviada — Pendiente de aprobación
+                      </h3>
+                      <p className="text-xs leading-relaxed text-emerald-100/90">
+                        Tu solicitud fue enviada. El Administrador debe verificar tu identidad y autorizar tu ingreso al grupo antes de registrar avistamientos o entrar al ranking.
+                      </p>
+                      <p className="pt-1 font-mono text-[11px] text-emerald-300/85">
+                        Perfil: {regSuccessProfile.nombre} · Brigada {regSuccessProfile.brigada}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2 border-t border-emerald-900/70">
+                    <Button
+                      tone="secondary"
+                      onClick={() => {
+                        setRegSuccessProfile(null);
+                        setActiveTab('login');
+                      }}
+                    >
+                      Volver a iniciar sesión
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <p className="text-xs leading-relaxed text-emerald-100/85">
+                    Crea tu perfil individual seleccionando tu brigada cantonal y un PIN numérico personal de 4 dígitos. Por seguridad del grupo, el Administrador verificará tu solicitud antes de activar tu ingreso.
+                  </p>
+
+                  <Field
+                    label="Nombre o alias del brigadista"
+                    hint="Mínimo 3 caracteres"
+                    htmlFor="reg-nombre-input"
+                  >
+                    <input
+                      id="reg-nombre-input"
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={80}
+                      placeholder="Ej. María Mora / Carlos V"
+                      value={regNombre}
+                      onChange={(e) => {
+                        setRegNombre(e.target.value);
+                        setRegError(null);
+                      }}
+                      className={inputClassName}
+                    />
+                  </Field>
+
+                  {/* Selector de Brigada (3 tarjetas) */}
+                  <div className="space-y-2">
+                    <span className="block text-xs font-semibold uppercase tracking-wider text-emerald-300/90">
+                      Selecciona tu Brigada Cantonal
+                    </span>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      {BRIGADAS_CBLS.map((brigada) => {
+                        const active = regBrigada === brigada;
+                        return (
+                          <button
+                            key={brigada}
+                            type="button"
+                            onClick={() => setRegBrigada(brigada)}
+                            className={`flex flex-col items-start rounded-2xl border p-3 text-left transition ${
+                              active
+                                ? 'border-emerald-400 bg-emerald-500/20 text-white shadow-sm'
+                                : 'border-emerald-900/75 bg-[#091a14] text-emerald-100/85 hover:border-emerald-600/60 hover:bg-[#0b1f18]'
+                            }`}
+                          >
+                            <div className="flex w-full items-center justify-between gap-1">
+                              <span className="text-sm font-bold">{brigada}</span>
+                              {active && (
+                                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
+                              )}
+                            </div>
+                            <span className="mt-1 text-[11px] leading-snug text-emerald-200/75">
+                              {BRIGADA_DESCRIPTIONS[brigada]}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* PIN + Confirm PIN */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field
+                      label="PIN de 4 dígitos"
+                      hint="0000 – 9999"
+                      htmlFor="reg-pin-input"
+                    >
+                      <div className="relative">
+                        <input
+                          id="reg-pin-input"
+                          type={showRegPin ? 'text' : 'password'}
+                          inputMode="numeric"
+                          pattern="\d{4}"
+                          maxLength={4}
+                          required
+                          autoComplete="new-password"
+                          placeholder="••••"
+                          value={regPin}
+                          onChange={(e) => {
+                            setRegPin(sanitizeDigits4(e.target.value));
+                            setRegError(null);
+                          }}
+                          className={`${inputClassName} pr-10 font-mono text-base tracking-[0.35em]`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRegPin((v) => !v)}
+                          aria-label={showRegPin ? 'Ocultar PIN' : 'Mostrar PIN'}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-emerald-300/75 hover:text-white"
+                        >
+                          {showRegPin ? (
+                            <EyeOff className="h-4 w-4" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+                    </Field>
+
+                    <Field
+                      label="Confirmar PIN"
+                      hint="Repite los 4 dígitos"
+                      htmlFor="reg-confirm-pin-input"
+                    >
+                      <input
+                        id="reg-confirm-pin-input"
+                        type={showRegPin ? 'text' : 'password'}
+                        inputMode="numeric"
+                        pattern="\d{4}"
+                        maxLength={4}
+                        required
+                        autoComplete="new-password"
+                        placeholder="••••"
+                        value={regConfirmPin}
+                        onChange={(e) => {
+                          setRegConfirmPin(sanitizeDigits4(e.target.value));
+                          setRegError(null);
+                        }}
+                        className={`${inputClassName} font-mono text-base tracking-[0.35em]`}
+                      />
+                    </Field>
+                  </div>
+
+                  {regError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-xl border border-coral/40 bg-coral/10 p-3 text-xs font-medium text-coral"
+                    >
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>{regError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-emerald-900/70 pt-4">
+                    {canCancel && onClose && (
+                      <Button tone="quiet" onClick={onClose}>
+                        Cerrar
+                      </Button>
+                    )}
+                    <Button
+                      tone="primary"
+                      type="submit"
+                      disabled={regSubmitting}
+                      className="min-h-10 w-full sm:w-auto"
+                    >
+                      <UserPlus className="h-4 w-4" />
+                      {regSubmitting ? 'Enviando solicitud...' : 'Solicitar ingreso'}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </form>
+          )}
+
+          {/* PESTAÑA C — PANEL DE ADMINISTRACIÓN / COORDINACIÓN: SOLICITUDES Y BRIGADISTAS */}
+          {activeTab === 'admin' && canViewManagementPanel && (
+            <div data-seccion="aprobacion-usuarios" className="space-y-5">
+              <div className="rounded-2xl border border-emerald-800/70 bg-[#091a14] px-3.5 py-2.5 text-xs text-emerald-200/85">
+                {canManageRoles ? (
+                  <span>
+                    <strong className="text-amber-200">Modo Administrador:</strong> Puedes aprobar solicitudes, gestionar roles (Coordinador / Brigadista) y consultar o restablecer PINs.
+                  </span>
+                ) : (
+                  <span>
+                    <strong className="text-cyan-200">Modo Coordinador:</strong> Puedes aprobar o rechazar solicitudes de nuevos integrantes y apoyar a brigadistas. La gestión de roles y la cuenta de Coordinador son exclusivas del Administrador (Jorge C).
+                  </span>
+                )}
+              </div>
+              {adminFeedback && (
+                <div
+                  role="status"
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+                    adminFeedback.tone === 'ok'
+                      ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-100'
+                      : 'border-coral/45 bg-coral/10 text-coral'
+                  }`}
+                >
+                  {adminFeedback.text}
+                </div>
+              )}
+
+              {/* 1. Solicitudes pendientes */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-200">
+                    <Clock className="h-4 w-4 text-amber-300" />
+                    Solicitudes pendientes ({pendingBrigadistas.length})
+                  </h3>
+                </div>
+
+                {pendingBrigadistas.length === 0 ? (
+                  <div className="rounded-2xl border border-emerald-900/70 bg-[#091a14] p-4 text-center text-xs text-emerald-200/75">
+                    No hay solicitudes pendientes de aprobación en este momento.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {pendingBrigadistas.map((user) => {
+                      const isRevealed = Boolean(revealedPinIds[user.id]);
+                      const busy = adminActionBusyId === user.id;
+                      return (
+                        <div
+                          key={user.id}
+                          className="rounded-2xl border border-amber-400/35 bg-[#0b1f18] p-3.5 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-bold text-white">
+                                {user.nombre}
+                              </p>
+                              <p className="mt-0.5 text-xs text-emerald-300/85">
+                                Brigada solicitada:{' '}
+                                <strong className="text-emerald-100">{user.brigada}</strong>
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => toggleRevealPin(user.id)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-700/70 bg-[#071711] px-2.5 py-1 font-mono text-xs text-emerald-200 hover:border-emerald-400/60"
+                            >
+                              {isRevealed ? (
+                                <>
+                                  <EyeOff className="h-3.5 w-3.5 text-emerald-400" />
+                                  PIN: {user.pin}
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="h-3.5 w-3.5 text-emerald-400" />
+                                  Ver PIN (••••)
+                                </>
+                              )}
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <Button
+                              tone="primary"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleAdminApproveReject(
+                                  user.id,
+                                  ESTADOS_APROBACION_CBLS.APROBADO,
+                                )
+                              }
+                              className="min-h-9 flex-1 text-xs"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Aprobar ingreso
+                            </Button>
+                            <Button
+                              tone="quiet"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleAdminApproveReject(
+                                  user.id,
+                                  ESTADOS_APROBACION_CBLS.RECHAZADO,
+                                )
+                              }
+                              className="min-h-9 text-xs text-coral hover:text-coral"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              Rechazar
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Brigadistas aprobados + Ver / Cambiar PIN */}
+              <div className="space-y-2.5">
+                <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                  <Users className="h-4 w-4 text-emerald-400" />
+                  Brigadistas aprobados ({approvedBrigadistas.length})
+                </h3>
+
+                <div className="space-y-2">
+                  {approvedBrigadistas.map((user) => {
+                    const isEditing = editingPinUserId === user.id;
+                    const isRevealed = Boolean(revealedPinIds[user.id]);
+                    const busy = adminActionBusyId === user.id;
+                    const isUserAdmin = user.rol === ROLES_CBLS.ADMIN || user.isAdmin;
+                    const isUserCoordinator = user.rol === ROLES_CBLS.COORDINADOR;
+                    const canInspectOrEditPin =
+                      canManageRoles || (!isUserAdmin && !isUserCoordinator);
+
+                    return (
+                      <div
+                        key={user.id}
+                        className="rounded-2xl border border-emerald-900/75 bg-[#091a14] p-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-bold text-white">
+                                {user.nombre}
+                              </span>
+                              {isUserAdmin && (
+                                <span className="rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                                  Admin
+                                </span>
+                              )}
+                              {isUserCoordinator && (
+                                <span className="rounded-md border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
+                                  Coordinador
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-xs text-emerald-300/80">
+                              Brigada {user.brigada}
+                              {user.aprobadoPor ? ` · Aprobado por ${user.aprobadoPor}` : ''}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {canManageRoles && !isUserAdmin && onUpdateRole && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleAdminChangeRole(
+                                    user.id,
+                                    isUserCoordinator
+                                      ? ROLES_CBLS.BRIGADISTA
+                                      : ROLES_CBLS.COORDINADOR,
+                                  )
+                                }
+                                title={
+                                  isUserCoordinator
+                                    ? 'Cambiar rol a Brigadista (solo Admin)'
+                                    : 'Ascender a Coordinador (solo Admin)'
+                                }
+                                className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 text-[11px] font-medium text-cyan-200 transition hover:border-cyan-400/70 hover:bg-cyan-500/20 disabled:opacity-50"
+                              >
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                {isUserCoordinator ? 'Pasar a Brigadista' : 'Hacer Coordinador'}
+                              </button>
+                            )}
+
+                            {canInspectOrEditPin ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isEditing) {
+                                    setEditingPinUserId(null);
+                                    setNewAdminPin('');
+                                  } else {
+                                    setEditingPinUserId(user.id);
+                                    setNewAdminPin('');
+                                    setAdminFeedback(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-700/70 bg-[#0b1f18] px-2.5 py-1.5 text-xs font-medium text-emerald-200 transition hover:border-emerald-400/60 hover:text-white"
+                              >
+                                <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
+                                {isEditing ? 'Cerrar' : 'Ver / Cambiar PIN'}
+                              </button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-900/70 bg-[#06130e] px-2.5 py-1 text-[11px] text-emerald-300/65">
+                                <Shield className="h-3 w-3" />
+                                Protegido · Solo Admin
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {isEditing && canInspectOrEditPin && (
+                          <div className="mt-3 space-y-2.5 border-t border-emerald-900/70 pt-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-900/70 bg-[#05100c] px-3 py-2 text-xs">
+                              <span className="text-emerald-200/80">
+                                PIN actual registrado:
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono font-bold tracking-widest text-white">
+                                  {isRevealed ? user.pin || 'Sin PIN' : '••••'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleRevealPin(user.id)}
+                                  className="rounded-md border border-emerald-800/80 px-2 py-0.5 text-[11px] text-emerald-300 hover:border-emerald-400/60 hover:text-white"
+                                >
+                                  {isRevealed ? 'Ocultar' : 'Ver PIN'}
+                                </button>
+                              </div>
+                            </div>
+
+                            {!isUserAdmin && (
+                              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  maxLength={4}
+                                  placeholder="Nuevo PIN (4 dígitos)"
+                                  value={newAdminPin}
+                                  onChange={(e) =>
+                                    setNewAdminPin(sanitizeDigits4(e.target.value))
+                                  }
+                                  className={`${inputClassName} flex-1 font-mono tracking-[0.3em]`}
+                                />
+                                <Button
+                                  tone="secondary"
+                                  disabled={busy || !isValidPin4(newAdminPin)}
+                                  onClick={() => void handleAdminSavePin(user.id)}
+                                  className="min-h-10 text-xs"
+                                >
+                                  Guardar nuevo PIN
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 3. Solicitudes rechazadas (opcional si existen) */}
+              {rejectedBrigadistas.length > 0 && (
+                <div className="space-y-2 border-t border-emerald-900/70 pt-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-300/70">
+                    Solicitudes rechazadas ({rejectedBrigadistas.length})
+                  </h3>
+                  <div className="space-y-2">
+                    {rejectedBrigadistas.map((user) => (
+                      <div
+                        key={user.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-900/60 bg-[#06130e] px-3 py-2 text-xs"
+                      >
+                        <div>
+                          <span className="font-semibold text-emerald-100/80">
+                            {user.nombre}
+                          </span>
+                          <span className="ml-2 text-emerald-300/65">
+                            Brigada {user.brigada}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={adminActionBusyId === user.id}
+                          onClick={() =>
+                            void handleAdminApproveReject(
+                              user.id,
+                              ESTADOS_APROBACION_CBLS.APROBADO,
+                            )
+                          }
+                          className="rounded-lg border border-emerald-600/50 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25"
+                        >
+                          Reautorizar ingreso
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
-          </Field>
-
-          {codeCheck.valid && codeCheck.assignedName && (
-            <p className="text-xs font-medium text-secondary">
-              Perfil asignado reconocido: {codeCheck.assignedName}
-              {codeCheck.isAdmin ? ' · Administrador autorizado' : ''}
-            </p>
           )}
-
-          {error && (
-            <p role="alert" className="text-xs text-coral font-medium">
-              {error}
-            </p>
-          )}
-
-          <div className="flex justify-end gap-2 pt-3 border-t border-border">
-            {canCancel && onClose && (
-              <Button tone="quiet" onClick={onClose}>
-                Cerrar
-              </Button>
-            )}
-            <Button tone="primary" type="submit" className="w-full sm:w-auto">
-              Confirmar ingreso
-            </Button>
-          </div>
-        </form>
-      </Surface>
+        </div>
+      </div>
     </div>
   );
 };

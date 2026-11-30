@@ -211,22 +211,46 @@ export async function renderSightingShareCardBlob(
 
   await drawPumaCardBackdrop(ctx, 1080, 1080);
 
-  // Top Header Row: Institutional title left + CBLS crest right
-  ctx.fillStyle = '#A7E8C3';
-  ctx.font = '700 22px system-ui, -apple-system, sans-serif';
-  ctx.fillText('BITÁCORA CBLS · CORREDOR BIOLÓGICO LOS SANTOS', 72, 98);
+  const isCbls = sighting.enCbls !== false;
+  const externalCorridor =
+    sighting.corredorNombre?.trim() || 'Otro corredor de Costa Rica';
 
-  ctx.fillStyle = 'rgba(226, 250, 236, 0.78)';
-  ctx.font = '400 20px system-ui, -apple-system, sans-serif';
-  ctx.fillText('Tarrazú · Dota · León Cortés Castro, Costa Rica', 72, 132);
+  // Top Header Row: Institutional title left + CBLS crest right
+  ctx.fillStyle = isCbls ? '#A7E8C3' : '#FCD34D';
+  ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+  wrapCanvasText(
+    ctx,
+    isCbls
+      ? 'BITÁCORA CBLS — CORREDOR BIOLÓGICO LOS SANTOS'
+      : `BITÁCORA CBLS (REGISTRO EXTERNO) — ${externalCorridor.toUpperCase()}`,
+    72,
+    94,
+    820,
+    26,
+    2,
+  );
+
+  ctx.fillStyle = isCbls
+    ? 'rgba(226, 250, 236, 0.78)'
+    : 'rgba(254, 243, 199, 0.82)';
+  ctx.font = '400 19px system-ui, -apple-system, sans-serif';
+  ctx.fillText(
+    isCbls
+      ? 'Tarrazú · Dota · León Cortés Castro, Costa Rica'
+      : 'Costa Rica · Fuera del CBLS (fuera de métricas oficiales)',
+    72,
+    144,
+  );
 
   const codeLabel = species?.catalogCode || sighting.occurrenceId;
   if (codeLabel) {
     ctx.save();
     ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(184, 235, 208, 0.85)';
-    ctx.font = '600 20px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText(codeLabel, 916, 104);
+    ctx.fillStyle = isCbls
+      ? 'rgba(184, 235, 208, 0.85)'
+      : 'rgba(253, 230, 138, 0.85)';
+    ctx.font = '600 19px ui-monospace, SFMono-Regular, monospace';
+    ctx.fillText(codeLabel, 916, 102);
     ctx.restore();
   }
 

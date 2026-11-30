@@ -6,12 +6,20 @@ import {
   Crown,
   Flag,
   Lock,
+  MapPin,
   Sparkles,
   Trophy,
   UserCheck,
   Users,
 } from 'lucide-react';
-import type { SightingEntry, SpeciesRecord, UserSession } from '../types/cbls';
+import type {
+  BrigadaCanton,
+  BrigadistaProfile,
+  SightingEntry,
+  SpeciesRecord,
+  UserSession,
+} from '../types/cbls';
+import { BRIGADAS_CBLS } from '../utils/brigadistas';
 import { computeBrigadeChallenge } from '../utils/fieldGuide';
 import {
   buildBrigadistaLeaderboard,
@@ -249,6 +257,7 @@ export const RankBadgeAvatar: React.FC<{
 
 interface BrigadistaRankCardProps {
   memberName: string;
+  memberBrigada?: BrigadaCanton;
   totalSightings: number;
   isCurrentUser?: boolean;
   defaultOpen?: boolean;
@@ -259,6 +268,7 @@ interface BrigadistaRankCardProps {
 
 export const BrigadistaRankCard: React.FC<BrigadistaRankCardProps> = ({
   memberName,
+  memberBrigada,
   totalSightings,
   isCurrentUser = true,
   defaultOpen = false,
@@ -308,6 +318,12 @@ export const BrigadistaRankCard: React.FC<BrigadistaRankCardProps> = ({
                 {isCurrentUser && memberName && (
                   <span className="truncate rounded-full border border-emerald-700/60 bg-emerald-950/70 px-2 py-0.5 text-[11px] font-medium text-emerald-200">
                     {memberName}
+                  </span>
+                )}
+                {memberBrigada && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-[#071711] px-2 py-0.5 text-[10px] font-medium text-emerald-300/90">
+                    <MapPin className="h-2.5 w-2.5 text-emerald-400" />
+                    Brigada {memberBrigada}
                   </span>
                 )}
               </div>
@@ -482,15 +498,18 @@ export const BrigadistaRankCard: React.FC<BrigadistaRankCardProps> = ({
 interface BrigadistaLeaderboardProps {
   species: SpeciesRecord[];
   sightings: SightingEntry[];
+  brigadistas?: BrigadistaProfile[];
   currentUser?: UserSession | null;
 }
 
 export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
   species,
   sightings,
+  brigadistas,
   currentUser,
 }) => {
   const [showFullTeam, setShowFullTeam] = useState<boolean>(true);
+  const [brigadaFilter, setBrigadaFilter] = useState<'Todas' | BrigadaCanton>('Todas');
   const [inspectedKey, setInspectedKey] = useState<string | null>(null);
 
   const currentUserKey = currentUser?.observerName
@@ -501,8 +520,10 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
     () =>
       buildBrigadistaLeaderboard(sightings, species, {
         includeRegisteredTeam: showFullTeam,
+        brigadistas,
+        brigadaFilter,
       }),
-    [sightings, species, showFullTeam],
+    [sightings, species, showFullTeam, brigadistas, brigadaFilter],
   );
 
   const activeContributorsCount = useMemo(
@@ -534,6 +555,7 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
       {inspectedEntry && (
         <BrigadistaRankCard
           memberName={inspectedEntry.name}
+          memberBrigada={inspectedEntry.brigada}
           totalSightings={inspectedEntry.sightingsCount}
           isCurrentUser={isViewingSelf}
           onResetToSelf={
@@ -546,48 +568,78 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
 
       {/* Real-Time Leaderboard Surface */}
       <Surface className="overflow-hidden divide-y divide-border">
-        <div className="flex flex-wrap items-center justify-between gap-3 p-5">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Trophy className="h-4 w-4 text-amber-300" />
-              <h2 className="text-base font-semibold text-foreground">
-                Ranking de Brigadistas — Conteos en Tiempo Real
-              </h2>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-950/70 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                EN VIVO
-              </span>
+        <div className="space-y-3 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Trophy className="h-4 w-4 text-amber-300" />
+                <h2 className="text-base font-semibold text-foreground">
+                  Ranking de Brigadistas — Conteos en Tiempo Real
+                </h2>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-950/70 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  EN VIVO
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                {activeContributorsCount} brigadista(s) con registros activos ·{' '}
+                {sightings.length} avistamiento(s) totales · Haz clic en cualquier persona para ver sus 13 insignias
+              </p>
             </div>
-            <p className="mt-1 text-xs text-muted">
-              {activeContributorsCount} brigadista(s) con registros activos ·{' '}
-              {sightings.length} avistamiento(s) totales · Haz clic en cualquier persona para ver sus 13 insignias
-            </p>
+
+            <div className="flex items-center gap-1.5 rounded-xl border border-emerald-900/70 bg-[#071711] p-1">
+              <button
+                type="button"
+                onClick={() => setShowFullTeam(true)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  showFullTeam
+                    ? 'border border-emerald-500/40 bg-emerald-600/30 text-emerald-100'
+                    : 'text-emerald-300/70 hover:text-emerald-100'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                Equipo CBLS ({leaderboard.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFullTeam(false)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  !showFullTeam
+                    ? 'border border-emerald-500/40 bg-emerald-600/30 text-emerald-100'
+                    : 'text-emerald-300/70 hover:text-emerald-100'
+                }`}
+              >
+                Con registros ({activeContributorsCount})
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-xl border border-emerald-900/70 bg-[#071711] p-1">
-            <button
-              type="button"
-              onClick={() => setShowFullTeam(true)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                showFullTeam
-                  ? 'bg-emerald-600/30 text-emerald-100 border border-emerald-500/40'
-                  : 'text-emerald-300/70 hover:text-emerald-100'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              Equipo CBLS ({leaderboard.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowFullTeam(false)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                !showFullTeam
-                  ? 'bg-emerald-600/30 text-emerald-100 border border-emerald-500/40'
-                  : 'text-emerald-300/70 hover:text-emerald-100'
-              }`}
-            >
-              Con registros ({activeContributorsCount})
-            </button>
+          {/* Quick Cantonal Brigade Filter */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300/75">
+              <MapPin className="h-3 w-3 text-emerald-400" />
+              Brigada:
+            </span>
+            {(['Todas', ...BRIGADAS_CBLS] as const).map((option) => {
+              const active = brigadaFilter === option;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => {
+                    setBrigadaFilter(option);
+                    setInspectedKey(null);
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                    active
+                      ? 'border-emerald-400/60 bg-emerald-500/20 text-white'
+                      : 'border-emerald-900/70 bg-[#071711] text-emerald-300/75 hover:border-emerald-600/50 hover:text-emerald-100'
+                  }`}
+                >
+                  {option}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -655,8 +707,13 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
                             Tú
                           </span>
                         )}
-                        {entry.isAdmin && (
+                        {entry.rol === 'admin' && (
                           <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
+                            Admin
+                          </span>
+                        )}
+                        {entry.rol === 'coordinador' && (
+                          <span className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200">
                             Coord.
                           </span>
                         )}
@@ -667,6 +724,10 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
                           {entry.sightingsCount > 0
                             ? entry.progress.actual.titulo
                             : 'Sin iniciar (Meta: Brote de Roble)'}
+                        </span>
+                        <span className="text-muted">·</span>
+                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-800/80 bg-[#071711] px-1.5 py-0.5 text-[10px] font-medium text-emerald-200/90">
+                          {entry.brigada}
                         </span>
                         <span className="text-muted">·</span>
                         <span className="text-[11px] text-muted">

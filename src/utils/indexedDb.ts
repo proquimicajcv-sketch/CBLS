@@ -1,4 +1,5 @@
 import type {
+  BrigadistaProfile,
   ChangeLogEntry,
   LocalMediaCapture,
   OfflineOutboxItem,
@@ -8,7 +9,7 @@ import type {
 } from '../types/cbls';
 
 const DB_NAME = 'bitacora_cbls_db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 const STORE_SPECIES = 'species';
 const STORE_SIGHTINGS = 'sightings';
@@ -17,6 +18,7 @@ const STORE_META = 'metadata';
 const STORE_CHANGELOGS = 'changelogs';
 const STORE_MEDIA_CAPTURES = 'media_captures';
 const STORE_OFFLINE_OUTBOX = 'offline_outbox';
+const STORE_BRIGADISTAS = 'brigadistas';
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -59,6 +61,10 @@ function openDatabase(): Promise<IDBDatabase> {
 
       if (!db.objectStoreNames.contains(STORE_OFFLINE_OUTBOX)) {
         db.createObjectStore(STORE_OFFLINE_OUTBOX, { keyPath: 'id' });
+      }
+
+      if (!db.objectStoreNames.contains(STORE_BRIGADISTAS)) {
+        db.createObjectStore(STORE_BRIGADISTAS, { keyPath: 'id' });
       }
     };
 
@@ -401,3 +407,45 @@ export async function idbReplaceAll(data: {
     tx.onerror = () => reject(tx.error);
   });
 }
+
+// Brigadistas / User Profiles Local Persistence (Offline-ready)
+export async function idbGetAllBrigadistas(): Promise<BrigadistaProfile[]> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    if (!db.objectStoreNames.contains(STORE_BRIGADISTAS)) {
+      resolve([]);
+      return;
+    }
+    const tx = db.transaction(STORE_BRIGADISTAS, 'readonly');
+    const store = tx.objectStore(STORE_BRIGADISTAS);
+    const req = store.getAll();
+    req.onsuccess = () => resolve((req.result || []) as BrigadistaProfile[]);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function idbSaveBrigadista(profile: BrigadistaProfile): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_BRIGADISTAS, 'readwrite');
+    const store = tx.objectStore(STORE_BRIGADISTAS);
+    const req = store.put(profile);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function idbReplaceBrigadistas(
+  profiles: BrigadistaProfile[],
+): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_BRIGADISTAS, 'readwrite');
+    const store = tx.objectStore(STORE_BRIGADISTAS);
+    store.clear();
+    profiles.forEach((p) => store.put(p));
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+

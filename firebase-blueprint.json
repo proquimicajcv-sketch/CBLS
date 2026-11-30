@@ -92,6 +92,10 @@
           "type": "string",
           "enum": ["Tarrazú", "Dota", "León Cortés Castro", "Zona de amortiguamiento"]
         },
+        "brigadaUsuario": {
+          "type": "string",
+          "enum": ["Tarrazú", "Dota", "León Cortés"]
+        },
         "gpsAccuracyM": { "type": "integer" },
         "idCertainty": {
           "type": "string",
@@ -168,6 +172,35 @@
         "deviceProfile": { "type": "string", "maxLength": 120 }
       },
       "required": ["batchHash", "timestamp", "recordsSynced", "deviceProfile"]
+    },
+    "Brigadista": {
+      "title": "Brigadista",
+      "description": "Perfil de brigadista CBLS con brigada cantonal, PIN de 4 dígitos y estado de aprobación por el Administrador.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nombre": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "brigada": { "type": "string", "enum": ["Tarrazú", "Dota", "León Cortés"] },
+        "pin": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "rol": { "type": "string", "enum": ["admin", "coordinador", "brigadista", "Admin", "Coordinador", "Brigadista"] },
+        "isAdmin": { "type": "boolean" },
+        "estadoAprobacion": { "type": "string", "enum": ["aprobado", "pendiente", "rechazado"] },
+        "aprobadoPor": { "type": "string", "maxLength": 120 },
+        "creadoEn": { "type": "string", "maxLength": 64 },
+        "actualizadoEn": { "type": "string", "maxLength": 64 },
+        "esBaseInicial": { "type": "boolean" }
+      },
+      "required": [
+        "id",
+        "nombre",
+        "brigada",
+        "pin",
+        "rol",
+        "isAdmin",
+        "estadoAprobacion",
+        "creadoEn",
+        "actualizadoEn"
+      ]
     }
   },
   "firestore": {
@@ -186,6 +219,10 @@
     "/synclogs/{syncLogId}": {
       "schema": { "$ref": "#/entities/SyncLog" },
       "description": "Registro de lotes sincronizados."
+    },
+    "/brigadistas/{brigadistaId}": {
+      "schema": { "$ref": "#/entities/Brigadista" },
+      "description": "Padrón de brigadistas del Corredor Biológico Los Santos con brigada cantonal y control de aprobación."
     }
   }
 }

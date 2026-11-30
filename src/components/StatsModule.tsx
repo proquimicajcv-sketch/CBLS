@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Copy, FileSpreadsheet, FileText } from 'lucide-react';
 import type {
+  BrigadistaProfile,
   SightingEntry,
   SpeciesRecord,
   UserSession,
@@ -19,6 +20,7 @@ import { Button, Surface } from './ui';
 interface StatsModuleProps {
   species: SpeciesRecord[];
   sightings: SightingEntry[];
+  brigadistas?: BrigadistaProfile[];
   currentUser?: UserSession | null;
   onOpenExpress?: () => void;
 }
@@ -65,6 +67,7 @@ function computeDiversityMetrics(sightings: SightingEntry[]): {
 export const StatsModule: React.FC<StatsModuleProps> = ({
   species,
   sightings,
+  brigadistas,
   currentUser,
   onOpenExpress,
 }) => {
@@ -165,6 +168,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
     const totalInd = sightings.reduce((sum, s) => sum + s.individualCount, 0);
     const rankedBrigadistas = buildBrigadistaLeaderboard(sightings, species, {
       includeRegisteredTeam: false,
+      brigadistas,
     });
     const lines = [
       'INFORME CIENTÍFICO Y AUDITORÍA DE BIODIVERSIDAD — BITÁCORA CBLS',
@@ -182,7 +186,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
       ...(rankedBrigadistas.length > 0
         ? rankedBrigadistas.map(
             (b, i) =>
-              `#${i + 1} ${b.name} — ${b.progress.actual.titulo} (N${b.progress.actual.nivel}): ${b.sightingsCount} avistamientos | ${b.individualsCount} individuos | ${b.distinctSpeciesCount} especies`,
+              `#${i + 1} ${b.name} [Brigada ${b.brigada}] — ${b.progress.actual.titulo} (N${b.progress.actual.nivel}): ${b.sightingsCount} avistamientos | ${b.individualsCount} individuos | ${b.distinctSpeciesCount} especies`,
           )
         : ['- Sin avistamientos registrados aún.']),
       '',
@@ -298,6 +302,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
       <BrigadistaLeaderboard
         species={species}
         sightings={sightings}
+        brigadistas={brigadistas}
         currentUser={currentUser}
       />
 

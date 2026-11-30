@@ -138,6 +138,26 @@ export interface SightingMortalityDetails {
   siteAction: string;
 }
 
+export type BrigadaCanton = 'Tarrazú' | 'Dota' | 'León Cortés';
+
+export type EstadoAprobacionBrigadista = 'aprobado' | 'pendiente' | 'rechazado';
+
+export type RolBrigadista = 'admin' | 'coordinador' | 'brigadista';
+
+export interface BrigadistaProfile {
+  id: string;
+  nombre: string;
+  brigada: BrigadaCanton;
+  pin: string;
+  rol: RolBrigadista;
+  isAdmin: boolean;
+  estadoAprobacion: EstadoAprobacionBrigadista;
+  aprobadoPor?: string | null;
+  creadoEn: string;
+  actualizadoEn: string;
+  esBaseInicial?: boolean;
+}
+
 export interface SightingEntry {
   id: string;
   occurrenceId: string;
@@ -148,6 +168,10 @@ export interface SightingEntry {
   vitalStatus?: SightingVitalStatus;
   mortality?: SightingMortalityDetails;
   canton?: SightingCanton;
+  brigadaUsuario?: BrigadaCanton;
+  enCbls?: boolean;
+  corredorNombre?: string;
+  sitioExterno?: string;
   gpsAccuracyM?: number;
   idCertainty?: SightingIdCertainty;
   demography?: string;
@@ -193,7 +217,8 @@ export type OfflineOutboxKind =
   | 'sighting_create'
   | 'sighting_update'
   | 'sighting_delete'
-  | 'changelog_create';
+  | 'changelog_create'
+  | 'brigadista_upsert';
 
 export interface OfflineOutboxItem {
   id: string;
@@ -206,9 +231,13 @@ export interface OfflineOutboxItem {
 }
 
 export interface UserSession {
+  userId?: string;
   observerName: string;
   observerCode: string;
+  brigada?: BrigadaCanton;
+  rol?: RolBrigadista;
   isAdmin?: boolean;
+  estadoAprobacion?: EstadoAprobacionBrigadista;
 }
 
 export type ChangeLogAction =
@@ -220,7 +249,8 @@ export type ChangeLogAction =
   | 'Eliminó avistamiento'
   | 'Sincronizó lote'
   | 'Importó respaldo'
-  | 'Reinició base';
+  | 'Reinició base'
+  | 'Gestionó brigadista';
 
 export interface ChangeLogEntry {
   id: string;

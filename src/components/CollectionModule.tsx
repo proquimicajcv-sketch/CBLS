@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, Plus, Search, Trash2, X } from 'lucide-react';
 import type {
   CurationStatus,
@@ -7,6 +7,11 @@ import type {
   TaxonGroup,
   UserSession,
 } from '../types/cbls';
+import {
+  aplicarPermisosEnInterfazCBLS,
+  obtenerPermisosUsuarioCBLS,
+} from '../utils/brigadistas';
+import { clasificarAvistamientosCBLS } from '../utils/corredoresCr';
 import {
   getHoldridgeZoneInfo,
   getKingdomSchema,
@@ -50,14 +55,32 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
   const [curationFilter, setCurationFilter] = useState<CurationStatus | 'Todos'>(
     'Todos',
   );
+  const permisos = useMemo(
+    () => obtenerPermisosUsuarioCBLS(currentUser),
+    [currentUser],
+  );
+  const canAddSpecies = permisos.puedeAgregarEspecies && !communityMode;
+  const canDeleteSpecies = permisos.puedeBorrarEspecies && !communityMode;
+
+  useEffect(() => {
+    aplicarPermisosEnInterfazCBLS(communityMode ? null : currentUser);
+  }, [currentUser, communityMode, species.length]);
   const [query, setQuery] = useState<string>('');
+  const [includeExternal, setIncludeExternal] = useState<boolean>(false);
+
+  const { delCbls, externosCr, todos } = useMemo(
+    () => clasificarAvistamientosCBLS(sightings),
+    [sightings],
+  );
+
+  const activeSightings = includeExternal ? todos : delCbls;
 
   const sightingStatsBySpecies = useMemo(() => {
     const map = new Map<
       string,
       { sightingsCount: number; individuals: number; latestSighting?: SightingEntry }
     >();
-    sightings.forEach((s) => {
+    activeSightings.forEach((s) => {
       const prev = map.get(s.speciesId) ?? { sightingsCount: 0, individuals: 0 };
       map.set(s.speciesId, {
         sightingsCount: prev.sightingsCount + 1,
@@ -66,7 +89,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
       });
     });
     return map;
-  }, [sightings]);
+  }, [activeSightings]);
 
   const taxonBreakdown = useMemo(() => {
     const total = Math.max(1, species.length);
@@ -116,13 +139,44 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
             </h2>
             <p className="text-xs text-muted">
               Filtra la colección por grupo (% sobre {species.length} especies catalogadas)
+              {externosCr.length > 0 && !includeExternal && (
+                <span className="ml-1.5 text-amber-200/85">
+                  · +{externosCr.length} en otros corredores de CR
+                </span>
+              )}
             </p>
           </div>
-          {selectedTaxon !== 'Todos' && (
-            <Button tone="quiet" onClick={() => setSelectedTaxon('Todos')}>
-              Mostrar todos ({species.length})
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-emerald-100">
+              <span className="text-[11px] text-emerald-200/80">
+                Incluir registros fuera del CBLS
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={includeExternal}
+                onClick={() => setIncludeExternal((prev) => !prev)}
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
+                  includeExternal
+                    ? 'border-amber-400/70 bg-amber-500/35'
+                    : 'border-emerald-700/70 bg-[#071711]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full transition-transform ${
+                    includeExternal
+                      ? 'translate-x-4 bg-amber-300'
+                      : 'translate-x-0.5 bg-emerald-400/70'
+                  }`}
+                />
+              </button>
+            </label>
+            {selectedTaxon !== 'Todos' && (
+              <Button tone="quiet" onClick={() => setSelectedTaxon('Todos')}>
+                Mostrar todos ({species.length})
+              </Button>
+            )}
+          </div>
         </div>
 
         <div className="divide-y divide-border sm:grid sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-6">
@@ -225,7 +279,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
             )}
           </div>
 
-          <div className={currentUser?.isAdmin ? 'md:col-span-3' : 'md:col-span-5'}>
+          <div className={canAddSpecies ? 'md:col-span-3' : 'md:col-span-5'}>
             <label htmlFor="curation-select" className="sr-only">
               Filtrar por estado de curaduría
             </label>
@@ -244,9 +298,11 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
             </select>
           </div>
 
-          {currentUser?.isAdmin && (
+          {canAddSpecies && (
             <div className="md:col-span-2">
               <Button
+                id="btn-agregar-especie"
+                data-accion="agregar-especie"
                 tone="primary"
                 onClick={onOpenNewSpecies}
                 className="w-full"
@@ -380,10 +436,11 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {currentUser?.isAdmin && !communityMode && (
+                    {canDeleteSpecies && (
                       <button
                         type="button"
-                        title="Eliminar especie (requiere código personal)"
+                        data-accion="borrar-especie"
+                        title="Eliminar especie (requiere código de Admin o Coordinador)"
                         onClick={() => void onDeleteSpecies(sp.id)}
                         className="p-2 text-muted hover:text-coral transition-colors"
                         aria-label="Eliminar especie"
@@ -434,8 +491,12 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                 Restablecer filtros
               </Button>
             )}
-            {currentUser?.isAdmin && (
-              <Button tone="primary" onClick={onOpenNewSpecies}>
+            {canAddSpecies && (
+              <Button
+                data-accion="agregar-especie"
+                tone="primary"
+                onClick={onOpenNewSpecies}
+              >
                 Agregar especie manualmente
               </Button>
             )}

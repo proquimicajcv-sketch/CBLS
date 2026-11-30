@@ -35,6 +35,10 @@ import {
   HOLDRIDGE_ZONES,
   playBioacousticPreview,
 } from '../utils/ecology';
+import {
+  obtenerPermisosUsuarioCBLS,
+  ROLES_CBLS,
+} from '../utils/brigadistas';
 import { formatElevationAmplitude } from '../utils/fieldGuide';
 import { countSightingsForObserver } from '../utils/ranks';
 import { BrigadeChallengeCard, BrigadistaRankCard } from './BrigadistaBadges';
@@ -46,6 +50,7 @@ interface DashboardModuleProps {
   changeLogs: ChangeLogEntry[];
   totalIndividuals: number;
   currentUser: UserSession | null;
+  pendingBrigadistasCount?: number;
   viewMode: 'brigadista' | 'comunidad';
   onChangeViewMode: (mode: 'brigadista' | 'comunidad') => void;
   effectiveOffline: boolean;
@@ -73,6 +78,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   changeLogs,
   totalIndividuals,
   currentUser,
+  pendingBrigadistasCount = 0,
   viewMode,
   onChangeViewMode,
   effectiveOffline,
@@ -94,6 +100,12 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   onShareSighting,
 }) => {
   const isCommunityMode = viewMode === 'comunidad';
+  const permisos = React.useMemo(
+    () => obtenerPermisosUsuarioCBLS(currentUser),
+    [currentUser],
+  );
+  const canAddSpecies = permisos.puedeAgregarEspecies && !isCommunityMode;
+  const canApproveUsers = permisos.puedeAprobarUsuarios && !isCommunityMode;
   const elevationDisplay = formatElevationAmplitude(sightings);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [stopAudioFn, setStopAudioFn] = useState<(() => void) | null>(null);
@@ -225,7 +237,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                 <button
                   type="button"
                   onClick={onRequestUserSession}
-                  title="Cambiar persona o código de acceso"
+                  title="Abrir Mi Perfil de Brigadista"
                   className="inline-flex min-h-10 items-center gap-2 rounded-full border border-emerald-400/20 bg-[#071711]/85 px-3.5 py-1.5 text-left backdrop-blur-sm transition-colors hover:border-[#A7E8C3]/50"
                 >
                   <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-[#B8EBD0]">
@@ -233,11 +245,27 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                   </span>
                   <span className="leading-tight">
                     <span className="block font-mono text-[9px] uppercase tracking-wider text-white/65">
-                      Observador activo
+                      {currentUser
+                        ? `Brigada ${currentUser.brigada || 'Tarrazú'}`
+                        : 'Observador activo'}
                     </span>
-                    <span className="block text-xs font-semibold text-foreground">
-                      {currentUser?.observerName || 'Identificarme'}
-                      {currentUser?.isAdmin && !isCommunityMode ? ' · Admin' : ''}
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <span>
+                        {currentUser?.observerName || 'Identificarme'}
+                        {!isCommunityMode && permisos.rol === ROLES_CBLS.ADMIN
+                          ? ' · Admin'
+                          : !isCommunityMode && permisos.rol === ROLES_CBLS.COORDINADOR
+                            ? ' · Coordinador'
+                            : ''}
+                      </span>
+                      {canApproveUsers && pendingBrigadistasCount > 0 && (
+                        <span
+                          title={`${pendingBrigadistasCount} solicitud(es) pendiente(s) de aprobación`}
+                          className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400/25 px-1 font-mono text-[10px] font-bold text-amber-200 ring-1 ring-amber-400/50"
+                        >
+                          {pendingBrigadistasCount}
+                        </span>
+                      )}
                     </span>
                   </span>
                 </button>
@@ -493,14 +521,15 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     </span>{' '}
                     <span className="text-white/40">|</span>{' '}
                     <span>
-                      {currentUser?.isAdmin
+                      {canAddSpecies
                         ? 'Comienza tu catálogo de campo'
-                        : 'Esperando fichas del administrador'}
+                        : 'Esperando fichas del administrador o coordinador'}
                     </span>
                   </p>
-                  {currentUser?.isAdmin ? (
+                  {canAddSpecies ? (
                     <button
                       type="button"
+                      data-accion="agregar-especie"
                       onClick={onOpenNewSpecies}
                       className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[#A7E8C3]/30 bg-[#123326]/90 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#194735]"
                     >
@@ -509,7 +538,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     </button>
                   ) : (
                     <p className="text-xs text-white/75">
-                      Las fichas agregadas por el administrador aparecerán aquí automáticamente en tiempo real.
+                      Las fichas agregadas por el Administrador o Coordinador aparecerán aquí automáticamente en tiempo real.
                     </p>
                   )}
                 </div>
@@ -544,7 +573,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
             <button
               type="button"
               onClick={
-                currentUser?.isAdmin
+                canAddSpecies
                   ? onOpenNewSpecies
                   : () => onNavigate('fichas')
               }
@@ -555,10 +584,10 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
               </span>
               <span className="min-w-0">
                 <span className="block text-sm font-bold text-white">
-                  {currentUser?.isAdmin ? '+ Agregar Especie' : 'Fichas Técnicas'}
+                  {canAddSpecies ? '+ Agregar Especie' : 'Fichas Técnicas'}
                 </span>
                 <span className="block truncate text-xs text-white/70">
-                  {currentUser?.isAdmin
+                  {canAddSpecies
                     ? 'Nueva ficha en lista'
                     : 'Observar especies fijadas'}
                 </span>
@@ -644,6 +673,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
 
         <BrigadistaRankCard
           memberName={currentUser?.observerName || 'Brigadista CBLS'}
+          memberBrigada={currentUser ? currentUser.brigada || 'Tarrazú' : undefined}
           totalSightings={
             currentUser
               ? countSightingsForObserver(sightings, currentUser.observerName)

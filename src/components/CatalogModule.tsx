@@ -28,6 +28,7 @@ import type {
   TaxonGroup,
   UserSession,
 } from '../types/cbls';
+import { etiquetaRegistroExterno } from '../utils/corredoresCr';
 import {
   FAUNA_ACTIVITY_CYCLES,
   FAUNA_PHOTO_TAGS,
@@ -42,6 +43,12 @@ import {
   playBioacousticPreview,
   TAXON_GROUPS,
 } from '../utils/ecology';
+import {
+  aplicarPermisosEnInterfazCBLS,
+  obtenerPermisosUsuarioCBLS,
+  ROLES_CBLS,
+} from '../utils/brigadistas';
+import type { BrigadistaProfile } from '../types/cbls';
 import {
   ENCOUNTER_QUICK_FILTERS,
   getSpeciesQuickRole,
@@ -66,6 +73,7 @@ import {
 interface CatalogModuleProps {
   species: SpeciesRecord[];
   sightings: SightingEntry[];
+  brigadistas?: BrigadistaProfile[];
   selectedSpeciesId: string | null;
   startInCreateMode: boolean;
   autoOpenDetail?: boolean;
@@ -150,6 +158,7 @@ function createEmptySpeciesDraft(
 export const CatalogModule: React.FC<CatalogModuleProps> = ({
   species,
   sightings,
+  brigadistas = [],
   selectedSpeciesId,
   startInCreateMode,
   autoOpenDetail = false,
@@ -169,12 +178,21 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   const activeSpecies =
     species.find((s) => s.id === selectedSpeciesId) ?? species[0] ?? null;
 
+  const permisos = useMemo(
+    () => obtenerPermisosUsuarioCBLS(currentUser),
+    [currentUser],
+  );
   const isAdmin = Boolean(currentUser?.isAdmin) && !communityMode;
+  const canAddSpecies = permisos.puedeAgregarEspecies && !communityMode;
+  const canEditSpecies = permisos.puedeEditarEspecies && !communityMode;
+  const canDeleteSpecies = permisos.puedeBorrarEspecies && !communityMode;
+  const canManageSpecies = canAddSpecies || canEditSpecies;
+
   const [mode, setMode] = useState<'view' | 'edit' | 'create'>(
-    isAdmin && startInCreateMode ? 'create' : 'view',
+    canAddSpecies && startInCreateMode ? 'create' : 'view',
   );
   const [modalOpen, setModalOpen] = useState<boolean>(
-    Boolean((isAdmin && startInCreateMode) || (autoOpenDetail && activeSpecies)),
+    Boolean((canAddSpecies && startInCreateMode) || (autoOpenDetail && activeSpecies)),
   );
   const modalBodyRef = useRef<HTMLDivElement>(null);
   const backdropMouseDownRef = useRef<boolean>(false);
@@ -190,7 +208,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   }), []);
 
   const [draft, setDraft] = useState<SpeciesRecord>(() =>
-    isAdmin && (startInCreateMode || !activeSpecies)
+    canAddSpecies && (startInCreateMode || !activeSpecies)
       ? createEmptySpeciesDraft(getNextCatalogIndex(species), currentUser)
       : (activeSpecies ?? createEmptySpeciesDraft(1, currentUser)),
   );
@@ -245,21 +263,25 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   }, [stopAudio]);
 
   useEffect(() => {
-    if (!isAdmin && mode !== 'view') {
+    if (!canManageSpecies && mode !== 'view') {
       setMode('view');
     }
-  }, [isAdmin, mode]);
+  }, [canManageSpecies, mode]);
 
   useEffect(() => {
-    if (startInCreateMode && isAdmin) {
+    aplicarPermisosEnInterfazCBLS(communityMode ? null : currentUser);
+  }, [currentUser, communityMode, mode, modalOpen, species.length]);
+
+  useEffect(() => {
+    if (startInCreateMode && canAddSpecies) {
       setMode('create');
       setDraft(createEmptySpeciesDraft(getNextCatalogIndex(species), currentUser));
       setModalOpen(true);
       onClearCreateMode();
-    } else if (startInCreateMode && !isAdmin) {
+    } else if (startInCreateMode && !canAddSpecies) {
       onClearCreateMode();
     }
-  }, [startInCreateMode, isAdmin, species, currentUser, onClearCreateMode]);
+  }, [startInCreateMode, canAddSpecies, species, currentUser, onClearCreateMode]);
 
   useEffect(() => {
     if (autoOpenDetail && activeSpecies) {
@@ -382,9 +404,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     setStopAudio(() => stop);
   };
 
-  // Protected edit request (direct for admin session, PIN modal otherwise)
+  // Protected edit request (direct for Admin or Coordinador session, PIN modal otherwise)
   const requestEditSpecies = () => {
-    if (currentUser?.isAdmin && activeSpecies) {
+    if (canEditSpecies && activeSpecies) {
       setDraft(prepareDraftForEdit(activeSpecies));
       setMode('edit');
       return;
@@ -576,7 +598,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       return;
     }
 
-    if (!currentUser.isAdmin && !verifiedAdminPin) {
+    if (!canManageSpecies && !verifiedAdminPin) {
       setPendingAdminAction('save');
       setAdminPinModalOpen(true);
       return;
@@ -593,9 +615,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Admin PIN Authentication Modal */}
+      {/* Admin / Coordinator PIN Authentication Modal */}
       <AdminPinModal
         open={adminPinModalOpen}
+        allowCoordinator
+        brigadistas={brigadistas}
         title={
           pendingAdminAction === 'save'
             ? 'Autorizar Alta de Especie de Muestra'
@@ -603,7 +627,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
         }
         actionDescription={
           pendingAdminAction === 'save'
-            ? 'Solo el código de administrador autorizado puede agregar y sincronizar especies de muestra en todos los dispositivos'
+            ? 'Solo el Administrador (Jorge C) o Coordinador (ErikS) pueden agregar y sincronizar especies de muestra en todos los dispositivos'
             : `Estás a punto de modificar los datos científicos de ${activeSpecies?.commonName || 'la especie'}`
         }
         onSuccess={handleAdminSuccess}
@@ -624,8 +648,10 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
               {species.length} fichas fijadas y sincronizadas · Toca cualquier especie para abrir su ficha completa
             </p>
           </div>
-          {isAdmin && (
+          {canAddSpecies && (
             <Button
+              id="btn-nueva-especie"
+              data-accion="agregar-especie"
               tone="primary"
               onClick={() => {
                 setDraft(createEmptySpeciesDraft(getNextCatalogIndex(species), currentUser));
@@ -761,20 +787,20 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
 
         {species.length === 0 ? (
           <div className="space-y-3 p-8 text-center">
-            {!isAdmin && (
+            {!canAddSpecies && (
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-primary">
                 <Lock className="h-5 w-5" />
               </div>
             )}
             <h3 className="text-base font-semibold text-foreground">
-              {isAdmin
+              {canAddSpecies
                 ? 'No hay especies en el inventario'
                 : 'Catálogo sincronizado en espera de fichas'}
             </h3>
             <p className="mx-auto max-w-md text-xs leading-relaxed text-muted">
-              {isAdmin
+              {canAddSpecies
                 ? 'Haz clic en "Nueva especie" para ingresar y sincronizar la primera ficha de muestra.'
-                : 'En cuanto el administrador agregue una especie con su código personal, aparecerá aquí automáticamente en tiempo real.'}
+                : 'En cuanto el Administrador o Coordinador agregue una especie, aparecerá aquí automáticamente en tiempo real.'}
             </p>
           </div>
         ) : filteredListSpecies.length === 0 ? (
@@ -1004,7 +1030,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     </p>
                     <span className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[11px] text-muted">
                       <Lock className="h-3 w-3 text-secondary" />
-                      {isAdmin ? 'Acceso Administrador · Editable' : 'Ficha fijada · Solo lectura'}
+                      {canEditSpecies
+                        ? permisos.rol === ROLES_CBLS.ADMIN
+                          ? 'Acceso Administrador · Editable'
+                          : 'Acceso Coordinador · Editable'
+                        : 'Ficha fijada · Solo lectura'}
                     </span>
                   </div>
 
@@ -1109,8 +1139,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     <Plus className="h-4 w-4" />
                     Registrar avistamiento
                   </Button>
-                  {isAdmin && (
+                  {canEditSpecies && (
                     <Button
+                      data-accion="editar-especie"
                       tone="secondary"
                       onClick={requestEditSpecies}
                     >
@@ -1183,6 +1214,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                             <span className="rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-primary">
                               {si.observationMethod || 'En persona'}
                             </span>
+                            {si.enCbls === false && (
+                              <span className="rounded border border-amber-400/45 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-200">
+                                {etiquetaRegistroExterno(si)}
+                              </span>
+                            )}
                             <span className="font-mono font-semibold text-foreground">
                               {si.individualCount} ind.
                             </span>
@@ -1426,20 +1462,24 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                 Actualizado: {activeSpecies.updatedAt.slice(0, 10)}
               </span>
 
-              {isAdmin ? (
-                <Button tone="coral" onClick={requestDeleteSpecies}>
+              {canDeleteSpecies ? (
+                <Button
+                  data-accion="borrar-especie"
+                  tone="coral"
+                  onClick={requestDeleteSpecies}
+                >
                   <Trash2 className="h-4 w-4" />
                   Eliminar ficha
                 </Button>
               ) : (
                 <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted">
                   <Lock className="h-3.5 w-3.5 text-secondary" />
-                  Ficha fijada · Solo Jorge C (Admin) puede editar o eliminar
+                  Ficha fijada · Solo Jorge C (Admin) o ErikS (Coordinador) pueden editar o eliminar
                 </span>
               )}
             </div>
             </div>
-          ) : !isAdmin ? (
+          ) : !canManageSpecies ? (
             <div className="space-y-3 p-8 text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-primary">
                 <Lock className="h-5 w-5" />
@@ -1448,7 +1488,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                 Catálogo sincronizado en espera de fichas
               </h3>
               <p className="mx-auto max-w-md text-xs leading-relaxed text-muted">
-                Aún no hay fichas de especies cargadas. En cuanto el administrador agregue una especie con su código personal, aparecerá aquí automáticamente en tiempo real para que puedas observarla y registrar avistamientos.
+                Aún no hay fichas de especies cargadas. En cuanto el Administrador o Coordinador agregue una especie, aparecerá aquí automáticamente en tiempo real para que puedas observarla y registrar avistamientos.
               </p>
             </div>
           ) : (

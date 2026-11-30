@@ -26,6 +26,10 @@ import type {
   UserSession,
 } from '../types/cbls';
 import {
+  clasificarAvistamientosCBLS,
+  etiquetaRegistroExterno,
+} from '../utils/corredoresCr';
+import {
   detectHoldridgeZoneByElevation,
   estimateCblsElevationFromCoords,
   getHoldridgeZoneInfo,
@@ -119,6 +123,23 @@ function createPinIcon(fill: string, isSelected: boolean, isProbe = false): L.Di
   });
 }
 
+function createExternalPinIcon(isSelected: boolean): L.DivIcon {
+  const size = isSelected ? 38 : 32;
+  const strokeColor = isSelected ? '#FFFFFF' : '#FDE68A';
+
+  return L.divIcon({
+    className: 'cbls-leaflet-pin-external',
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size - 3],
+    popupAnchor: [0, -(size - 6)],
+    html: `<svg width="${size}" height="${size}" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 5px rgba(0,0,0,0.75)); display:block;">
+      <circle cx="16" cy="13" r="11.5" fill="rgba(245, 158, 11, 0.16)" stroke="#F59E0B" stroke-width="1.6" stroke-dasharray="3.5 2.5" />
+      <path d="M16 4C11.3 4 7.5 7.8 7.5 12.5c0 6.2 8.5 13.5 8.5 13.5s8.5-7.3 8.5-13.5C24.5 7.8 20.7 4 16 4z" fill="#F59E0B" stroke="${strokeColor}" stroke-width="${isSelected ? 2.5 : 2}"/>
+      <rect x="13.2" y="9.8" width="5.6" height="5.6" transform="rotate(45 16 12.6)" fill="#030F0A" />
+    </svg>`,
+  });
+}
+
 function createLandmarkIcon(): L.DivIcon {
   return L.divIcon({
     className: 'cbls-leaflet-landmark',
@@ -200,6 +221,9 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
   onDeleteSighting,
 }) => {
   const [taxonFilter, setTaxonFilter] = useState<TaxonGroup | 'Todos'>('Todos');
+  const [scopeFilter, setScopeFilter] = useState<'solo_cbls' | 'todos_cr'>(
+    'solo_cbls',
+  );
   const [mapType, setMapType] = useState<GisLayerOption>('hybrid');
   const [selectedSightingId, setSelectedSightingId] = useState<string | null>(
     null,
@@ -221,13 +245,19 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
     return record;
   }, [species]);
 
+  const { delCbls: cblsSightings, externosCr: externalSightings, todos: allNormalizedSightings } =
+    useMemo(() => clasificarAvistamientosCBLS(sightings), [sightings]);
+
+  const scopedSightings =
+    scopeFilter === 'solo_cbls' ? cblsSightings : allNormalizedSightings;
+
   const filteredSightings = useMemo(() => {
-    return sightings.filter((obs) => {
+    return scopedSightings.filter((obs) => {
       if (taxonFilter === 'Todos') return true;
       const sp = speciesLookup[obs.speciesId];
       return sp?.taxon === taxonFilter;
     });
-  }, [sightings, speciesLookup, taxonFilter]);
+  }, [scopedSightings, speciesLookup, taxonFilter]);
 
   const activeSighting =
     filteredSightings.find((s) => s.id === selectedSightingId) ??
@@ -371,13 +401,21 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
       const sp = speciesLookup[obs.speciesId];
       const color = sp ? TAXON_COLOR_MAP[sp.taxon] : '#86E5B0';
       const isSelected = selectedSightingId === obs.id;
+      const isExternal = obs.enCbls === false;
       const marker = L.marker([obs.latitude, obs.longitude], {
-        icon: createPinIcon(color, isSelected),
-        title: `${sp?.commonName || 'Avistamiento'} · ${obs.locality}`,
+        icon: isExternal
+          ? createExternalPinIcon(isSelected)
+          : createPinIcon(color, isSelected),
+        title: `${sp?.commonName || 'Avistamiento'} · ${isExternal ? etiquetaRegistroExterno(obs) : obs.locality}`,
       });
+
+      const externalBadgeHtml = isExternal
+        ? `<div style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:10px;font-weight:700;">${escapeHtml(etiquetaRegistroExterno(obs))}</div>`
+        : '';
 
       const popupHtml = `
         <div style="min-width:190px;max-width:240px;font-family:sans-serif;color:#0f172a;line-height:1.35;">
+          ${externalBadgeHtml}
           <div style="font-size:13px;font-weight:700;">${escapeHtml(sp?.commonName || 'Especie registrada')}</div>
           <div style="font-size:11px;font-style:italic;color:#475569;margin-bottom:4px;">${escapeHtml(sp?.scientificName || 'Indeterminado')}</div>
           <div style="font-family:monospace;font-size:11px;color:#1e293b;">${obs.latitude.toFixed(6)}, ${obs.longitude.toFixed(6)}</div>
@@ -542,11 +580,43 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
           </div>
         </div>
 
-        {/* Sector Quick Jumps + Taxon Filter Chips */}
+        {/* Scope Filter (Solo CBLS vs Rutas CR) + Taxon Filter Chips + Sector Quick Jumps */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
+            {/* Compact Scope Switcher */}
+            <div
+              className="mr-1 inline-flex items-center rounded-lg border border-emerald-800/70 bg-[#071711] p-0.5"
+              role="group"
+              aria-label="Alcance geográfico del mapa"
+            >
+              <button
+                type="button"
+                onClick={() => setScopeFilter('solo_cbls')}
+                className={`min-h-7 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                  scopeFilter === 'solo_cbls'
+                    ? 'bg-emerald-500/25 font-semibold text-emerald-100'
+                    : 'text-muted hover:text-foreground'
+                }`}
+              >
+                Solo CBLS ({cblsSightings.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setScopeFilter('todos_cr')}
+                className={`inline-flex min-h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                  scopeFilter === 'todos_cr'
+                    ? 'bg-amber-500/25 font-semibold text-amber-100'
+                    : 'text-muted hover:text-amber-200'
+                }`}
+              >
+                <span className="h-2 w-2 rounded-full border border-dashed border-amber-300 bg-amber-400" />
+                Ver también rutas en CR
+                {externalSightings.length > 0 ? ` (+${externalSightings.length})` : ''}
+              </button>
+            </div>
+
             <span className="mr-1 text-xs font-medium text-muted">
-              Filtrar taxón:
+              Taxón:
             </span>
             <button
               type="button"
@@ -557,11 +627,11 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                   : 'border-border bg-input text-foreground hover:border-foreground/40'
               }`}
             >
-              Todos ({sightings.length})
+              Todos ({scopedSightings.length})
             </button>
 
             {TAXON_GROUPS.map((taxon) => {
-              const count = sightings.filter(
+              const count = scopedSightings.filter(
                 (s) => speciesLookup[s.speciesId]?.taxon === taxon,
               ).length;
               const active = taxonFilter === taxon;
@@ -745,6 +815,11 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                 </p>
 
                 <div>
+                  {activeSighting.enCbls === false && (
+                    <span className="mb-1.5 inline-block rounded border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                      {etiquetaRegistroExterno(activeSighting)}
+                    </span>
+                  )}
                   <h3 className="text-xl font-semibold text-foreground">
                     {activeSpecies?.commonName || 'Especie registrada'}
                   </h3>

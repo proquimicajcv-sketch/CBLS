@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   BarChart3,
   BookOpen,
@@ -38,6 +38,10 @@ import type {
   SightingEntry,
   SpeciesRecord,
 } from './types/cbls';
+import {
+  aplicarPermisosEnInterfazCBLS,
+  ROLES_CBLS,
+} from './utils/brigadistas';
 import {
   calcularRangoBrigadista,
   countSightingsForObserver,
@@ -218,8 +222,14 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  useEffect(() => {
+    aplicarPermisosEnInterfazCBLS(
+      viewMode === 'comunidad' ? null : store.userSession,
+    );
+  }, [store.userSession, activeModule, userSessionModalOpen, viewMode]);
+
   const handleOpenNewSpecies = useCallback(() => {
-    if (!store.userSession?.isAdmin) {
+    if (!store.userPermissions.puedeAgregarEspecies) {
       setUserSessionModalOpen(true);
       return;
     }
@@ -227,7 +237,7 @@ export default function App() {
     setStartCatalogInCreate(true);
     setActiveModule('fichas');
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [store.userSession]);
+  }, [store.userPermissions]);
 
   const handleClearCreateMode = useCallback(() => {
     setStartCatalogInCreate(false);
@@ -370,11 +380,16 @@ export default function App() {
         <UserSessionModal
           open={userSessionModalOpen}
           currentSession={store.userSession}
-          onSave={(name, code) => {
-            const res = store.saveUserSession(name, code);
+          brigadistas={store.brigadistas}
+          onLogin={(userIdOrName, pin) => {
+            const res = store.loginBrigadista(userIdOrName, pin);
             if (res.ok) setUserSessionModalOpen(false);
             return res;
           }}
+          onRegister={store.registerNewBrigadista}
+          onApproveOrReject={store.approveOrRejectBrigadista}
+          onResetPin={store.resetBrigadistaPin}
+          onUpdateRole={store.updateBrigadistaRole}
           onClose={() => setUserSessionModalOpen(false)}
           canCancel={Boolean(store.userSession)}
         />
@@ -413,17 +428,39 @@ export default function App() {
                   type="button"
                   onClick={() => setUserSessionModalOpen(true)}
                   className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-[#061810] px-3 py-1 text-xs text-foreground hover:border-primary/50"
-                  title="Cambiar persona o código de acceso"
+                  title="Abrir Mi Perfil de Brigadista"
                 >
                   <UserCheck className="h-3.5 w-3.5 text-primary" />
                   <span className="max-w-[130px] truncate font-medium">
                     {store.userSession?.observerName || 'Identificarme'}
                   </span>
-                  {store.userSession?.isAdmin && viewMode === 'brigadista' && (
-                    <span className="font-mono font-semibold text-primary">
-                      · Admin
+                  {store.userSession && (
+                    <span className="hidden text-[11px] text-emerald-300/80 sm:inline">
+                      · {store.userSession.brigada || 'Tarrazú'}
                     </span>
                   )}
+                  {store.userPermissions.rol === ROLES_CBLS.ADMIN &&
+                    viewMode === 'brigadista' && (
+                      <span className="font-mono font-semibold text-primary">
+                        · Admin
+                      </span>
+                    )}
+                  {store.userPermissions.rol === ROLES_CBLS.COORDINADOR &&
+                    viewMode === 'brigadista' && (
+                      <span className="font-mono font-semibold text-cyan-300">
+                        · Coord.
+                      </span>
+                    )}
+                  {store.userPermissions.puedeAprobarUsuarios &&
+                    viewMode === 'brigadista' &&
+                    store.pendingBrigadistasCount > 0 && (
+                      <span
+                        title={`${store.pendingBrigadistasCount} solicitud(es) pendiente(s) de aprobación`}
+                        className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400/25 px-1 font-mono text-[10px] font-bold text-amber-200 ring-1 ring-amber-400/50"
+                      >
+                        {store.pendingBrigadistasCount}
+                      </span>
+                    )}
                 </button>
 
                 <button
@@ -585,6 +622,7 @@ export default function App() {
               changeLogs={store.changeLogs}
               totalIndividuals={store.totalIndividuals}
               currentUser={store.userSession}
+              pendingBrigadistasCount={store.pendingBrigadistasCount}
               viewMode={viewMode}
               onChangeViewMode={handleChangeViewMode}
               effectiveOffline={store.effectiveOffline}
@@ -618,6 +656,7 @@ export default function App() {
             <CatalogModule
               species={store.species}
               sightings={store.sightings}
+              brigadistas={store.brigadistas}
               selectedSpeciesId={selectedSpeciesId}
               startInCreateMode={startCatalogInCreate}
               autoOpenDetail={autoOpenSpeciesModal}
@@ -667,6 +706,7 @@ export default function App() {
             <StatsModule
               species={store.species}
               sightings={store.sightings}
+              brigadistas={store.brigadistas}
               currentUser={store.userSession}
               onOpenExpress={() => handleOpenExpressSighting()}
             />
@@ -794,9 +834,11 @@ export default function App() {
           onStartExpress={() => handleOpenExpressSighting()}
         />
 
-        {/* Global Security Gate: Personal Admin Code Required for Every Deletion */}
+        {/* Global Security Gate: Personal Admin (or Coordinator for species) Code Required */}
         <AdminPinModal
           open={Boolean(pendingDelete)}
+          allowCoordinator={pendingDelete?.kind === 'species'}
+          brigadistas={store.brigadistas}
           title={pendingDelete?.title ?? 'Autorizar Eliminación'}
           actionDescription={
             pendingDelete?.description ??
