@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type {
   HoldridgeZoneId,
+  SightingCanton,
   SightingEntry,
   SpeciesRecord,
   TaxonGroup,
@@ -31,7 +32,6 @@ import {
   etiquetaRegistroExterno,
 } from '../utils/corredoresCr';
 import {
-  detectHoldridgeZoneByElevation,
   estimateCblsElevationFromCoords,
   getHoldridgeZoneInfo,
   TAXON_COLOR_MAP,
@@ -47,6 +47,13 @@ import {
   puedeDescargarFotoTemporalCBLS,
 } from '../utils/expressPhoto';
 import { idbGetMediaCapture } from '../utils/indexedDb';
+import {
+  estimarHoldridgeIdPorAltitudCBLS,
+  inferirCantonPorCoordsCBLS,
+  normalizarAltitudCBLS,
+  obtenerAltitudRespaldoPorCoordsCBLS,
+  setPuntoMapaActualCBLS,
+} from '../utils/mapPointSync';
 import { Button, SpecimenImage, Surface } from './ui';
 
 interface GisMapModuleProps {
@@ -59,6 +66,7 @@ interface GisMapModuleProps {
     longitude: number;
     elevationM: number;
     holdridgeZone: HoldridgeZoneId;
+    canton?: SightingCanton;
     localityHint: string;
   }) => void;
   onEditSighting: (sighting: SightingEntry) => void;
@@ -103,6 +111,7 @@ interface ProbePoint {
   lng: number;
   elevationM: number;
   holdridgeZone: HoldridgeZoneId;
+  canton: SightingCanton;
   elevationSource: 'dem' | 'modelo';
   originLabel: string;
 }
@@ -254,6 +263,7 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
   const baseLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const probeLayerRef = useRef<L.LayerGroup | null>(null);
+  const probeRequestSeqRef = useRef<number>(0);
 
   const speciesLookup = useMemo<Record<string, SpeciesRecord>>(() => {
     const record: Record<string, SpeciesRecord> = {};
@@ -345,46 +355,64 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
       originLabel: string,
       gpsAltitude?: number | null,
     ) => {
+      const requestSeq = ++probeRequestSeqRef.current;
       const lat = Number(rawLat.toFixed(6));
       const lng = Number(rawLng.toFixed(6));
+      const canton = inferirCantonPorCoordsCBLS(lat, lng);
+      const gpsElev = normalizarAltitudCBLS(gpsAltitude);
       const fallbackElev =
-        typeof gpsAltitude === 'number' && Number.isFinite(gpsAltitude)
-          ? Math.round(gpsAltitude)
-          : estimateCblsElevationFromCoords(lat, lng);
+        gpsElev !== null
+          ? gpsElev
+          : (normalizarAltitudCBLS(estimateCblsElevationFromCoords(lat, lng)) ??
+            1500);
+      const initialZone = estimarHoldridgeIdPorAltitudCBLS(fallbackElev);
+      const initialLocality = `Punto SIG (${getHoldridgeZoneInfo(initialZone).shortName})`;
 
       setProbePoint({
         lat,
         lng,
         elevationM: fallbackElev,
-        holdridgeZone: detectHoldridgeZoneByElevation(fallbackElev),
+        holdridgeZone: initialZone,
+        canton,
         elevationSource: 'modelo',
         originLabel,
       });
 
-      if (navigator.onLine) {
-        try {
-          const resp = await fetch(
-            `https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lng}`,
-          );
-          if (resp.ok) {
-            const payload = (await resp.json()) as { elevation?: number[] };
-            const demElev = payload?.elevation?.[0];
-            if (typeof demElev === 'number' && Number.isFinite(demElev)) {
-              const rounded = Math.max(0, Math.round(demElev));
-              setProbePoint({
-                lat,
-                lng,
-                elevationM: rounded,
-                holdridgeZone: detectHoldridgeZoneByElevation(rounded),
-                elevationSource: 'dem',
-                originLabel,
-              });
-            }
-          }
-        } catch {
-          // Keep offline/model elevation gracefully
-        }
-      }
+      setPuntoMapaActualCBLS({
+        lat,
+        lng,
+        altitud: fallbackElev,
+        zonaVida: initialZone,
+        canton,
+        localidad: initialLocality,
+        fuenteElevacion: gpsElev !== null ? 'gps' : 'modelo',
+      });
+
+      const resolved = await obtenerAltitudRespaldoPorCoordsCBLS(lat, lng);
+      if (requestSeq !== probeRequestSeqRef.current || !resolved) return;
+
+      const resolvedZone = estimarHoldridgeIdPorAltitudCBLS(resolved.altitud);
+      const resolvedLocality = `Punto SIG (${getHoldridgeZoneInfo(resolvedZone).shortName})`;
+
+      setProbePoint({
+        lat,
+        lng,
+        elevationM: resolved.altitud,
+        holdridgeZone: resolvedZone,
+        canton,
+        elevationSource: 'dem',
+        originLabel,
+      });
+
+      setPuntoMapaActualCBLS({
+        lat,
+        lng,
+        altitud: resolved.altitud,
+        zonaVida: resolvedZone,
+        canton,
+        localidad: resolvedLocality,
+        fuenteElevacion: resolved.fuente,
+      });
     },
     [],
   );
@@ -513,7 +541,7 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
     }
   }, [filteredSightings, speciesLookup, selectedSightingId]);
 
-  // Sync user probe pin onto the map
+  // Sync user probe pin onto the map (draggable to fine-tune location)
   useEffect(() => {
     const probeGroup = probeLayerRef.current;
     if (!probeGroup) return;
@@ -521,9 +549,10 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
     probeGroup.clearLayers();
     if (!probePoint) return;
 
-    L.marker([probePoint.lat, probePoint.lng], {
+    const probeMarker = L.marker([probePoint.lat, probePoint.lng], {
       icon: createPinIcon('#86E5B0', true, true),
-      title: `Punto seleccionado: ${probePoint.lat.toFixed(6)}, ${probePoint.lng.toFixed(6)}`,
+      draggable: true,
+      title: `Punto seleccionado: ${probePoint.lat.toFixed(6)}, ${probePoint.lng.toFixed(6)} (arrastra para ajustar)`,
     })
       .bindPopup(
         `<div style="font-family:sans-serif;color:#0f172a;">
@@ -533,7 +562,16 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
         </div>`,
       )
       .addTo(probeGroup);
-  }, [probePoint]);
+
+    probeMarker.on('dragend', () => {
+      const nextPos = probeMarker.getLatLng();
+      void resolveElevationAndSetProbe(
+        nextPos.lat,
+        nextPos.lng,
+        'Punto ajustado en el mapa',
+      );
+    });
+  }, [probePoint, resolveElevationAndSetProbe]);
 
   const handleFocusSector = (lat: number, lng: number, zoom: number) => {
     const map = mapInstanceRef.current;
@@ -835,15 +873,32 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                   </Button>
                   <Button
                     tone="primary"
-                    onClick={() =>
+                    onClick={() => {
+                      const cleanAlt =
+                        normalizarAltitudCBLS(probePoint.elevationM) ??
+                        estimateCblsElevationFromCoords(probePoint.lat, probePoint.lng);
+                      const resolvedZone =
+                        probePoint.holdridgeZone ||
+                        estimarHoldridgeIdPorAltitudCBLS(cleanAlt);
+                      const localityHint = `Punto SIG (${getHoldridgeZoneInfo(resolvedZone).shortName})`;
+                      setPuntoMapaActualCBLS({
+                        lat: probePoint.lat,
+                        lng: probePoint.lng,
+                        altitud: cleanAlt,
+                        zonaVida: resolvedZone,
+                        canton: probePoint.canton,
+                        localidad: localityHint,
+                        fuenteElevacion: probePoint.elevationSource,
+                      });
                       onRegisterAtPoint({
                         latitude: probePoint.lat,
                         longitude: probePoint.lng,
-                        elevationM: probePoint.elevationM,
-                        holdridgeZone: probePoint.holdridgeZone,
-                        localityHint: `Punto SIG (${getHoldridgeZoneInfo(probePoint.holdridgeZone).shortName})`,
-                      })
-                    }
+                        elevationM: cleanAlt,
+                        holdridgeZone: resolvedZone,
+                        canton: probePoint.canton,
+                        localityHint,
+                      });
+                    }}
                     className="min-h-10 flex-1 text-xs"
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -1076,15 +1131,40 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                   )}
                   <Button
                     tone="primary"
-                    onClick={() =>
+                    onClick={() => {
+                      const cleanAlt =
+                        normalizarAltitudCBLS(activeSighting.elevationM) ??
+                        estimateCblsElevationFromCoords(
+                          activeSighting.latitude,
+                          activeSighting.longitude,
+                        );
+                      const resolvedZone =
+                        activeSighting.holdridgeZone ||
+                        estimarHoldridgeIdPorAltitudCBLS(cleanAlt);
+                      const resolvedCanton =
+                        activeSighting.canton ||
+                        inferirCantonPorCoordsCBLS(
+                          activeSighting.latitude,
+                          activeSighting.longitude,
+                        );
+                      setPuntoMapaActualCBLS({
+                        lat: activeSighting.latitude,
+                        lng: activeSighting.longitude,
+                        altitud: cleanAlt,
+                        zonaVida: resolvedZone,
+                        canton: resolvedCanton,
+                        localidad: activeSighting.locality,
+                        fuenteElevacion: 'modelo',
+                      });
                       onRegisterAtPoint({
                         latitude: activeSighting.latitude,
                         longitude: activeSighting.longitude,
-                        elevationM: activeSighting.elevationM,
-                        holdridgeZone: activeSighting.holdridgeZone,
+                        elevationM: cleanAlt,
+                        holdridgeZone: resolvedZone,
+                        canton: resolvedCanton,
                         localityHint: activeSighting.locality,
-                      })
-                    }
+                      });
+                    }}
                     className="flex-1"
                   >
                     <Plus className="h-4 w-4" />

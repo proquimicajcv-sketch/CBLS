@@ -98,6 +98,7 @@ export const StepperInput = ({
   min = 1,
   max = 9999,
   step = 1,
+  inputStep,
   unit,
   onChange,
 }: {
@@ -106,6 +107,7 @@ export const StepperInput = ({
   min?: number;
   max?: number;
   step?: number;
+  inputStep?: number | 'any';
   unit?: string;
   onChange: (next: number) => void;
 }) => {
@@ -113,6 +115,9 @@ export const StepperInput = ({
     if (Number.isNaN(n)) return min;
     return Math.min(max, Math.max(min, n));
   };
+
+  const resolvedInputStep =
+    inputStep !== undefined ? inputStep : Number.isInteger(step) ? 1 : 'any';
 
   return (
     <div className="flex min-h-12 items-stretch rounded-control border border-border bg-input">
@@ -129,9 +134,10 @@ export const StepperInput = ({
         <input
           id={id}
           type="number"
+          inputMode={Number.isInteger(step) ? 'numeric' : 'decimal'}
           min={min}
           max={max}
-          step={step}
+          step={resolvedInputStep}
           value={value}
           onChange={(e) => {
             const parsed = parseFloat(e.target.value);

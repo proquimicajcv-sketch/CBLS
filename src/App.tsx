@@ -37,6 +37,7 @@ import { useCblsStore, type SightingMediaInput } from './hooks/useCblsStore';
 import type {
   AppModuleId,
   HoldridgeZoneId,
+  SightingCanton,
   SightingEntry,
   SpeciesRecord,
 } from './types/cbls';
@@ -49,6 +50,12 @@ import {
   ROLES_CBLS,
 } from './utils/brigadistas';
 import { obtenerNombreAvistamientoCBLS } from './utils/expressPhoto';
+import {
+  estimarHoldridgeIdPorAltitudCBLS,
+  getPuntoMapaActualCBLS,
+  normalizarAltitudCBLS,
+  setPuntoMapaActualCBLS,
+} from './utils/mapPointSync';
 import {
   calcularRangoBrigadista,
   countSightingsForObserver,
@@ -165,8 +172,9 @@ export default function App() {
   const [sightingPresetCoords, setSightingPresetCoords] = useState<{
     latitude: number;
     longitude: number;
-    elevationM: number;
+    elevationM: number | null;
     holdridgeZone: HoldridgeZoneId;
+    canton?: SightingCanton;
     localityHint?: string;
   } | null>(null);
 
@@ -284,10 +292,32 @@ export default function App() {
       }
       setEditingSighting(null);
       setSightingModalSpeciesId(speciesId);
-      setSightingPresetCoords(null);
+      const puntoMapa = getPuntoMapaActualCBLS();
+      if (
+        activeModule === 'mapa' &&
+        puntoMapa.lat !== null &&
+        puntoMapa.lng !== null
+      ) {
+        const cleanAlt = normalizarAltitudCBLS(puntoMapa.altitud);
+        const resolvedZone =
+          puntoMapa.zonaVida ??
+          (cleanAlt !== null
+            ? estimarHoldridgeIdPorAltitudCBLS(cleanAlt)
+            : 'bp-MB');
+        setSightingPresetCoords({
+          latitude: puntoMapa.lat,
+          longitude: puntoMapa.lng,
+          elevationM: cleanAlt,
+          holdridgeZone: resolvedZone,
+          canton: puntoMapa.canton ?? undefined,
+          localityHint: puntoMapa.localidad || undefined,
+        });
+      } else {
+        setSightingPresetCoords(null);
+      }
       setSightingModalOpen(true);
     },
-    [store.userSession],
+    [activeModule, store.userSession],
   );
 
   const handleOpenExpressSighting = useCallback(
@@ -350,15 +380,32 @@ export default function App() {
       longitude: number;
       elevationM: number;
       holdridgeZone: HoldridgeZoneId;
+      canton?: SightingCanton;
       localityHint: string;
     }) => {
       if (!store.userSession) {
         setUserSessionModalOpen(true);
         return;
       }
+      const cleanAlt = normalizarAltitudCBLS(coords.elevationM);
+      const resolvedZone =
+        coords.holdridgeZone ||
+        (cleanAlt !== null ? estimarHoldridgeIdPorAltitudCBLS(cleanAlt) : 'bp-MB');
+      setPuntoMapaActualCBLS({
+        lat: coords.latitude,
+        lng: coords.longitude,
+        altitud: cleanAlt,
+        zonaVida: resolvedZone,
+        canton: coords.canton ?? undefined,
+        localidad: coords.localityHint,
+      });
       setEditingSighting(null);
       setSightingModalSpeciesId(selectedSpeciesId ?? store.species[0]?.id);
-      setSightingPresetCoords(coords);
+      setSightingPresetCoords({
+        ...coords,
+        elevationM: cleanAlt,
+        holdridgeZone: resolvedZone,
+      });
       setSightingModalOpen(true);
     },
     [selectedSpeciesId, store.species, store.userSession],

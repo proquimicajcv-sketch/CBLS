@@ -8,6 +8,8 @@ import {
   ImagePlus,
   MapPin,
   Mic,
+  Minus,
+  Plus,
   Search,
   Square,
   Trash2,
@@ -42,6 +44,14 @@ import {
 } from '../utils/expressPhoto';
 import { idbGetMediaCapture } from '../utils/indexedDb';
 import {
+  aplicarDatosPuntoAFormularioCBLS,
+  estimarHoldridgeIdPorAltitudCBLS,
+  inferirCantonPorCoordsCBLS,
+  normalizarAltitudCBLS,
+  obtenerAltitudRespaldoPorCoordsCBLS,
+  subscribePuntoMapaActualCBLS,
+} from '../utils/mapPointSync';
+import {
   Button,
   Field,
   inputClassName,
@@ -59,8 +69,9 @@ interface SightingModalProps {
   presetCoords?: {
     latitude: number;
     longitude: number;
-    elevationM: number;
+    elevationM: number | null;
     holdridgeZone: HoldridgeZoneId;
+    canton?: SightingCanton;
     localityHint?: string;
   } | null;
   currentUser: UserSession | null;
@@ -122,8 +133,18 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     presetCoords?.longitude ?? -83.8065,
   );
   const [elevationM, setElevationM] = useState<number>(
-    presetCoords?.elevationM ?? 2240,
+    normalizarAltitudCBLS(presetCoords?.elevationM) ?? 2240,
   );
+  const [elevationInput, setElevationInput] = useState<string>(() => {
+    const clean = normalizarAltitudCBLS(presetCoords?.elevationM);
+    return clean !== null ? String(clean) : '2240';
+  });
+  const [elevationError, setElevationError] = useState<string | null>(null);
+  const [fetchingElevation, setFetchingElevation] = useState<boolean>(false);
+  const [elevationSyncNote, setElevationSyncNote] = useState<string | null>(null);
+  const userEditedElevationRef = useRef<boolean>(false);
+  const userEditedZoneRef = useRef<boolean>(false);
+  const elevationInputRef = useRef<HTMLInputElement | null>(null);
   const [holdridgeZone, setHoldridgeZone] = useState<HoldridgeZoneId>(
     presetCoords?.holdridgeZone ?? 'bp-MB',
   );
@@ -283,6 +304,11 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     setSaving(false);
     setSpeciesSearch('');
     setGpsStatus(null);
+    setElevationError(null);
+    setFetchingElevation(false);
+    setElevationSyncNote(null);
+    userEditedElevationRef.current = false;
+    userEditedZoneRef.current = false;
 
     if (editingSighting) {
       setSpeciesId(editingSighting.speciesId);
@@ -337,8 +363,15 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       setObservedTime(editingSighting.observedTime);
       setLatitude(editingSighting.latitude);
       setLongitude(editingSighting.longitude);
-      setElevationM(editingSighting.elevationM);
-      setHoldridgeZone(editingSighting.holdridgeZone);
+      const cleanEditAlt = normalizarAltitudCBLS(editingSighting.elevationM);
+      setElevationM(cleanEditAlt ?? 0);
+      setElevationInput(cleanEditAlt !== null ? String(cleanEditAlt) : '');
+      setHoldridgeZone(
+        editingSighting.holdridgeZone ||
+          (cleanEditAlt !== null
+            ? estimarHoldridgeIdPorAltitudCBLS(cleanEditAlt)
+            : 'bp-MB'),
+      );
       setLocality(editingSighting.locality);
       setMicrohabitat(editingSighting.microhabitat);
       setNotes(editingSighting.notes || '');
@@ -411,12 +444,157 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       setSpeciesId(sp.id);
     }
     if (presetCoords) {
-      setLatitude(presetCoords.latitude);
-      setLongitude(presetCoords.longitude);
-      setElevationM(presetCoords.elevationM);
-      setHoldridgeZone(presetCoords.holdridgeZone);
+      const cleanLat = Number(presetCoords.latitude.toFixed(6));
+      const cleanLng = Number(presetCoords.longitude.toFixed(6));
+      const cleanAlt = normalizarAltitudCBLS(presetCoords.elevationM);
+      const hasPresetAlt = cleanAlt !== null && cleanAlt > 0;
+      const resolvedZone =
+        presetCoords.holdridgeZone ||
+        (cleanAlt !== null
+          ? estimarHoldridgeIdPorAltitudCBLS(cleanAlt)
+          : 'bp-MB');
+      const resolvedCanton =
+        presetCoords.canton || inferirCantonPorCoordsCBLS(cleanLat, cleanLng);
+
+      setLatitude(cleanLat);
+      setLongitude(cleanLng);
+      setCanton(resolvedCanton);
+      setHoldridgeZone(resolvedZone);
       setLocality(presetCoords.localityHint ?? '');
+
+      if (hasPresetAlt) {
+        setElevationM(cleanAlt);
+        setElevationInput(String(cleanAlt));
+        setElevationSyncNote(
+          'Altitud y zona Holdridge sincronizadas desde Mapa SIG.',
+        );
+      } else {
+        setElevationM(0);
+        setElevationInput('');
+        setFetchingElevation(true);
+        setElevationSyncNote('Consultando altitud del punto…');
+      }
+
+      let active = true;
+      const syncRaf = window.requestAnimationFrame(() => {
+        if (!active) return;
+        aplicarDatosPuntoAFormularioCBLS({
+          lat: cleanLat,
+          lng: cleanLng,
+          altitud: hasPresetAlt ? cleanAlt : null,
+          zonaVida: resolvedZone,
+          canton: resolvedCanton,
+          localidad: presetCoords.localityHint ?? '',
+          root: dialogRef.current,
+        });
+      });
+
+      // Suscripción en vivo: si el Mapa SIG termina de resolver la elevación DEM
+      // justo después de abrir el formulario, actualiza altitud y zona de vida al instante.
+      const unsubscribe = subscribePuntoMapaActualCBLS((punto) => {
+        if (!active) return;
+        if (punto.lat === null || punto.lng === null) return;
+        const samePoint =
+          Math.abs(punto.lat - cleanLat) < 0.0002 &&
+          Math.abs(punto.lng - cleanLng) < 0.0002;
+        if (!samePoint) return;
+
+        const nextAlt = normalizarAltitudCBLS(punto.altitud);
+        if (
+          nextAlt !== null &&
+          !userEditedElevationRef.current &&
+          (punto.fuenteElevacion === 'dem' ||
+            punto.fuenteElevacion === 'open-elevation' ||
+            !hasPresetAlt)
+        ) {
+          const nextZone =
+            punto.zonaVida ?? estimarHoldridgeIdPorAltitudCBLS(nextAlt);
+          setElevationM(nextAlt);
+          setElevationInput(String(nextAlt));
+          setElevationError(null);
+          setFetchingElevation(false);
+          if (!userEditedZoneRef.current) {
+            setHoldridgeZone(nextZone);
+          }
+          setElevationSyncNote(
+            punto.fuenteElevacion === 'dem' ||
+              punto.fuenteElevacion === 'open-elevation'
+              ? `Altitud real actualizada desde Mapa SIG (${nextAlt} m s.n.m.).`
+              : 'Altitud y zona Holdridge sincronizadas desde Mapa SIG.',
+          );
+          window.requestAnimationFrame(() => {
+            if (!active) return;
+            aplicarDatosPuntoAFormularioCBLS({
+              lat: cleanLat,
+              lng: cleanLng,
+              altitud: nextAlt,
+              zonaVida: userEditedZoneRef.current ? undefined : nextZone,
+              canton: resolvedCanton,
+              root: dialogRef.current,
+            });
+          });
+        }
+      });
+
+      // Respaldo automático si el punto llegó sin altitud o en 0
+      if (!hasPresetAlt) {
+        void obtenerAltitudRespaldoPorCoordsCBLS(cleanLat, cleanLng)
+          .then((resolved) => {
+            if (!active) return;
+            setFetchingElevation(false);
+            if (resolved && !userEditedElevationRef.current) {
+              const nextZone = estimarHoldridgeIdPorAltitudCBLS(
+                resolved.altitud,
+              );
+              setElevationM(resolved.altitud);
+              setElevationInput(String(resolved.altitud));
+              setElevationError(null);
+              if (!userEditedZoneRef.current) {
+                setHoldridgeZone(nextZone);
+              }
+              setElevationSyncNote(
+                `Altitud obtenida automáticamente (${resolved.altitud} m s.n.m.).`,
+              );
+              window.requestAnimationFrame(() => {
+                if (!active) return;
+                aplicarDatosPuntoAFormularioCBLS({
+                  lat: cleanLat,
+                  lng: cleanLng,
+                  altitud: resolved.altitud,
+                  zonaVida: userEditedZoneRef.current ? undefined : nextZone,
+                  canton: resolvedCanton,
+                  fuenteElevacion: resolved.fuente,
+                  root: dialogRef.current,
+                });
+              });
+            } else if (!userEditedElevationRef.current) {
+              setElevationSyncNote(
+                'Sin conexión DEM: ingresa la altitud manualmente en m s.n.m.',
+              );
+            }
+          })
+          .catch(() => {
+            if (!active) return;
+            setFetchingElevation(false);
+            if (!userEditedElevationRef.current) {
+              setElevationSyncNote(
+                'Sin conexión DEM: ingresa la altitud manualmente en m s.n.m.',
+              );
+            }
+          });
+      }
+
+      return () => {
+        active = false;
+        window.cancelAnimationFrame(syncRaf);
+        unsubscribe();
+      };
     } else {
+      setLatitude(9.5525);
+      setLongitude(-83.8065);
+      setElevationM(2240);
+      setElevationInput('2240');
+      setHoldridgeZone('bp-MB');
       setLocality('');
     }
   }, [open, editingSighting, initialSpeciesId, presetCoords, speciesList, currentUser]);
@@ -556,35 +734,89 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         (pos) => {
           const lat = Number(pos.coords.latitude.toFixed(6));
           const lon = Number(pos.coords.longitude.toFixed(6));
-          const alt = pos.coords.altitude
-            ? Math.round(pos.coords.altitude)
-            : estimateCblsElevationFromCoords(lat, lon);
+          const gpsAlt = normalizarAltitudCBLS(pos.coords.altitude);
+          const initialAlt =
+            gpsAlt !== null
+              ? gpsAlt
+              : (normalizarAltitudCBLS(estimateCblsElevationFromCoords(lat, lon)) ??
+                1500);
           const acc =
             typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
               ? Math.max(1, Math.min(5000, Math.round(pos.coords.accuracy)))
               : null;
-          const zone = detectHoldridgeZoneByElevation(alt);
+          const zone = estimarHoldridgeIdPorAltitudCBLS(initialAlt);
+          const inferredCanton = inferirCantonPorCoordsCBLS(lat, lon);
+          userEditedElevationRef.current = false;
+          userEditedZoneRef.current = false;
           setLatitude(lat);
           setLongitude(lon);
-          setElevationM(alt);
+          setElevationM(initialAlt);
+          setElevationInput(String(initialAlt));
+          setElevationError(null);
           setHoldridgeZone(zone);
+          setCanton(inferredCanton);
           if (acc !== null) {
             setGpsAccuracyM(String(acc));
           }
           setGpsStatus(
-            `Posición exacta: ${lat.toFixed(6)}° N, ${lon.toFixed(6)}° W · ${alt} m s.n.m.${
+            `Posición exacta: ${lat.toFixed(6)}° N, ${lon.toFixed(6)}° W · ${initialAlt} m s.n.m.${
               acc !== null ? ` (±${acc} m)` : ''
             }`,
           );
+          aplicarDatosPuntoAFormularioCBLS({
+            lat,
+            lng: lon,
+            altitud: initialAlt,
+            zonaVida: zone,
+            canton: inferredCanton,
+            fuenteElevacion: gpsAlt !== null ? 'gps' : 'modelo',
+            root: dialogRef.current,
+          });
+
+          if (gpsAlt === null) {
+            setFetchingElevation(true);
+            void obtenerAltitudRespaldoPorCoordsCBLS(lat, lon)
+              .then((resolved) => {
+                setFetchingElevation(false);
+                if (!resolved || userEditedElevationRef.current) return;
+                const resolvedZone = estimarHoldridgeIdPorAltitudCBLS(resolved.altitud);
+                setElevationM(resolved.altitud);
+                setElevationInput(String(resolved.altitud));
+                setElevationError(null);
+                if (!userEditedZoneRef.current) {
+                  setHoldridgeZone(resolvedZone);
+                }
+                setGpsStatus(
+                  `Posición exacta: ${lat.toFixed(6)}° N, ${lon.toFixed(6)}° W · ${resolved.altitud} m s.n.m.${
+                    acc !== null ? ` (±${acc} m)` : ''
+                  }`,
+                );
+                aplicarDatosPuntoAFormularioCBLS({
+                  lat,
+                  lng: lon,
+                  altitud: resolved.altitud,
+                  zonaVida: userEditedZoneRef.current ? undefined : resolvedZone,
+                  canton: inferredCanton,
+                  fuenteElevacion: resolved.fuente,
+                  root: dialogRef.current,
+                });
+              })
+              .catch(() => {
+                setFetchingElevation(false);
+              });
+          }
         },
         () => {
           const lat = 9.5512;
           const lon = -83.8074;
           const alt = 2240;
+          const zone = detectHoldridgeZoneByElevation(alt);
           setLatitude(lat);
           setLongitude(lon);
           setElevationM(alt);
-          setHoldridgeZone(detectHoldridgeZoneByElevation(alt));
+          setElevationInput(String(alt));
+          setElevationError(null);
+          setHoldridgeZone(zone);
           if (!locality.trim()) {
             setLocality('Estación Biológica Río Savegre, Dota');
           }
@@ -597,9 +829,29 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     }
   };
 
-  const handleElevationChange = (nextAlt: number) => {
-    setElevationM(nextAlt);
-    setHoldridgeZone(detectHoldridgeZoneByElevation(nextAlt));
+  const handleElevationInputChange = (raw: string, isUserAction = true) => {
+    if (isUserAction) {
+      userEditedElevationRef.current = true;
+    }
+    setElevationInput(raw);
+    setElevationError(null);
+    const parsed = normalizarAltitudCBLS(raw);
+    if (parsed !== null) {
+      setElevationM(parsed);
+      if (!userEditedZoneRef.current || isUserAction) {
+        setHoldridgeZone(estimarHoldridgeIdPorAltitudCBLS(parsed));
+      }
+    }
+  };
+
+  const handleStepElevation = (delta: number) => {
+    userEditedElevationRef.current = true;
+    const base = normalizarAltitudCBLS(elevationInput) ?? elevationM ?? 1500;
+    const next = Math.min(4000, Math.max(0, Math.round(base + delta)));
+    setElevationM(next);
+    setElevationInput(String(next));
+    setElevationError(null);
+    setHoldridgeZone(estimarHoldridgeIdPorAltitudCBLS(next));
   };
 
   const isMortalityAlert =
@@ -616,6 +868,20 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       return;
     }
     if (!speciesId || saving) return;
+
+    const validatedElevation = normalizarAltitudCBLS(elevationInput);
+    if (elevationInput.trim() === '' || validatedElevation === null) {
+      setElevationError(
+        'No se pudo leer la altitud automáticamente; ingresa los m s.n.m. manualmente',
+      );
+      elevationInputRef.current?.focus();
+      elevationInputRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+      return;
+    }
+    setElevationError(null);
 
     if (isRecordingAudio) {
       stopActiveAudioRecording(true);
@@ -684,9 +950,10 @@ export const SightingModal: React.FC<SightingModalProps> = ({
           observer: effectiveObserver,
           latitude,
           longitude,
-          elevationM,
+          elevationM: validatedElevation,
           locality: resolvedLocality,
-          holdridgeZone,
+          holdridgeZone:
+            holdridgeZone || estimarHoldridgeIdPorAltitudCBLS(validatedElevation),
           microhabitat: microhabitat.trim() || 'Observación directa en transecto',
           notes: notes.trim() || undefined,
           weatherCondition,
@@ -1720,10 +1987,12 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               <Field label="Latitud (°N)" htmlFor="obs-lat">
                 <input
                   id="obs-lat"
+                  name="latitud"
+                  data-campo="latitud"
                   type="number"
-                  step="0.000001"
-                  min={8.0}
-                  max={11.5}
+                  step="any"
+                  min={-90}
+                  max={90}
                   value={latitude}
                   onChange={(e) => {
                     const v = parseFloat(e.target.value);
@@ -1736,10 +2005,12 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               <Field label="Longitud (°W)" htmlFor="obs-lon">
                 <input
                   id="obs-lon"
+                  name="longitud"
+                  data-campo="longitud"
                   type="number"
-                  step="0.000001"
-                  min={-86.0}
-                  max={-82.5}
+                  step="any"
+                  min={-180}
+                  max={180}
                   value={longitude}
                   onChange={(e) => {
                     const v = parseFloat(e.target.value);
@@ -1750,15 +2021,70 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               </Field>
 
               <Field label="Altitud (m s.n.m.)" hint="Auto-Holdridge" htmlFor="obs-alt">
-                <StepperInput
-                  id="obs-alt"
-                  value={elevationM}
-                  min={400}
-                  max={3600}
-                  step={20}
-                  unit="m"
-                  onChange={handleElevationChange}
-                />
+                <div className="space-y-1.5">
+                  <div
+                    className={`flex min-h-12 items-stretch rounded-control border bg-input transition-colors ${
+                      elevationError ? 'border-coral' : 'border-border'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      aria-label="Disminuir altitud en 20 metros"
+                      onClick={() => handleStepElevation(-20)}
+                      disabled={(normalizarAltitudCBLS(elevationInput) ?? 0) <= 0}
+                      className="flex min-w-11 items-center justify-center border-r border-border text-foreground transition-colors hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40"
+                    >
+                      <Minus className="h-4 w-4" />
+                    </button>
+                    <div className="flex flex-1 items-center justify-center gap-1.5 px-2.5">
+                      <input
+                        ref={elevationInputRef}
+                        id="obs-alt"
+                        name="altitud"
+                        data-campo="altitud"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={4000}
+                        step={1}
+                        placeholder="Ej. 1437"
+                        value={elevationInput}
+                        aria-invalid={Boolean(elevationError)}
+                        onChange={(e) =>
+                          handleElevationInputChange(
+                            e.target.value,
+                            e.nativeEvent.isTrusted,
+                          )
+                        }
+                        className="w-full bg-transparent text-center font-mono text-base font-medium tabular-nums text-foreground placeholder:text-muted/50 focus:outline-none"
+                      />
+                      <span className="shrink-0 font-mono text-xs text-muted">m</span>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Aumentar altitud en 20 metros"
+                      onClick={() => handleStepElevation(20)}
+                      disabled={(normalizarAltitudCBLS(elevationInput) ?? 0) >= 4000}
+                      className="flex min-w-11 items-center justify-center border-l border-border text-foreground transition-colors hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
+                  {elevationError ? (
+                    <p role="alert" className="text-[11px] leading-snug text-coral">
+                      {elevationError}
+                    </p>
+                  ) : fetchingElevation || elevationSyncNote ? (
+                    <p
+                      role="status"
+                      className="font-mono text-[10px] leading-snug text-emerald-300/85"
+                    >
+                      {fetchingElevation
+                        ? 'Consultando altitud del punto…'
+                        : elevationSyncNote}
+                    </p>
+                  ) : null}
+                </div>
               </Field>
             </div>
 
@@ -1766,10 +2092,15 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               <Field label="Zona de Vida Holdridge" htmlFor="obs-holdridge">
                 <select
                   id="obs-holdridge"
+                  name="zonaVida"
+                  data-campo="zonaVida"
                   value={holdridgeZone}
-                  onChange={(e) =>
-                    setHoldridgeZone(e.target.value as HoldridgeZoneId)
-                  }
+                  onChange={(e) => {
+                    if (e.nativeEvent.isTrusted) {
+                      userEditedZoneRef.current = true;
+                    }
+                    setHoldridgeZone(e.target.value as HoldridgeZoneId);
+                  }}
                   className={inputClassName}
                 >
                   {HOLDRIDGE_ZONES.map((z) => (
@@ -1783,6 +2114,8 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               <Field label="Localidad / Sector CBLS" htmlFor="obs-locality">
                 <input
                   id="obs-locality"
+                  name="localidad"
+                  data-campo="localidad"
                   type="text"
                   required
                   placeholder="Ej. Sendero Los Quetzales, San Gerardo de Dota"
