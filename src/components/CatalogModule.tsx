@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Download,
   Edit3,
   FilePlus2,
@@ -75,7 +75,17 @@ import {
   obtenerCoordenadasVisiblesCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
 } from '../utils/locationPrivacy';
+import {
+  describeIucnPlain,
+  generarLecturaSencillaSeccionesCBLS,
+} from '../utils/speciesEducation';
 import { AdminPinModal } from './AdminPinModal';
+import {
+  EasySummaryModal,
+  GlossaryAnnotatedText,
+  ReadingModeToggle,
+  SpeciesActionsMenu,
+} from './SpeciesEducationUi';
 import {
   Button,
   Field,
@@ -247,6 +257,28 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   const [isPlayingCall, setIsPlayingCall] = useState<boolean>(false);
   const [stopAudio, setStopAudio] = useState<(() => void) | null>(null);
   const [copiedMode, setCopiedMode] = useState<'markdown' | 'json' | null>(null);
+  const [readingMode, setReadingMode] = useState<'sencillo' | 'cientifico'>(() => {
+    try {
+      const saved = window.localStorage.getItem('cbls_reading_mode_v1');
+      if (saved === 'sencillo' || saved === 'cientifico') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return communityMode ? 'sencillo' : 'cientifico';
+  });
+  const [easySummaryOpen, setEasySummaryOpen] = useState<boolean>(false);
+
+  const handleChangeReadingMode = useCallback(
+    (next: 'sencillo' | 'cientifico') => {
+      setReadingMode(next);
+      try {
+        window.localStorage.setItem('cbls_reading_mode_v1', next);
+      } catch {
+        // ignore storage errors
+      }
+    },
+    [],
+  );
 
   const filteredListSpecies = useMemo(() => {
     const q = listQuery.trim().toLowerCase();
@@ -278,6 +310,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       setIsPlayingCall(false);
       setStopAudio(null);
     }
+    setEasySummaryOpen(false);
     setModalOpen(false);
     setMode('view');
   }, [stopAudio]);
@@ -320,6 +353,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   }, [activeSpecies, mode]);
 
   useEffect(() => {
+    setEasySummaryOpen(false);
     if (modalOpen && modalBodyRef.current) {
       modalBodyRef.current.scrollTo({ top: 0 });
     }
@@ -331,7 +365,12 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     document.body.style.overflow = 'hidden';
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !adminPinModalOpen && mode === 'view') {
+      if (
+        e.key === 'Escape' &&
+        !adminPinModalOpen &&
+        !easySummaryOpen &&
+        mode === 'view'
+      ) {
         handleCloseModal();
       }
     };
@@ -340,7 +379,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [modalOpen, adminPinModalOpen, mode, handleCloseModal]);
+  }, [modalOpen, adminPinModalOpen, easySummaryOpen, mode, handleCloseModal]);
 
   useEffect(() => {
     return () => {
@@ -1012,6 +1051,19 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
             <div ref={modalBodyRef} className="flex-1 overflow-y-auto overscroll-contain">
               {mode === 'view' && activeSpecies ? (
                 <div className="divide-y divide-border">
+            {/* Reading Mode Header Strip ("En palabras sencillas" / "Detalle científico") */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#091a14] px-4 py-3 sm:px-5">
+              <ReadingModeToggle
+                mode={readingMode}
+                onChange={handleChangeReadingMode}
+              />
+              <p className="text-xs text-emerald-200/75">
+                {readingMode === 'sencillo'
+                  ? 'Explicación cotidiana para aprender fácil · Datos científicos conservados'
+                  : 'Toca o pasa el cursor sobre términos subrayados para ver su significado'}
+              </p>
+            </div>
+
             {/* Field Photograph & Header */}
             <div className="grid grid-cols-1 md:grid-cols-12">
               <div className="relative aspect-[4/3] bg-[#040D09] md:col-span-6 md:min-h-[300px] md:max-h-[430px] md:aspect-auto">
@@ -1071,7 +1123,6 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                   )}
 
                   <p className="mt-3 text-xs text-foreground/90">
-                    <span>UICN: </span>
                     <span
                       className={
                         ['CR', 'EN', 'VU'].includes(activeSpecies.iucn)
@@ -1079,8 +1130,16 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                           : 'font-mono text-secondary'
                       }
                     >
-                      {activeSpecies.iucn}
+                      <GlossaryAnnotatedText
+                        text={`UICN ${activeSpecies.iucn}`}
+                      />
                     </span>
+                    {readingMode === 'sencillo' && (
+                      <span className="text-emerald-200/80">
+                        {' '}
+                        ({describeIucnPlain(activeSpecies.iucn).shortName.split(' (')[0]})
+                      </span>
+                    )}
                     {' · '}
                     <span>
                       {activeSchema.isPlant ? 'Fenología' : 'Actividad'}: {activeSpecies.activityCycle}
@@ -1099,7 +1158,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       <span className="text-muted">
                         {activeSchema.isPlant ? 'Cobertura / individuos:' : 'Abundancia de referencia:'}
                       </span>{' '}
-                      {activeSpecies.initialAbundanceNote}
+                      <GlossaryAnnotatedText
+                        text={activeSpecies.initialAbundanceNote}
+                      />
                     </p>
                   )}
                 </div>
@@ -1168,48 +1229,26 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     <Plus className="h-4 w-4" />
                     Registrar avistamiento
                   </Button>
-                  {canEditSpecies && (
-                    <Button
-                      data-accion="editar-especie"
-                      tone="secondary"
-                      onClick={requestEditSpecies}
-                    >
-                      <Edit3 className="h-4 w-4" />
-                      Editar ficha
-                    </Button>
-                  )}
                   <Button
-                    tone="quiet"
-                    onClick={() => void handleCopySpeciesExport(activeSpecies, 'markdown')}
+                    tone="secondary"
+                    onClick={() => setEasySummaryOpen(true)}
                   >
-                    {copiedMode === 'markdown' ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-primary" />
-                        ¡Copiado MD!
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copiar Markdown
-                      </>
-                    )}
+                    <BookOpen className="h-4 w-4 text-emerald-300" />
+                    Resumen fácil
                   </Button>
-                  <Button
-                    tone="quiet"
-                    onClick={() => void handleCopySpeciesExport(activeSpecies, 'json')}
-                  >
-                    {copiedMode === 'json' ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-primary" />
-                        ¡Copiado JSON!
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copiar JSON
-                      </>
-                    )}
-                  </Button>
+                  <SpeciesActionsMenu
+                    canEditSpecies={canEditSpecies}
+                    canDeleteSpecies={canDeleteSpecies}
+                    copiedMode={copiedMode}
+                    onEdit={requestEditSpecies}
+                    onCopyMarkdown={() =>
+                      void handleCopySpeciesExport(activeSpecies, 'markdown')
+                    }
+                    onCopyJson={() =>
+                      void handleCopySpeciesExport(activeSpecies, 'json')
+                    }
+                    onDelete={requestDeleteSpecies}
+                  />
                 </div>
               </div>
             </div>
@@ -1457,16 +1496,24 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-4 p-5">
               <div className="min-w-0 flex-1 space-y-1">
                 <h3 className="text-base font-semibold text-foreground">
-                  {activeSchema.substrateOrBioHeader}
+                  {readingMode === 'sencillo'
+                    ? activeSchema.isPlant
+                      ? '¿Dónde crece y en qué ambiente se encuentra?'
+                      : '¿Cómo suena en el bosque?'
+                    : activeSchema.substrateOrBioHeader}
                 </h3>
                 <p className="pt-1 text-sm leading-relaxed text-foreground/90">
-                  {!isBlankOrDefaultBioNote(activeSpecies.bioacoustics.notes)
-                    ? activeSpecies.bioacoustics.notes.trim()
-                    : !activeSchema.isPlant &&
-                        (activeSpecies.bioacoustics.hasCall ||
-                          activeSpecies.bioacoustics.audioUrl)
-                      ? 'Audio de referencia disponible.'
-                      : 'No aplica'}
+                  {!isBlankOrDefaultBioNote(activeSpecies.bioacoustics.notes) ? (
+                    <GlossaryAnnotatedText
+                      text={activeSpecies.bioacoustics.notes.trim()}
+                    />
+                  ) : !activeSchema.isPlant &&
+                      (activeSpecies.bioacoustics.hasCall ||
+                        activeSpecies.bioacoustics.audioUrl) ? (
+                    'Audio de referencia disponible.'
+                  ) : (
+                    'No aplica'
+                  )}
                 </p>
               </div>
               {(!activeSchema.isPlant &&
@@ -1491,72 +1538,143 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
               ) : null}
             </div>
 
-            {/* 5 Scientific & Ecological Research Blocks */}
-            <div className="divide-y divide-border">
-              <div className="p-5">
-                <h3 className="text-base font-semibold text-foreground">
-                  {activeSchema.eco1Label}
-                </h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-foreground/90">
-                  {activeSpecies.ecology.chromaticsAnatomy || 'Sin datos registrados.'}
-                </p>
-              </div>
+            {/* Reading Content: Plain Language vs Full Scientific Detail */}
+            {readingMode === 'sencillo' ? (
+              <div className="divide-y divide-border">
+                {generarLecturaSencillaSeccionesCBLS(activeSpecies).map(
+                  (section) => (
+                    <div
+                      key={section.id}
+                      className={`p-5 ${
+                        section.highlightTone === 'amber'
+                          ? 'bg-amber-500/5'
+                          : ''
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h3
+                          className={`text-base font-semibold ${
+                            section.highlightTone === 'amber'
+                              ? 'text-amber-200'
+                              : 'text-foreground'
+                          }`}
+                        >
+                          {section.title}
+                        </h3>
+                        <span className="text-xs text-emerald-300/75">
+                          {section.subtitle}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-sm leading-relaxed text-foreground/90">
+                        <GlossaryAnnotatedText text={section.body} />
+                      </p>
+                    </div>
+                  ),
+                )}
 
-              <div className="p-5">
-                <h3 className="text-base font-semibold text-foreground">
-                  {activeSchema.eco2Label}
-                </h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-foreground/90">
-                  {activeSpecies.ecology.ethologyBehavior || 'Sin datos registrados.'}
-                </p>
+                <div className="bg-[#071711] p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-emerald-200">
+                      {activeSchema.eco5Label}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => handleChangeReadingMode('cientifico')}
+                      className="text-xs font-medium text-emerald-300 underline decoration-emerald-400/60 underline-offset-4 hover:text-emerald-200"
+                    >
+                      Ver detalle científico completo
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted">
+                    {activeSpecies.ecology.confirmedReferences ||
+                      'Pendiente de verificación bibliográfica.'}
+                  </p>
+                </div>
               </div>
+            ) : (
+              <div className="divide-y divide-border">
+                <div className="p-5">
+                  <h3 className="text-base font-semibold text-foreground">
+                    {activeSchema.eco1Label}
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-foreground/90">
+                    <GlossaryAnnotatedText
+                      text={
+                        activeSpecies.ecology.chromaticsAnatomy ||
+                        'Sin datos registrados.'
+                      }
+                    />
+                  </p>
+                </div>
 
-              <div className="p-5">
-                <h3 className="text-base font-semibold text-foreground">
-                  {activeSchema.eco3Label}
-                </h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-foreground/90">
-                  {activeSpecies.ecology.courtshipReproduction ||
-                    'Sin datos registrados.'}
-                </p>
+                <div className="p-5">
+                  <h3 className="text-base font-semibold text-foreground">
+                    {activeSchema.eco2Label}
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-foreground/90">
+                    <GlossaryAnnotatedText
+                      text={
+                        activeSpecies.ecology.ethologyBehavior ||
+                        'Sin datos registrados.'
+                      }
+                    />
+                  </p>
+                </div>
+
+                <div className="p-5">
+                  <h3 className="text-base font-semibold text-foreground">
+                    {activeSchema.eco3Label}
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-foreground/90">
+                    <GlossaryAnnotatedText
+                      text={
+                        activeSpecies.ecology.courtshipReproduction ||
+                        'Sin datos registrados.'
+                      }
+                    />
+                  </p>
+                </div>
+
+                <div className="p-5">
+                  <h3 className="text-base font-semibold text-foreground">
+                    {activeSchema.eco4Label}
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-foreground/90">
+                    <GlossaryAnnotatedText
+                      text={
+                        activeSpecies.ecology.interIntraRelations ||
+                        'Sin datos registrados.'
+                      }
+                    />
+                  </p>
+                </div>
+
+                <div className="p-5">
+                  <h3 className="text-base font-semibold text-foreground">
+                    {activeSchema.eco5Label}
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-muted">
+                    <GlossaryAnnotatedText
+                      text={
+                        activeSpecies.ecology.confirmedReferences ||
+                        'Pendiente de verificación bibliográfica.'
+                      }
+                    />
+                  </p>
+                </div>
               </div>
+            )}
 
-              <div className="p-5">
-                <h3 className="text-base font-semibold text-foreground">
-                  {activeSchema.eco4Label}
-                </h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-foreground/90">
-                  {activeSpecies.ecology.interIntraRelations ||
-                    'Sin datos registrados.'}
-                </p>
-              </div>
-
-              <div className="p-5">
-                <h3 className="text-base font-semibold text-foreground">
-                  {activeSchema.eco5Label}
-                </h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-muted">
-                  {activeSpecies.ecology.confirmedReferences ||
-                    'Pendiente de verificación bibliográfica.'}
-                </p>
-              </div>
-            </div>
-
-            {/* Curation Footer & Admin-Only Delete Button */}
+            {/* Curation Footer */}
             <div className="flex flex-wrap items-center justify-between gap-3 p-5">
               <span className="font-mono text-xs text-muted">
                 Actualizado: {activeSpecies.updatedAt.slice(0, 10)}
               </span>
 
               {canDeleteSpecies ? (
-                <Button
-                  data-accion="borrar-especie"
-                  tone="coral"
-                  onClick={requestDeleteSpecies}
-                >
-                  <Trash2 className="h-4 w-4" />
-                  Eliminar ficha
-                </Button>
+                <span className="text-xs text-emerald-200/70">
+                  Gestión y exportación agrupadas en «Opciones de ficha»
+                </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted">
                   <Lock className="h-3.5 w-3.5 text-secondary" />
@@ -2342,6 +2460,15 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
           </Surface>
         </div>
       )}
+
+      {/* On-Demand "Resumen fácil" Educational Modal (only opens when clicked) */}
+      <EasySummaryModal
+        open={easySummaryOpen}
+        species={activeSpecies}
+        readingMode={readingMode}
+        onSwitchToPlainMode={() => handleChangeReadingMode('sencillo')}
+        onClose={() => setEasySummaryOpen(false)}
+      />
     </div>
   );
 };
