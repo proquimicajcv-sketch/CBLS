@@ -412,6 +412,67 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
   if (typeof raw.fotoNombreArchivo === 'string' && raw.fotoNombreArchivo.trim()) {
     payload.fotoNombreArchivo = raw.fotoNombreArchivo.trim().slice(0, 160);
   }
+  if (raw.ubicacionOculta === true) {
+    payload.ubicacionOculta = true;
+    const radius =
+      typeof raw.radioProteccionKm === 'number' &&
+      Number.isFinite(raw.radioProteccionKm) &&
+      raw.radioProteccionKm >= 0.5 &&
+      raw.radioProteccionKm <= 10
+        ? Number(raw.radioProteccionKm.toFixed(2))
+        : 1;
+    payload.radioProteccionKm = radius;
+    if (
+      typeof raw.latitudAproximada === 'number' &&
+      Number.isFinite(raw.latitudAproximada)
+    ) {
+      payload.latitudAproximada = Math.max(
+        -90,
+        Math.min(90, Number(raw.latitudAproximada.toFixed(4))),
+      );
+    }
+    if (
+      typeof raw.longitudAproximada === 'number' &&
+      Number.isFinite(raw.longitudAproximada)
+    ) {
+      payload.longitudAproximada = Math.max(
+        -180,
+        Math.min(180, Number(raw.longitudAproximada.toFixed(4))),
+      );
+    }
+    if (
+      typeof raw.ubicacionOcultaPor === 'string' &&
+      raw.ubicacionOcultaPor.trim()
+    ) {
+      payload.ubicacionOcultaPor = raw.ubicacionOcultaPor.trim().slice(0, 120);
+    }
+    if (
+      typeof raw.fechaOcultacionUbicacion === 'string' &&
+      raw.fechaOcultacionUbicacion.trim()
+    ) {
+      payload.fechaOcultacionUbicacion = raw.fechaOcultacionUbicacion
+        .trim()
+        .slice(0, 64);
+    }
+  } else if (raw.ubicacionOculta === false) {
+    payload.ubicacionOculta = false;
+  }
+  if (
+    typeof raw.coordenadasEditadasPor === 'string' &&
+    raw.coordenadasEditadasPor.trim()
+  ) {
+    payload.coordenadasEditadasPor = raw.coordenadasEditadasPor
+      .trim()
+      .slice(0, 120);
+  }
+  if (
+    typeof raw.fechaEdicionCoordenadas === 'string' &&
+    raw.fechaEdicionCoordenadas.trim()
+  ) {
+    payload.fechaEdicionCoordenadas = raw.fechaEdicionCoordenadas
+      .trim()
+      .slice(0, 64);
+  }
 
   return payload;
 }

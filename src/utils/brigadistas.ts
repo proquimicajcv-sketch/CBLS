@@ -894,11 +894,19 @@ export function validarAvistamientoCBLS(
     notaCurador = '',
     nombreComunConfirmado,
     nombreCientificoConfirmado,
+    ocultarUbicacion,
+    radioProteccionKm,
+    latitudAproximada,
+    longitudAproximada,
   }: {
     especieIdConfirmada?: string | null;
     notaCurador?: string;
     nombreComunConfirmado?: string;
     nombreCientificoConfirmado?: string;
+    ocultarUbicacion?: boolean;
+    radioProteccionKm?: number;
+    latitudAproximada?: number;
+    longitudAproximada?: number;
   } = {},
 ): SightingEntry {
   const permisos = obtenerPermisosUsuarioCBLS(usuarioValidador);
@@ -928,9 +936,41 @@ export function validarAvistamientoCBLS(
       : null;
 
   const notaLimpia = String(notaCurador || '').trim().slice(0, 1000);
+  const nowIso = new Date().toISOString();
+
+  const privacyFields: Partial<SightingEntry> =
+    ocultarUbicacion === true
+      ? {
+          ubicacionOculta: true,
+          radioProteccionKm:
+            typeof radioProteccionKm === 'number' && Number.isFinite(radioProteccionKm)
+              ? radioProteccionKm
+              : 1,
+          latitudAproximada:
+            typeof latitudAproximada === 'number'
+              ? latitudAproximada
+              : avistamiento.latitudAproximada,
+          longitudAproximada:
+            typeof longitudAproximada === 'number'
+              ? longitudAproximada
+              : avistamiento.longitudAproximada,
+          ubicacionOcultaPor: nombreValidador.trim().slice(0, 120),
+          fechaOcultacionUbicacion: nowIso,
+        }
+      : ocultarUbicacion === false
+        ? {
+            ubicacionOculta: false,
+            radioProteccionKm: undefined,
+            latitudAproximada: undefined,
+            longitudAproximada: undefined,
+            ubicacionOcultaPor: undefined,
+            fechaOcultacionUbicacion: undefined,
+          }
+        : {};
 
   return {
     ...avistamiento,
+    ...privacyFields,
     speciesId: nextSpeciesId,
     especieId: nextSpeciesId,
     esPorIdentificar: false,
@@ -949,7 +989,7 @@ export function validarAvistamientoCBLS(
         ? especialidadRaw.trim().slice(0, 120)
         : undefined,
     notaCurador: notaLimpia || undefined,
-    fechaValidacion: new Date().toISOString(),
+    fechaValidacion: nowIso,
   };
 }
 

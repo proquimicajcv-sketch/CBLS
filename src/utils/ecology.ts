@@ -4,7 +4,9 @@ import type {
   SightingEntry,
   SpeciesRecord,
   TaxonGroup,
+  UserSession,
 } from '../types/cbls';
+import { obtenerCoordenadasVisiblesCBLS } from './locationPrivacy';
 
 export const ADMIN_PIN = '5531';
 
@@ -551,6 +553,8 @@ export function computeDatasetChecksum(
 export function generateDarwinCoreCsv(
   speciesList: SpeciesRecord[],
   sightings: SightingEntry[],
+  currentUser?: UserSession | null,
+  communityMode = false,
 ): string {
   const headers = [
     'occurrenceID',
@@ -596,6 +600,11 @@ export function generateDarwinCoreCsv(
   const rows = sightings.map((sighting) => {
     const sp = speciesMap.get(sighting.speciesId);
     const zone = getHoldridgeZoneInfo(sighting.holdridgeZone);
+    const vis = obtenerCoordenadasVisiblesCBLS(
+      sighting,
+      currentUser ?? null,
+      communityMode,
+    );
     const media = [sighting.photoUrl, sighting.videoUrl, sighting.audioUrl].filter(Boolean).join(' | ');
     const method = sighting.observationMethod || 'En persona';
     const protocol = sighting.sourceDetail
@@ -618,17 +627,17 @@ export function generateDarwinCoreCsv(
       sighting.mortality?.roadType ?? '',
       sighting.mortality?.siteAction ?? '',
       sighting.canton ?? '',
-      sighting.gpsAccuracyM ?? '',
+      vis.showBlurredOnly ? vis.radiusMeters : (sighting.gpsAccuracyM ?? ''),
       sighting.idCertainty ?? 'Confirmada en campo',
       sighting.demography ?? '',
       sighting.behavior ?? '',
       sighting.observedDate,
       sighting.observedTime,
-      sighting.latitude.toFixed(5),
-      sighting.longitude.toFixed(5),
+      vis.showBlurredOnly ? vis.approxLat.toFixed(2) : sighting.latitude.toFixed(5),
+      vis.showBlurredOnly ? vis.approxLng.toFixed(2) : sighting.longitude.toFixed(5),
       'WGS84',
       sighting.elevationM,
-      sighting.locality,
+      vis.localityLabel,
       `${zone.name} (${zone.id}) — ${sighting.microhabitat}`,
       sighting.observer,
       media,

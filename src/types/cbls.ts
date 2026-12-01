@@ -225,6 +225,15 @@ export interface SightingEntry {
   modoCaptura?: 'express' | 'completo';
   fotoTemporal?: string;
   fotoNombreArchivo?: string;
+  /** Protección anti-extracción (ocultar punto exacto y mostrar radio aprox. 1 km) */
+  ubicacionOculta?: boolean;
+  radioProteccionKm?: number;
+  latitudAproximada?: number;
+  longitudAproximada?: number;
+  ubicacionOcultaPor?: string;
+  fechaOcultacionUbicacion?: string;
+  coordenadasEditadasPor?: string;
+  fechaEdicionCoordenadas?: string;
   synced: boolean;
   createdAt: string;
 }
@@ -277,6 +286,8 @@ export type ChangeLogAction =
   | 'Eliminó especie'
   | 'Registró avistamiento'
   | 'Editó avistamiento'
+  | 'Editó coordenadas'
+  | 'Protegió ubicación'
   | 'Validó avistamiento'
   | 'Eliminó avistamiento'
   | 'Sincronizó lote'

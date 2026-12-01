@@ -30,8 +30,10 @@ import type {
   ChangeLogAction,
   ChangeLogEntry,
   EstadoAprobacionBrigadista,
+  HoldridgeZoneId,
   LocalMediaCapture,
   OfflineOutboxItem,
+  SightingCanton,
   SightingEntry,
   SpeciesRecord,
   SyncBatchLog,
@@ -64,6 +66,16 @@ import {
   verificarPermisoAccionCBLS,
   verificarPinAutorizadoEspeciesCBLS,
 } from '../utils/brigadistas';
+import {
+  calcularCentroAproximado1KmCBLS,
+  DEFAULT_PROTECTION_RADIUS_KM,
+  puedeEditarCoordenadasAvistamientoCBLS,
+  puedeOcultarUbicacionCBLS,
+} from '../utils/locationPrivacy';
+import {
+  estimarHoldridgeIdPorAltitudCBLS,
+  normalizarAltitudCBLS,
+} from '../utils/mapPointSync';
 import {
   comprimirFotoTemporalCBLS,
   esAvistamientoPorIdentificar,
@@ -2172,12 +2184,42 @@ export function useCblsStore() {
       }
       void refreshMediaStats();
 
+      const mergedLat = Math.max(
+        -90,
+        Math.min(90, Number(cleanUpdates.latitude) || existing.latitude),
+      );
+      const mergedLng = Math.max(
+        -180,
+        Math.min(180, Number(cleanUpdates.longitude) || existing.longitude),
+      );
+      const keepHidden = existing.ubicacionOculta === true;
+      const recomputedApprox = keepHidden
+        ? calcularCentroAproximado1KmCBLS(
+            existing.id,
+            mergedLat,
+            mergedLng,
+            existing.radioProteccionKm ?? DEFAULT_PROTECTION_RADIUS_KM,
+          )
+        : null;
+
       const basePayload = toFirestoreSightingPayload({
         ...existing,
         ...cleanUpdates,
         id: existing.id,
         occurrenceId: existing.occurrenceId,
         createdAt: existing.createdAt,
+        latitude: mergedLat,
+        longitude: mergedLng,
+        ubicacionOculta: keepHidden ? true : existing.ubicacionOculta,
+        radioProteccionKm: recomputedApprox
+          ? recomputedApprox.radioKm
+          : existing.radioProteccionKm,
+        latitudAproximada: recomputedApprox
+          ? recomputedApprox.latitudAproximada
+          : existing.latitudAproximada,
+        longitudAproximada: recomputedApprox
+          ? recomputedApprox.longitudAproximada
+          : existing.longitudAproximada,
         fotoTemporal: nextFotoTemporal,
         fotoNombreArchivo: nextFotoNombreArchivo,
         localPhotoId: nextLocalPhotoId,
@@ -2626,6 +2668,8 @@ export function useCblsStore() {
       input: {
         especieIdConfirmada?: string | null;
         notaCurador?: string;
+        ocultarUbicacion?: boolean;
+        radioProteccionKm?: number;
       },
     ): Promise<{ ok: boolean; error?: string }> => {
       const session = userSessionRef.current;
@@ -2641,12 +2685,25 @@ export function useCblsStore() {
           ? species.find((s) => s.id === targetSpeciesId)
           : undefined;
 
+      const approxCenter =
+        input.ocultarUbicacion === true
+          ? calcularCentroAproximado1KmCBLS(
+              existing.id,
+              existing.latitude,
+              existing.longitude,
+              input.radioProteccionKm ?? DEFAULT_PROTECTION_RADIUS_KM,
+            )
+          : null;
+
       let validated: SightingEntry;
       try {
         validated = validarAvistamientoCBLS(existing, session, {
           ...input,
           nombreComunConfirmado: confirmedSp?.commonName,
           nombreCientificoConfirmado: confirmedSp?.scientificName,
+          radioProteccionKm: approxCenter?.radioKm ?? input.radioProteccionKm,
+          latitudAproximada: approxCenter?.latitudAproximada,
+          longitudAproximada: approxCenter?.longitudAproximada,
         });
       } catch (err) {
         return {
@@ -2723,6 +2780,9 @@ export function useCblsStore() {
           : 'Especie confirmada',
         payload.especialidadCurador ? `Esp.: ${payload.especialidadCurador}` : '',
         payload.notaCurador ? `Nota: ${payload.notaCurador}` : '',
+        payload.ubicacionOculta
+          ? `Ubicación protegida (radio ~${payload.radioProteccionKm ?? 1} km)`
+          : '',
         hadTemporaryPhoto ? 'Foto temporal liberada' : '',
       ].filter(Boolean);
 
@@ -2790,6 +2850,266 @@ export function useCblsStore() {
     ],
   );
 
+  // Edit coordinates (and optional ~1 km location protection for Admin/ErikS/Curators)
+  const updateSightingCoordinates = useCallback(
+    async (
+      sightingId: string,
+      input: {
+        latitude: number;
+        longitude: number;
+        elevationM: number;
+        holdridgeZone?: HoldridgeZoneId;
+        locality?: string;
+        canton?: SightingCanton;
+        ocultarUbicacion?: boolean;
+        radioProteccionKm?: number;
+      },
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const session = userSessionRef.current;
+      const existing = sightings.find((s) => s.id === sightingId);
+      if (!existing) {
+        return { ok: false, error: 'No se encontró el avistamiento.' };
+      }
+
+      if (!puedeEditarCoordenadasAvistamientoCBLS(session, existing)) {
+        return {
+          ok: false,
+          error:
+            'Solo el brigadista que registró este avistamiento, un Curador Taxonómico, ErikS o Jorge C pueden editar sus coordenadas.',
+        };
+      }
+
+      if (
+        !Number.isFinite(input.latitude) ||
+        input.latitude < -90 ||
+        input.latitude > 90 ||
+        !Number.isFinite(input.longitude) ||
+        input.longitude < -180 ||
+        input.longitude > 180
+      ) {
+        return {
+          ok: false,
+          error: 'Ingresa coordenadas WGS84 válidas (latitud y longitud).',
+        };
+      }
+
+      const cleanAlt = normalizarAltitudCBLS(input.elevationM);
+      if (cleanAlt === null) {
+        return {
+          ok: false,
+          error:
+            'No se pudo leer la altitud automáticamente; ingresa los m s.n.m. manualmente',
+        };
+      }
+
+      const cleanLat = Number(input.latitude.toFixed(6));
+      const cleanLng = Number(input.longitude.toFixed(6));
+      const resolvedZone =
+        input.holdridgeZone || estimarHoldridgeIdPorAltitudCBLS(cleanAlt);
+      const resolvedLocality =
+        typeof input.locality === 'string' && input.locality.trim()
+          ? input.locality.trim().slice(0, 240)
+          : existing.locality;
+      const resolvedCanton = input.canton ?? existing.canton;
+      const actorName = session?.observerName || 'Brigadista CBLS';
+      const nowIso = new Date().toISOString();
+
+      const canManagePrivacy = puedeOcultarUbicacionCBLS(session);
+      const desiredHidden =
+        typeof input.ocultarUbicacion === 'boolean' && canManagePrivacy
+          ? input.ocultarUbicacion
+          : existing.ubicacionOculta === true;
+      const desiredRadius =
+        typeof input.radioProteccionKm === 'number' &&
+        Number.isFinite(input.radioProteccionKm) &&
+        input.radioProteccionKm >= 0.5 &&
+        input.radioProteccionKm <= 10
+          ? Number(input.radioProteccionKm.toFixed(2))
+          : existing.radioProteccionKm ?? DEFAULT_PROTECTION_RADIUS_KM;
+
+      const approx = desiredHidden
+        ? calcularCentroAproximado1KmCBLS(
+            existing.id,
+            cleanLat,
+            cleanLng,
+            desiredRadius,
+          )
+        : null;
+
+      const privacyChanged =
+        canManagePrivacy &&
+        typeof input.ocultarUbicacion === 'boolean' &&
+        input.ocultarUbicacion !== (existing.ubicacionOculta === true);
+      const coordsChanged =
+        Math.abs(cleanLat - existing.latitude) > 0.000001 ||
+        Math.abs(cleanLng - existing.longitude) > 0.000001 ||
+        cleanAlt !== existing.elevationM ||
+        resolvedLocality !== existing.locality;
+
+      const merged: SightingEntry = {
+        ...existing,
+        latitude: cleanLat,
+        longitude: cleanLng,
+        elevationM: cleanAlt,
+        holdridgeZone: resolvedZone,
+        locality: resolvedLocality,
+        canton: resolvedCanton,
+        coordenadasEditadasPor: coordsChanged
+          ? actorName.slice(0, 120)
+          : existing.coordenadasEditadasPor,
+        fechaEdicionCoordenadas: coordsChanged
+          ? nowIso
+          : existing.fechaEdicionCoordenadas,
+        ubicacionOculta: desiredHidden,
+        radioProteccionKm: desiredHidden ? approx?.radioKm ?? 1 : undefined,
+        latitudAproximada: desiredHidden ? approx?.latitudAproximada : undefined,
+        longitudAproximada: desiredHidden ? approx?.longitudAproximada : undefined,
+        ubicacionOcultaPor: desiredHidden
+          ? privacyChanged
+            ? actorName.slice(0, 120)
+            : existing.ubicacionOcultaPor || actorName.slice(0, 120)
+          : undefined,
+        fechaOcultacionUbicacion: desiredHidden
+          ? privacyChanged
+            ? nowIso
+            : existing.fechaOcultacionUbicacion || nowIso
+          : undefined,
+        synced: true,
+      };
+
+      const payload = toFirestoreSightingPayload(merged);
+      const isOfflineNow = effectiveOffline || !navigator.onLine;
+      const localEntry: SightingEntry = {
+        ...payload,
+        synced: !isOfflineNow,
+      };
+
+      await idbSaveSighting(localEntry).catch(() => undefined);
+      setSightings((prev) =>
+        prev.map((item) => (item.id === sightingId ? localEntry : item)),
+      );
+      setLastSavedIso(nowIso);
+      setStorageError(null);
+
+      const sp = species.find((s) => s.id === payload.speciesId);
+      const actionLabel: ChangeLogAction =
+        privacyChanged && !coordsChanged
+          ? 'Protegió ubicación'
+          : 'Editó coordenadas';
+      const detailText = [
+        coordsChanged
+          ? `${cleanLat.toFixed(5)}, ${cleanLng.toFixed(5)} · ${cleanAlt} m s.n.m.`
+          : '',
+        privacyChanged
+          ? desiredHidden
+            ? `Ubicación oculta (radio aprox. ${approx?.radioKm ?? 1} km)`
+            : 'Ubicación exacta restaurada'
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      if (isOfflineNow) {
+        await enqueueOutbox({
+          id: `outbox-si-coord-${localEntry.id}`,
+          kind: 'sighting_update',
+          entityId: localEntry.id,
+          payload: localEntry,
+          createdAt: nowIso,
+          retries: 0,
+        });
+        await appendCloudChangeLog(
+          actionLabel,
+          sp ? `${sp.commonName} (${sp.catalogCode})` : existing.occurrenceId,
+          detailText || resolvedLocality,
+          actorName,
+        );
+        setStatusMessage(
+          privacyChanged && !coordsChanged
+            ? desiredHidden
+              ? 'Protección de ubicación (~1 km) guardada offline. Se sincronizará al recuperar señal.'
+              : 'Visibilidad de ubicación actualizada offline.'
+            : 'Coordenadas actualizadas offline. Se sincronizarán con Firebase al recuperar señal.',
+        );
+        return { ok: true };
+      }
+
+      try {
+        await setDoc(doc(db, 'sightings', payload.id), payload);
+        await idbSaveSighting({ ...payload, synced: true }).catch(() => undefined);
+        await appendCloudChangeLog(
+          actionLabel,
+          sp ? `${sp.commonName} (${sp.catalogCode})` : existing.occurrenceId,
+          detailText || resolvedLocality,
+          actorName,
+        );
+        setStatusMessage(
+          privacyChanged && !coordsChanged
+            ? desiredHidden
+              ? 'Ubicación oculta activada: terceros verán solo un radio aproximado de 1 km.'
+              : 'Ubicación exacta restaurada en el Mapa SIG.'
+            : desiredHidden
+              ? 'Coordenadas actualizadas y protegidas con radio aproximado de 1 km.'
+              : 'Coordenadas actualizadas y sincronizadas en tiempo real.',
+        );
+        return { ok: true };
+      } catch (err) {
+        console.warn('Actualización de coordenadas encolada offline:', err);
+        await enqueueOutbox({
+          id: `outbox-si-coord-${localEntry.id}`,
+          kind: 'sighting_update',
+          entityId: localEntry.id,
+          payload: { ...localEntry, synced: false },
+          createdAt: nowIso,
+          retries: 0,
+        });
+        setStatusMessage(
+          'Cambios guardados localmente y encolados para sincronizar con Firebase.',
+        );
+        return { ok: true };
+      }
+    },
+    [
+      sightings,
+      species,
+      effectiveOffline,
+      enqueueOutbox,
+      appendCloudChangeLog,
+    ],
+  );
+
+  const toggleSightingLocationPrivacy = useCallback(
+    async (
+      sightingId: string,
+      ocultar: boolean,
+      radioProteccionKm = DEFAULT_PROTECTION_RADIUS_KM,
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const session = userSessionRef.current;
+      if (!puedeOcultarUbicacionCBLS(session)) {
+        return {
+          ok: false,
+          error:
+            'Solo Jorge C (Admin), ErikS (Coordinador) o un Curador Taxonómico pueden ocultar la ubicación exacta.',
+        };
+      }
+      const existing = sightings.find((s) => s.id === sightingId);
+      if (!existing) {
+        return { ok: false, error: 'No se encontró el avistamiento.' };
+      }
+      return updateSightingCoordinates(sightingId, {
+        latitude: existing.latitude,
+        longitude: existing.longitude,
+        elevationM: existing.elevationM,
+        holdridgeZone: existing.holdridgeZone,
+        locality: existing.locality,
+        canton: existing.canton,
+        ocultarUbicacion: ocultar,
+        radioProteccionKm,
+      });
+    },
+    [sightings, updateSightingCoordinates],
+  );
+
   const userPermissions = useMemo(
     () => obtenerPermisosUsuarioCBLS(userSession),
     [userSession],
@@ -2816,6 +3136,8 @@ export function useCblsStore() {
     updateBrigadistaRole,
     assignCuratorRole,
     validateSighting,
+    updateSightingCoordinates,
+    toggleSightingLocationPrivacy,
     offlineAutonomousMode,
     effectiveOffline,
     wsConnected,

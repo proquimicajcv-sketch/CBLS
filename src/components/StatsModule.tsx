@@ -34,6 +34,7 @@ interface StatsModuleProps {
   sightings: SightingEntry[];
   brigadistas?: BrigadistaProfile[];
   currentUser?: UserSession | null;
+  communityMode?: boolean;
   onOpenExpress?: () => void;
 }
 
@@ -81,6 +82,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
   sightings,
   brigadistas,
   currentUser,
+  communityMode = false,
   onOpenExpress,
 }) => {
   const [copiedCsv, setCopiedCsv] = useState<boolean>(false);
@@ -184,7 +186,12 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
   };
 
   const handleDownloadDarwinCore = () => {
-    const csv = generateDarwinCoreCsv(species, filteredSightings);
+    const csv = generateDarwinCoreCsv(
+      species,
+      filteredSightings,
+      currentUser,
+      communityMode,
+    );
     const suffix =
       validationFilter === 'verificados' ? '_GradoCientifico' : '';
     triggerDownload(
@@ -254,7 +261,12 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
   const handleCopyCsv = async () => {
     try {
       await navigator.clipboard.writeText(
-        generateDarwinCoreCsv(species, filteredSightings),
+        generateDarwinCoreCsv(
+          species,
+          filteredSightings,
+          currentUser,
+          communityMode,
+        ),
       );
       setCopiedCsv(true);
       window.setTimeout(() => setCopiedCsv(false), 2200);

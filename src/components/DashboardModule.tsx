@@ -10,9 +10,11 @@ import {
   HelpCircle,
   History,
   LayoutGrid,
+  MapPin,
   Microscope,
   Plus,
   Share2,
+  Shield,
   Sprout,
   Square,
   Trash2,
@@ -51,6 +53,10 @@ import {
 } from '../utils/brigadistas';
 import { formatElevationAmplitude } from '../utils/fieldGuide';
 import { obtenerNombreAvistamientoCBLS } from '../utils/expressPhoto';
+import {
+  obtenerCoordenadasVisiblesCBLS,
+  puedeEditarCoordenadasAvistamientoCBLS,
+} from '../utils/locationPrivacy';
 import { countSightingsForObserver } from '../utils/ranks';
 import { BrigadeChallengeCard, BrigadistaRankCard } from './BrigadistaBadges';
 import { Button, SpecimenImage, Surface } from './ui';
@@ -81,6 +87,7 @@ interface DashboardModuleProps {
   onQuickSighting: (speciesId?: string) => void;
   onOpenExpressSighting: (speciesId?: string) => void;
   onEditSighting: (sighting: SightingEntry) => void;
+  onEditCoordinates?: (sighting: SightingEntry) => void;
   onDeleteSighting: (sightingId: string) => Promise<boolean> | void;
   onShareSighting: (sighting: SightingEntry, species: SpeciesRecord | null) => void;
 }
@@ -111,6 +118,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   onQuickSighting,
   onOpenExpressSighting,
   onEditSighting,
+  onEditCoordinates,
   onDeleteSighting,
   onShareSighting,
 }) => {
@@ -902,6 +910,15 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     const isAllyObs =
                       obsRol === ROLES_CBLS.ALIADO ||
                       obs.brigadaUsuario === ALIADO_COMUNITARIO_LABEL;
+                    const vis = obtenerCoordenadasVisiblesCBLS(
+                      obs,
+                      currentUser,
+                      isCommunityMode,
+                    );
+                    const canEditCoords =
+                      !isCommunityMode &&
+                      Boolean(onEditCoordinates) &&
+                      puedeEditarCoordenadasAvistamientoCBLS(currentUser, obs);
                     return (
                       <div
                         key={obs.id}
@@ -923,7 +940,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                               </span>
                             )}
                             <span className="text-muted">·</span>
-                            <span className="text-muted">{obs.locality}</span>
+                            <span className="text-muted">{vis.localityLabel}</span>
                           </div>
                           <p className="mt-0.5 text-sm font-semibold text-foreground">
                             {commonName}{' '}
@@ -990,6 +1007,12 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                             {(obs.audioUrl || obs.localAudioId) && (
                               <Volume2 className="h-3 w-3 text-coral" />
                             )}
+                            {vis.isHidden && (
+                              <span className="inline-flex items-center gap-1 rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                                <Shield className="h-2.5 w-2.5 text-amber-300" />
+                                Protegida (~{vis.radiusKm} km)
+                              </span>
+                            )}
                             {obs.localMediaSummary && (
                               <span className="font-mono text-[11px] text-secondary">
                                 · {obs.localMediaSummary}
@@ -997,8 +1020,10 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                             )}
                           </div>
                           <p className="mt-1 font-mono text-[11px] text-muted">
-                            GPS: {obs.latitude.toFixed(5)}°, {obs.longitude.toFixed(5)}° · {obs.elevationM} m
-                            {typeof obs.gpsAccuracyM === 'number' ? ` (±${obs.gpsAccuracyM} m)` : ''}
+                            GPS: {vis.shortCoordsLabel} · {obs.elevationM} m
+                            {!vis.showBlurredOnly && typeof obs.gpsAccuracyM === 'number'
+                              ? ` (±${obs.gpsAccuracyM} m)`
+                              : ''}
                           </p>
                           {obs.notes && (
                             <p className="mt-1 line-clamp-2 text-xs text-foreground/80">
@@ -1033,6 +1058,17 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                               <Share2 className="h-3 w-3" />
                               Compartir
                             </button>
+                            {canEditCoords && onEditCoordinates && (
+                              <button
+                                type="button"
+                                onClick={() => onEditCoordinates(obs)}
+                                title="Editar coordenadas y ubicación"
+                                className="inline-flex items-center gap-1 rounded border border-emerald-500/35 bg-[#071711] px-2 py-1 text-[11px] font-medium text-emerald-200 hover:border-emerald-400/60 hover:bg-emerald-500/15"
+                              >
+                                <MapPin className="h-3 w-3" />
+                                Editar coords
+                              </button>
+                            )}
                             {currentUser?.isAdmin && !isCommunityMode && (
                               <button
                                 type="button"

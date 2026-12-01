@@ -13,6 +13,7 @@ import {
   Mountain,
   RefreshCw,
   Search,
+  Shield,
   Sparkles,
   Trash2,
   UserCheck,
@@ -41,6 +42,11 @@ import {
   UNIDENTIFIED_SPECIES_ID,
 } from '../utils/expressPhoto';
 import { idbGetMediaCapture } from '../utils/indexedDb';
+import {
+  DEFAULT_PROTECTION_RADIUS_KM,
+  puedeEditarCoordenadasAvistamientoCBLS,
+  puedeOcultarUbicacionCBLS,
+} from '../utils/locationPrivacy';
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
 type CurationQueueFilter = 'pendientes' | 'dudosos' | 'verificados';
@@ -52,9 +58,15 @@ interface CurationModuleProps {
   currentUser: UserSession | null;
   onValidateSighting: (
     sightingId: string,
-    input: { especieIdConfirmada?: string | null; notaCurador?: string },
+    input: {
+      especieIdConfirmada?: string | null;
+      notaCurador?: string;
+      ocultarUbicacion?: boolean;
+      radioProteccionKm?: number;
+    },
   ) => Promise<{ ok: boolean; error?: string }>;
   onOpenSpeciesDetail: (speciesId: string) => void;
+  onEditCoordinates?: (sighting: SightingEntry) => void;
   onDeleteSighting?: (sightingId: string) => Promise<boolean> | void;
 }
 
@@ -156,6 +168,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
   currentUser,
   onValidateSighting,
   onOpenSpeciesDetail,
+  onEditCoordinates,
   onDeleteSighting,
 }) => {
   const permisos = useMemo(
@@ -170,6 +183,10 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
     () => puedeEliminarAvistamientosCBLS(currentUser),
     [currentUser],
   );
+  const canHideLocation = useMemo(
+    () => puedeOcultarUbicacionCBLS(currentUser),
+    [currentUser],
+  );
 
   const [queueFilter, setQueueFilter] = useState<CurationQueueFilter>('pendientes');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -179,6 +196,9 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
   >({});
   const [speciesPickerQuery, setSpeciesPickerQuery] = useState<string>('');
   const [noteBySighting, setNoteBySighting] = useState<Record<string, string>>({});
+  const [hideLocationBySighting, setHideLocationBySighting] = useState<
+    Record<string, boolean>
+  >({});
   const [resolvedFieldPhotos, setResolvedFieldPhotos] = useState<
     Record<string, string>
   >({});
@@ -332,6 +352,10 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
       ...prev,
       [sighting.id]: prev[sighting.id] ?? sighting.notaCurador ?? '',
     }));
+    setHideLocationBySighting((prev) => ({
+      ...prev,
+      [sighting.id]: prev[sighting.id] ?? sighting.ubicacionOculta === true,
+    }));
   };
 
   const handleValidateAction = async (
@@ -360,10 +384,14 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
     setSavingId(sighting.id);
     setFeedback(null);
     const note = noteBySighting[sighting.id] ?? sighting.notaCurador ?? '';
+    const shouldHideLocation =
+      hideLocationBySighting[sighting.id] ?? sighting.ubicacionOculta === true;
 
     const res = await onValidateSighting(sighting.id, {
       especieIdConfirmada: chosenSpeciesId,
       notaCurador: note,
+      ocultarUbicacion: canHideLocation ? shouldHideLocation : undefined,
+      radioProteccionKm: DEFAULT_PROTECTION_RADIUS_KM,
     });
 
     setSavingId(null);
@@ -382,16 +410,22 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
         sighting.localPhotoId ||
         sighting.photoUrl?.includes('cbls-sightings/'),
     );
-    const photoFreedSuffix = hadFieldPhoto
-      ? ' (fotografía temporal liberada para ahorrar espacio).'
-      : '.';
+    const suffixParts: string[] = [];
+    if (shouldHideLocation && canHideLocation) {
+      suffixParts.push('ubicación exacta protegida en radio ~1 km');
+    }
+    if (hadFieldPhoto) {
+      suffixParts.push('fotografía temporal liberada para ahorrar espacio');
+    }
+    const statusSuffix =
+      suffixParts.length > 0 ? ` (${suffixParts.join(' · ')}).` : '.';
     setFeedback({
       tone: 'ok',
       text: isPorId
-        ? `✓ Especie identificada como ${sp?.commonName || 'nueva especie'} y sellada como Verificado${photoFreedSuffix}`
+        ? `✓ Especie identificada como ${sp?.commonName || 'nueva especie'} y sellada como Verificado${statusSuffix}`
         : corrected
-          ? `✓ Especie corregida a ${sp?.commonName || 'nueva especie'} y sellada como Verificado (Grado Científico)${photoFreedSuffix}`
-          : `✓ ${sp?.commonName || 'Avistamiento'} confirmado y sellado como Verificado (Grado Científico)${photoFreedSuffix}`,
+          ? `✓ Especie corregida a ${sp?.commonName || 'nueva especie'} y sellada como Verificado (Grado Científico)${statusSuffix}`
+          : `✓ ${sp?.commonName || 'Avistamiento'} confirmado y sellado como Verificado (Grado Científico)${statusSuffix}`,
     });
     setExpandedId(null);
   };
@@ -680,6 +714,13 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                           Aliado Comunitario
                         </span>
                       )}
+
+                      {sighting.ubicacionOculta === true && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/55 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                          <Shield className="h-3 w-3 text-amber-300" />
+                          Ubicación protegida (~{sighting.radioProteccionKm ?? 1} km)
+                        </span>
+                      )}
                     </div>
 
                     {/* Species heading */}
@@ -784,6 +825,21 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                           ? 'Revisar / Editar nota'
                           : 'Corregir / Agregar nota'}
                     </Button>
+                    {onEditCoordinates &&
+                      puedeEditarCoordenadasAvistamientoCBLS(
+                        currentUser,
+                        sighting,
+                      ) && (
+                        <Button
+                          tone="quiet"
+                          disabled={busy}
+                          onClick={() => onEditCoordinates(sighting)}
+                          className="min-h-9 border border-emerald-500/35 bg-[#071711] text-xs text-emerald-100 hover:border-emerald-400/70 hover:bg-[#0b1f18]"
+                        >
+                          <MapPin className="h-3.5 w-3.5 text-emerald-300" />
+                          Editar coords
+                        </Button>
+                      )}
                     {canDownloadFieldPhoto && hasFieldPhoto && (
                       <Button
                         tone="quiet"
@@ -931,6 +987,34 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                               ? ' Recuerda descargar la fotografía antes si deseas conservarla: al validar se eliminará automáticamente para ahorrar espacio.'
                               : ''}
                           </p>
+
+                          {canHideLocation && (
+                            <label className="mt-2 flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-xs">
+                              <input
+                                type="checkbox"
+                                checked={
+                                  hideLocationBySighting[sighting.id] ??
+                                  sighting.ubicacionOculta === true
+                                }
+                                onChange={(e) =>
+                                  setHideLocationBySighting((prev) => ({
+                                    ...prev,
+                                    [sighting.id]: e.target.checked,
+                                  }))
+                                }
+                                className="mt-0.5 h-4 w-4 shrink-0 rounded border-amber-400/60 bg-[#05120d] accent-amber-400"
+                              />
+                              <span className="space-y-0.5">
+                                <span className="flex items-center gap-1.5 font-semibold text-amber-100">
+                                  <Shield className="h-3.5 w-3.5 text-amber-300" />
+                                  Ocultar ubicación exacta al ratificar (radio ~1 km)
+                                </span>
+                                <span className="block text-[11px] leading-relaxed text-amber-100/80">
+                                  Muestra a terceros y Comunidad únicamente un área aproximada de 1 km a la redonda para prevenir extracción o daño a especies sensibles.
+                                </span>
+                              </span>
+                            </label>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center justify-end gap-2 pt-2">

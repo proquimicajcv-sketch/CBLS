@@ -22,6 +22,7 @@ import { CatalogModule } from './components/CatalogModule';
 import { CollectionModule } from './components/CollectionModule';
 import { CurationModule } from './components/CurationModule';
 import { DashboardModule } from './components/DashboardModule';
+import { EditCoordinatesModal } from './components/EditCoordinatesModal';
 import { ExpressSightingModal } from './components/ExpressSightingModal';
 import { GisMapModule } from './components/GisMapModule';
 import { ModuleWildlifeBanner } from './components/ModuleWildlifeBanner';
@@ -50,6 +51,7 @@ import {
   ROLES_CBLS,
 } from './utils/brigadistas';
 import { obtenerNombreAvistamientoCBLS } from './utils/expressPhoto';
+import { puedeEditarCoordenadasAvistamientoCBLS } from './utils/locationPrivacy';
 import {
   estimarHoldridgeIdPorAltitudCBLS,
   getPuntoMapaActualCBLS,
@@ -169,6 +171,8 @@ export default function App() {
   const [editingSighting, setEditingSighting] = useState<SightingEntry | null>(
     null,
   );
+  const [editingCoordsSighting, setEditingCoordsSighting] =
+    useState<SightingEntry | null>(null);
   const [sightingPresetCoords, setSightingPresetCoords] = useState<{
     latitude: number;
     longitude: number;
@@ -370,6 +374,20 @@ export default function App() {
       setSightingModalSpeciesId(sighting.speciesId);
       setSightingPresetCoords(null);
       setSightingModalOpen(true);
+    },
+    [store.userSession],
+  );
+
+  const handleEditSightingCoordinates = useCallback(
+    (sighting: SightingEntry) => {
+      if (!store.userSession) {
+        setUserSessionModalOpen(true);
+        return;
+      }
+      if (!puedeEditarCoordenadasAvistamientoCBLS(store.userSession, sighting)) {
+        return;
+      }
+      setEditingCoordsSighting(sighting);
     },
     [store.userSession],
   );
@@ -770,6 +788,7 @@ export default function App() {
               onQuickSighting={handleQuickSighting}
               onOpenExpressSighting={handleOpenExpressSighting}
               onEditSighting={handleEditSighting}
+              onEditCoordinates={handleEditSightingCoordinates}
               onDeleteSighting={requestDeleteSighting}
               onShareSighting={(sighting, sp) =>
                 setShareSightingState({ sighting, species: sp })
@@ -797,6 +816,7 @@ export default function App() {
               onDeleteSpecies={requestDeleteSpecies}
               onQuickSighting={handleQuickSighting}
               onEditSighting={handleEditSighting}
+              onEditCoordinates={handleEditSightingCoordinates}
               onDeleteSighting={requestDeleteSighting}
               onShareSighting={(sighting, sp) =>
                 setShareSightingState({ sighting, species: sp })
@@ -809,9 +829,14 @@ export default function App() {
               species={store.species}
               sightings={store.sightings}
               currentUser={store.userSession}
+              communityMode={viewMode === 'comunidad'}
               onOpenSpeciesDetail={handleOpenSpeciesDetail}
               onRegisterAtPoint={handleRegisterAtMapPoint}
               onEditSighting={handleEditSighting}
+              onEditCoordinates={handleEditSightingCoordinates}
+              onToggleLocationPrivacy={(sighting, hide) =>
+                store.toggleSightingLocationPrivacy(sighting.id, hide)
+              }
               onDeleteSighting={requestDeleteSighting}
             />
           )}
@@ -835,6 +860,7 @@ export default function App() {
               sightings={store.sightings}
               brigadistas={store.brigadistas}
               currentUser={store.userSession}
+              communityMode={viewMode === 'comunidad'}
               onOpenExpress={() => handleOpenExpressSighting()}
             />
           )}
@@ -849,6 +875,7 @@ export default function App() {
                 currentUser={store.userSession}
                 onValidateSighting={store.validateSighting}
                 onOpenSpeciesDetail={handleOpenSpeciesDetail}
+                onEditCoordinates={handleEditSightingCoordinates}
                 onDeleteSighting={requestDeleteSighting}
               />
             )}
@@ -944,6 +971,21 @@ export default function App() {
               await handleAddSightingWithRankCheck(entry, mediaInput);
             }
           }}
+        />
+
+        {/* Modal for Editing Coordinates & Location Protection (~1 km radius) */}
+        <EditCoordinatesModal
+          open={Boolean(editingCoordsSighting)}
+          sighting={editingCoordsSighting}
+          species={
+            editingCoordsSighting
+              ? store.species.find((s) => s.id === editingCoordsSighting.speciesId) ??
+                null
+              : null
+          }
+          currentUser={store.userSession}
+          onClose={() => setEditingCoordsSighting(null)}
+          onSave={store.updateSightingCoordinates}
         />
 
         {/* Rank-Up Celebration Modal */}

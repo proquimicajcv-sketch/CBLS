@@ -194,6 +194,14 @@ service cloud.firestore {
           'modoCaptura',
           'fotoTemporal',
           'fotoNombreArchivo',
+          'ubicacionOculta',
+          'radioProteccionKm',
+          'latitudAproximada',
+          'longitudAproximada',
+          'ubicacionOcultaPor',
+          'fechaOcultacionUbicacion',
+          'coordenadasEditadasPor',
+          'fechaEdicionCoordenadas',
           'synced',
           'createdAt'
         ])
@@ -243,6 +251,14 @@ service cloud.firestore {
         && (!('modoCaptura' in data) || (data.modoCaptura in ['express', 'completo']))
         && (!('fotoTemporal' in data) || (data.fotoTemporal is string && data.fotoTemporal.size() <= 520000))
         && (!('fotoNombreArchivo' in data) || (data.fotoNombreArchivo is string && data.fotoNombreArchivo.size() <= 160))
+        && (!('ubicacionOculta' in data) || data.ubicacionOculta is bool)
+        && (!('radioProteccionKm' in data) || (data.radioProteccionKm is number && data.radioProteccionKm >= 0.5 && data.radioProteccionKm <= 10))
+        && (!('latitudAproximada' in data) || (data.latitudAproximada is number && data.latitudAproximada >= -90 && data.latitudAproximada <= 90))
+        && (!('longitudAproximada' in data) || (data.longitudAproximada is number && data.longitudAproximada >= -180 && data.longitudAproximada <= 180))
+        && (!('ubicacionOcultaPor' in data) || (data.ubicacionOcultaPor is string && data.ubicacionOcultaPor.size() <= 120))
+        && (!('fechaOcultacionUbicacion' in data) || (data.fechaOcultacionUbicacion is string && data.fechaOcultacionUbicacion.size() <= 64))
+        && (!('coordenadasEditadasPor' in data) || (data.coordenadasEditadasPor is string && data.coordenadasEditadasPor.size() <= 120))
+        && (!('fechaEdicionCoordenadas' in data) || (data.fechaEdicionCoordenadas is string && data.fechaEdicionCoordenadas.size() <= 64))
         && data.synced is bool
         && data.createdAt is string && data.createdAt.size() <= 64;
     }
@@ -405,6 +421,14 @@ service cloud.firestore {
           'modoCaptura',
           'fotoTemporal',
           'fotoNombreArchivo',
+          'ubicacionOculta',
+          'radioProteccionKm',
+          'latitudAproximada',
+          'longitudAproximada',
+          'ubicacionOcultaPor',
+          'fechaOcultacionUbicacion',
+          'coordenadasEditadasPor',
+          'fechaEdicionCoordenadas',
           'synced'
         ]);
       allow delete: if isValidId(sightingId);

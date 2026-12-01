@@ -9,12 +9,15 @@ import {
   Crosshair,
   Download,
   Edit3,
+  Eye,
+  EyeOff,
   Globe2,
   Map as MapIcon,
   MapPin,
   Mountain,
   Plus,
   Satellite,
+  Shield,
   Trash2,
   Video,
   Volume2,
@@ -54,12 +57,18 @@ import {
   obtenerAltitudRespaldoPorCoordsCBLS,
   setPuntoMapaActualCBLS,
 } from '../utils/mapPointSync';
+import {
+  obtenerCoordenadasVisiblesCBLS,
+  puedeEditarCoordenadasAvistamientoCBLS,
+  puedeOcultarUbicacionCBLS,
+} from '../utils/locationPrivacy';
 import { Button, SpecimenImage, Surface } from './ui';
 
 interface GisMapModuleProps {
   species: SpeciesRecord[];
   sightings: SightingEntry[];
   currentUser: UserSession | null;
+  communityMode?: boolean;
   onOpenSpeciesDetail: (speciesId: string) => void;
   onRegisterAtPoint: (coords: {
     latitude: number;
@@ -70,6 +79,11 @@ interface GisMapModuleProps {
     localityHint: string;
   }) => void;
   onEditSighting: (sighting: SightingEntry) => void;
+  onEditCoordinates?: (sighting: SightingEntry) => void;
+  onToggleLocationPrivacy?: (
+    sighting: SightingEntry,
+    hide: boolean,
+  ) => Promise<{ ok: boolean; error?: string }>;
   onDeleteSighting: (sightingId: string) => Promise<boolean> | void;
 }
 
@@ -172,6 +186,22 @@ function createLandmarkIcon(): L.DivIcon {
   });
 }
 
+function createProtectedZoneIcon(isSelected: boolean): L.DivIcon {
+  const size = isSelected ? 30 : 24;
+  const border = isSelected ? '#FFFFFF' : '#F59E0B';
+  return L.divIcon({
+    className: 'cbls-leaflet-protected-zone',
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -(size / 2)],
+    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:rgba(120,53,15,0.88);border:2px solid ${border};display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.65);">
+      <svg width="${Math.round(size * 0.56)}" height="${Math.round(size * 0.56)}" viewBox="0 0 24 24" fill="none" stroke="#FDE68A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      </svg>
+    </div>`,
+  });
+}
+
 function buildLayerGroup(layerType: GisLayerOption): L.LayerGroup {
   if (layerType === 'satellite') {
     return L.layerGroup([
@@ -235,9 +265,12 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
   species,
   sightings,
   currentUser,
+  communityMode = false,
   onOpenSpeciesDetail,
   onRegisterAtPoint,
   onEditSighting,
+  onEditCoordinates,
+  onToggleLocationPrivacy,
   onDeleteSighting,
 }) => {
   const [taxonFilter, setTaxonFilter] = useState<TaxonGroup | 'Todos'>('Todos');
@@ -252,10 +285,15 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
   const [copiedCoords, setCopiedCoords] = useState<boolean>(false);
   const [localFieldPhotoUrl, setLocalFieldPhotoUrl] = useState<string | null>(null);
   const [downloadFeedback, setDownloadFeedback] = useState<string | null>(null);
+  const [togglingPrivacyId, setTogglingPrivacyId] = useState<string | null>(null);
 
   const canDownloadFieldPhoto = useMemo(
     () => puedeDescargarFotoTemporalCBLS(currentUser),
     [currentUser],
+  );
+  const canProtectLocation = useMemo(
+    () => !communityMode && puedeOcultarUbicacionCBLS(currentUser),
+    [communityMode, currentUser],
   );
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -499,6 +537,7 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
     for (const obs of filteredSightings) {
       const sp = speciesLookup[obs.speciesId];
       const obsLabels = obtenerNombreAvistamientoCBLS(obs, sp);
+      const vis = obtenerCoordenadasVisiblesCBLS(obs, currentUser, communityMode);
       const color = obsLabels.isPorIdentificar
         ? '#F59E0B'
         : sp
@@ -506,6 +545,72 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
           : '#86E5B0';
       const isSelected = selectedSightingId === obs.id;
       const isExternal = obs.enCbls === false;
+
+      const externalBadgeHtml = isExternal
+        ? `<div style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:10px;font-weight:700;">${escapeHtml(etiquetaRegistroExterno(obs))}</div>`
+        : '';
+
+      const protectedBadgeHtml = vis.isHidden
+        ? `<div style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:#fef3c7;color:#92400e;border:1px solid #d97706;font-size:10px;font-weight:700;">Ubicación protegida · Radio aprox. ~${vis.radiusKm} km</div>`
+        : '';
+
+      if (vis.showBlurredOnly) {
+        // Usuario sin permiso o Modo Comunidad: NUNCA mostrar pin exacto; solo área aproximada (~1 km)
+        const areaCircle = L.circle([vis.approxLat, vis.approxLng], {
+          radius: vis.radiusMeters,
+          color: '#f59e0b',
+          fillColor: '#f59e0b',
+          fillOpacity: isSelected ? 0.24 : 0.14,
+          weight: isSelected ? 2.5 : 1.5,
+          dashArray: '6 5',
+        });
+
+        const blurredPopupHtml = `
+          <div style="min-width:190px;max-width:250px;font-family:sans-serif;color:#0f172a;line-height:1.35;">
+            ${protectedBadgeHtml}
+            ${externalBadgeHtml}
+            <div style="font-size:13px;font-weight:700;">${escapeHtml(obsLabels.commonName)}</div>
+            <div style="font-size:11px;font-style:italic;color:#475569;margin-bottom:4px;">${escapeHtml(obsLabels.scientificName)}</div>
+            <div style="font-size:11px;color:#92400e;font-weight:600;">${escapeHtml(vis.coordsLabel)}</div>
+            <div style="font-size:11px;color:#334155;">${obs.elevationM} m s.n.m. · ${obs.individualCount} ind.</div>
+            <div style="font-size:11px;font-weight:600;color:#065f46;margin-top:2px;">Registró: ${escapeHtml(obs.observer)}</div>
+          </div>
+        `;
+
+        areaCircle.on('click', () => {
+          setSelectedSightingId(obs.id);
+        });
+        areaCircle.addTo(markersGroup);
+
+        const zoneMarker = L.marker([vis.approxLat, vis.approxLng], {
+          icon: createProtectedZoneIcon(isSelected),
+          title: `${obsLabels.commonName} · Ubicación protegida (~${vis.radiusKm} km)`,
+        });
+        zoneMarker.bindPopup(blurredPopupHtml);
+        zoneMarker.on('click', () => {
+          setSelectedSightingId(obs.id);
+        });
+        zoneMarker.addTo(markersGroup);
+        if (isSelected) {
+          zoneMarker.openPopup();
+        }
+        continue;
+      }
+
+      // Si está protegido y el usuario SÍ tiene permiso (Admin, ErikS, Curador o propio brigadista),
+      // mostrar un perímetro punteado de referencia de ~1 km alrededor del centro desplazado
+      if (vis.isHidden && vis.canSeeExact) {
+        L.circle([vis.approxLat, vis.approxLng], {
+          radius: vis.radiusMeters,
+          color: '#f59e0b',
+          fillColor: '#f59e0b',
+          fillOpacity: isSelected ? 0.1 : 0.05,
+          weight: isSelected ? 1.8 : 1.2,
+          dashArray: '5 5',
+          interactive: false,
+        }).addTo(markersGroup);
+      }
+
       const marker = L.marker([obs.latitude, obs.longitude], {
         icon: isExternal
           ? createExternalPinIcon(isSelected)
@@ -513,12 +618,9 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
         title: `${obsLabels.commonName} · ${isExternal ? etiquetaRegistroExterno(obs) : obs.locality}`,
       });
 
-      const externalBadgeHtml = isExternal
-        ? `<div style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:10px;font-weight:700;">${escapeHtml(etiquetaRegistroExterno(obs))}</div>`
-        : '';
-
       const popupHtml = `
-        <div style="min-width:190px;max-width:240px;font-family:sans-serif;color:#0f172a;line-height:1.35;">
+        <div style="min-width:190px;max-width:250px;font-family:sans-serif;color:#0f172a;line-height:1.35;">
+          ${protectedBadgeHtml}
           ${externalBadgeHtml}
           <div style="font-size:13px;font-weight:700;">${escapeHtml(obsLabels.commonName)}</div>
           <div style="font-size:11px;font-style:italic;color:#475569;margin-bottom:4px;">${escapeHtml(obsLabels.scientificName)}</div>
@@ -539,7 +641,7 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
         marker.openPopup();
       }
     }
-  }, [filteredSightings, speciesLookup, selectedSightingId]);
+  }, [filteredSightings, speciesLookup, selectedSightingId, currentUser, communityMode]);
 
   // Sync user probe pin onto the map (draggable to fine-tune location)
   useEffect(() => {
@@ -922,6 +1024,15 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
               activeSighting,
               activeSpecies,
             );
+            const activeVis = obtenerCoordenadasVisiblesCBLS(
+              activeSighting,
+              currentUser,
+              communityMode,
+            );
+            const canEditActiveCoords =
+              !communityMode &&
+              Boolean(onEditCoordinates) &&
+              puedeEditarCoordenadasAvistamientoCBLS(currentUser, activeSighting);
             const fieldPhotoSrc =
               activeSighting.fotoTemporal ||
               activeSighting.photoUrl ||
@@ -940,7 +1051,7 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                   alt={activeLabels.commonName}
                   scientificName={activeLabels.scientificName}
                   title={activeLabels.commonName}
-                  subtitle={`${activeSighting.locality} · ${activeSighting.observedDate}`}
+                  subtitle={`${activeVis.localityLabel} · ${activeSighting.observedDate}`}
                   onDownload={
                     canDownloadFieldPhoto && hasFieldPhoto
                       ? () => void handleDownloadActivePhoto(activeSighting, fieldPhotoSrc)
@@ -971,11 +1082,19 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                 </p>
 
                 <div>
-                  {activeSighting.enCbls === false && (
-                    <span className="mb-1.5 inline-block rounded border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
-                      {etiquetaRegistroExterno(activeSighting)}
-                    </span>
-                  )}
+                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                    {activeSighting.enCbls === false && (
+                      <span className="inline-block rounded border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                        {etiquetaRegistroExterno(activeSighting)}
+                      </span>
+                    )}
+                    {activeVis.isHidden && (
+                      <span className="inline-flex items-center gap-1 rounded border border-amber-400/55 bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                        <Shield className="h-3 w-3 text-amber-300" />
+                        Ubicación protegida (~{activeVis.radiusKm} km)
+                      </span>
+                    )}
+                  </div>
                   <h3 className="text-xl font-semibold text-foreground">
                     {activeLabels.commonName}
                   </h3>
@@ -987,13 +1106,17 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                 <div className="space-y-1.5 border-t border-border pt-3 text-xs text-foreground/90">
                   <p>
                     <span className="text-muted">Localidad:</span>{' '}
-                    {activeSighting.locality}
+                    {activeVis.localityLabel}
                   </p>
                   <p className="font-mono">
                     <span className="font-sans text-muted">Coordenadas:</span>{' '}
-                    {activeSighting.latitude.toFixed(6)}° N,{' '}
-                    {activeSighting.longitude.toFixed(6)}° W
+                    {activeVis.coordsLabel}
                   </p>
+                  {activeVis.isHidden && activeVis.canSeeExact && (
+                    <p className="rounded-md border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-100/90">
+                      Protección activa: terceros solo ven un radio aproximado de ~{activeVis.radiusKm} km. Tú ves el punto exacto por tu rol autorizado.
+                    </p>
+                  )}
                   <p className="font-mono">
                     <span className="font-sans text-muted">Altitud:</span>{' '}
                     {activeSighting.elevationM} m s.n.m.
@@ -1129,74 +1252,133 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                       <ArrowUpRight className="h-4 w-4" />
                     </Button>
                   )}
-                  <Button
-                    tone="primary"
-                    onClick={() => {
-                      const cleanAlt =
-                        normalizarAltitudCBLS(activeSighting.elevationM) ??
-                        estimateCblsElevationFromCoords(
-                          activeSighting.latitude,
-                          activeSighting.longitude,
-                        );
-                      const resolvedZone =
-                        activeSighting.holdridgeZone ||
-                        estimarHoldridgeIdPorAltitudCBLS(cleanAlt);
-                      const resolvedCanton =
-                        activeSighting.canton ||
-                        inferirCantonPorCoordsCBLS(
-                          activeSighting.latitude,
-                          activeSighting.longitude,
-                        );
-                      setPuntoMapaActualCBLS({
-                        lat: activeSighting.latitude,
-                        lng: activeSighting.longitude,
-                        altitud: cleanAlt,
-                        zonaVida: resolvedZone,
-                        canton: resolvedCanton,
-                        localidad: activeSighting.locality,
-                        fuenteElevacion: 'modelo',
-                      });
-                      onRegisterAtPoint({
-                        latitude: activeSighting.latitude,
-                        longitude: activeSighting.longitude,
-                        elevationM: cleanAlt,
-                        holdridgeZone: resolvedZone,
-                        canton: resolvedCanton,
-                        localityHint: activeSighting.locality,
-                      });
-                    }}
-                    className="flex-1"
-                  >
-                    <Plus className="h-4 w-4" />
-                    Nuevo en sitio
-                  </Button>
+                  {!activeVis.showBlurredOnly && (
+                    <Button
+                      tone="primary"
+                      onClick={() => {
+                        const cleanAlt =
+                          normalizarAltitudCBLS(activeSighting.elevationM) ??
+                          estimateCblsElevationFromCoords(
+                            activeSighting.latitude,
+                            activeSighting.longitude,
+                          );
+                        const resolvedZone =
+                          activeSighting.holdridgeZone ||
+                          estimarHoldridgeIdPorAltitudCBLS(cleanAlt);
+                        const resolvedCanton =
+                          activeSighting.canton ||
+                          inferirCantonPorCoordsCBLS(
+                            activeSighting.latitude,
+                            activeSighting.longitude,
+                          );
+                        setPuntoMapaActualCBLS({
+                          lat: activeSighting.latitude,
+                          lng: activeSighting.longitude,
+                          altitud: cleanAlt,
+                          zonaVida: resolvedZone,
+                          canton: resolvedCanton,
+                          localidad: activeSighting.locality,
+                          fuenteElevacion: 'modelo',
+                        });
+                        onRegisterAtPoint({
+                          latitude: activeSighting.latitude,
+                          longitude: activeSighting.longitude,
+                          elevationM: cleanAlt,
+                          holdridgeZone: resolvedZone,
+                          canton: resolvedCanton,
+                          localityHint: activeSighting.locality,
+                        });
+                      }}
+                      className="flex-1"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Nuevo en sitio
+                    </Button>
+                  )}
                 </div>
 
-                {(currentUser?.isAdmin ||
-                  puedeEliminarAvistamientosCBLS(currentUser)) && (
-                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-                    {currentUser?.isAdmin && (
+                {(canEditActiveCoords ||
+                  (canProtectLocation && Boolean(onToggleLocationPrivacy))) && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                    {canEditActiveCoords && onEditCoordinates && (
                       <Button
                         tone="secondary"
-                        onClick={() => onEditSighting(activeSighting)}
+                        onClick={() => onEditCoordinates(activeSighting)}
                         className="min-h-9 flex-1 text-xs"
                       >
-                        <Edit3 className="h-3.5 w-3.5" />
-                        Editar avistamiento
+                        <MapPin className="h-3.5 w-3.5 text-emerald-300" />
+                        Editar coords
                       </Button>
                     )}
-                    {puedeEliminarAvistamientosCBLS(currentUser) && (
+                    {canProtectLocation && onToggleLocationPrivacy && (
                       <Button
-                        tone="coral"
-                        onClick={() => void onDeleteSighting(activeSighting.id)}
-                        className="min-h-9 flex-1 text-xs"
+                        tone="quiet"
+                        disabled={togglingPrivacyId === activeSighting.id}
+                        onClick={async () => {
+                          setTogglingPrivacyId(activeSighting.id);
+                          const res = await onToggleLocationPrivacy(
+                            activeSighting,
+                            !activeVis.isHidden,
+                          );
+                          setTogglingPrivacyId(null);
+                          if (!res.ok && res.error) {
+                            setDownloadFeedback(res.error);
+                          } else {
+                            setDownloadFeedback(
+                              !activeVis.isHidden
+                                ? 'Ubicación exacta protegida: terceros solo verán un radio aprox. de ~1 km.'
+                                : 'Protección de ubicación desactivada: coordenadas visibles normalmente.',
+                            );
+                          }
+                        }}
+                        className={`min-h-9 flex-1 border text-xs ${
+                          activeVis.isHidden
+                            ? 'border-amber-400/55 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
+                            : 'border-emerald-500/35 bg-[#071711] text-emerald-100 hover:border-amber-400/50 hover:text-amber-100'
+                        }`}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Eliminar avistamiento
+                        {activeVis.isHidden ? (
+                          <>
+                            <Eye className="h-3.5 w-3.5 text-amber-300" />
+                            Mostrar exacta
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5 text-amber-300" />
+                            Ocultar (1 km)
+                          </>
+                        )}
                       </Button>
                     )}
                   </div>
                 )}
+
+                {!communityMode &&
+                  (currentUser?.isAdmin ||
+                    puedeEliminarAvistamientosCBLS(currentUser)) && (
+                    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
+                      {currentUser?.isAdmin && (
+                        <Button
+                          tone="secondary"
+                          onClick={() => onEditSighting(activeSighting)}
+                          className="min-h-9 flex-1 text-xs"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          Editar avistamiento
+                        </Button>
+                      )}
+                      {puedeEliminarAvistamientosCBLS(currentUser) && (
+                        <Button
+                          tone="coral"
+                          onClick={() => void onDeleteSighting(activeSighting.id)}
+                          className="min-h-9 flex-1 text-xs"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Eliminar avistamiento
+                        </Button>
+                      )}
+                    </div>
+                  )}
               </div>
             </Surface>
             );

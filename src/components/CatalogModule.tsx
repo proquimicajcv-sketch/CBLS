@@ -16,6 +16,7 @@ import {
   Plus,
   Search,
   Share2,
+  Shield,
   Sprout,
   Square,
   Trash2,
@@ -70,6 +71,10 @@ import {
   type HabitatQuickFilterId,
 } from '../utils/fieldGuide';
 import { idbGetMediaCapture } from '../utils/indexedDb';
+import {
+  obtenerCoordenadasVisiblesCBLS,
+  puedeEditarCoordenadasAvistamientoCBLS,
+} from '../utils/locationPrivacy';
 import { AdminPinModal } from './AdminPinModal';
 import {
   Button,
@@ -98,6 +103,7 @@ interface CatalogModuleProps {
   onDeleteSpecies: (id: string) => Promise<boolean> | void;
   onQuickSighting: (speciesId: string) => void;
   onEditSighting: (sighting: SightingEntry) => void;
+  onEditCoordinates?: (sighting: SightingEntry) => void;
   onDeleteSighting: (sightingId: string) => Promise<boolean> | void;
   onShareSighting?: (sighting: SightingEntry, species: SpeciesRecord | null) => void;
 }
@@ -183,6 +189,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   onDeleteSpecies,
   onQuickSighting,
   onEditSighting,
+  onEditCoordinates,
   onDeleteSighting,
   onShareSighting,
 }) => {
@@ -1103,16 +1110,21 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       ? 'Ficha botánica de referencia (Flora CBLS)'
                       : 'Ficha de referencia (Especie de muestra)'}
                   </p>
-                  {speciesSightings.length > 0 ? (
+                  {speciesSightings.length > 0 ? (() => {
+                    const latestVis = obtenerCoordenadasVisiblesCBLS(
+                      speciesSightings[0],
+                      currentUser,
+                      communityMode,
+                    );
+                    return (
                     <>
                       <p className="font-mono text-foreground/90">
                         Último avistamiento ({speciesSightings[0].observationMethod || 'En persona'}):{' '}
-                        {speciesSightings[0].latitude.toFixed(6)}° N,{' '}
-                        {speciesSightings[0].longitude.toFixed(6)}° W ·{' '}
+                        {latestVis.coordsLabel} ·{' '}
                         {speciesSightings[0].elevationM} m s.n.m.
                       </p>
                       <p className="text-foreground">
-                        Localidad registrada: {speciesSightings[0].locality} ·{' '}
+                        Localidad registrada: {latestVis.localityLabel} ·{' '}
                         <span className="text-secondary">
                           {getHoldridgeZoneInfo(speciesSightings[0].holdridgeZone).shortName}
                         </span>
@@ -1135,7 +1147,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                         Total en campo: {speciesSightings.length} avist. ({speciesTotalIndividuals} ind.)
                       </p>
                     </>
-                  ) : (
+                    );
+                  })() : (
                     <p className="leading-relaxed">
                       Sin ubicación inicial asignada (0 avistamientos · 0 individuos). Las coordenadas y reportes aparecerán únicamente cuando registres avistamientos reales (en persona, cámara trampa o reporte externo).
                     </p>
@@ -1224,6 +1237,15 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     const isAllyObs =
                       obsRol === ROLES_CBLS.ALIADO ||
                       si.brigadaUsuario === ALIADO_COMUNITARIO_LABEL;
+                    const vis = obtenerCoordenadasVisiblesCBLS(
+                      si,
+                      currentUser,
+                      communityMode,
+                    );
+                    const canEditCoords =
+                      !communityMode &&
+                      Boolean(onEditCoordinates) &&
+                      puedeEditarCoordenadasAvistamientoCBLS(currentUser, si);
                     return (
                       <div
                         key={si.id}
@@ -1250,6 +1272,12 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                                 Observación de campo
                               </span>
                             )}
+                            {vis.isHidden && (
+                              <span className="inline-flex items-center gap-1 rounded border border-amber-400/55 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                                <Shield className="h-3 w-3 text-amber-300" />
+                                Ubicación protegida (~{vis.radiusKm} km)
+                              </span>
+                            )}
                             <span className="rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-primary">
                               {si.observationMethod || 'En persona'}
                             </span>
@@ -1267,13 +1295,13 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                           </div>
                           <p className="text-foreground/90">
                             <MapPin className="mr-1 inline h-3.5 w-3.5 text-secondary" />
-                            {si.locality} ·{' '}
+                            {vis.localityLabel} ·{' '}
                             <span className="text-secondary">
                               {getHoldridgeZoneInfo(si.holdridgeZone).shortName}
                             </span>
                           </p>
                           <p className="font-mono text-[11px] text-muted">
-                            GPS: {si.latitude.toFixed(6)}° N, {si.longitude.toFixed(6)}° W · {si.elevationM} m s.n.m.
+                            GPS: {vis.coordsLabel} · {si.elevationM} m s.n.m.
                           </p>
                           {si.sourceDetail && (
                             <p className="text-muted">Fuente: {si.sourceDetail}</p>
@@ -1303,6 +1331,16 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                             >
                               <Share2 className="h-3.5 w-3.5" />
                               Compartir hallazgo
+                            </button>
+                          )}
+                          {canEditCoords && onEditCoordinates && (
+                            <button
+                              type="button"
+                              onClick={() => onEditCoordinates(si)}
+                              className="inline-flex items-center gap-1 rounded border border-emerald-500/35 bg-[#071711] px-2.5 py-1 text-xs font-medium text-emerald-200 hover:border-emerald-400/60 hover:bg-emerald-500/15"
+                            >
+                              <MapPin className="h-3.5 w-3.5" />
+                              Editar coords
                             </button>
                           )}
                           {isAdmin && (

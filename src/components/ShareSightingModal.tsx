@@ -80,11 +80,19 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
     sighting.fotoTemporal ||
     sighting.photoUrl ||
     (isPorIdentificar ? '' : species?.photoUrl || '');
-  const sectorLabel = isCbls
-    ? sighting.canton
-      ? `${sighting.locality} · ${sighting.canton}`
-      : sighting.locality
-    : normalizedSighting.sitioExterno || sighting.locality;
+  const isLocationProtected = sighting.ubicacionOculta === true;
+  const protectedRadiusKm = sighting.radioProteccionKm ?? 1;
+  const sectorLabel = isLocationProtected
+    ? `Área protegida (~${protectedRadiusKm} km) · ${
+        isCbls
+          ? sighting.canton || 'Corredor Biológico Los Santos'
+          : normalizedSighting.corredorNombre || 'Costa Rica'
+      }`
+    : isCbls
+      ? sighting.canton
+        ? `${sighting.locality} · ${sighting.canton}`
+        : sighting.locality
+      : normalizedSighting.sitioExterno || sighting.locality;
 
   const shareHeaderTitle = isCbls
     ? 'Bitácora CBLS — Corredor Biológico Los Santos'
