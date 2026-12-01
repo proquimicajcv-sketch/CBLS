@@ -377,13 +377,21 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
 
     const sp = speciesMap.get(chosenSpeciesId);
     const corrected = chosenSpeciesId !== sighting.speciesId;
+    const hadFieldPhoto = Boolean(
+      sighting.fotoTemporal ||
+        sighting.localPhotoId ||
+        sighting.photoUrl?.includes('cbls-sightings/'),
+    );
+    const photoFreedSuffix = hadFieldPhoto
+      ? ' (fotografía temporal liberada para ahorrar espacio).'
+      : '.';
     setFeedback({
       tone: 'ok',
       text: isPorId
-        ? `✓ Especie identificada como ${sp?.commonName || 'nueva especie'} y sellada como Verificado (foto de campo conservada).`
+        ? `✓ Especie identificada como ${sp?.commonName || 'nueva especie'} y sellada como Verificado${photoFreedSuffix}`
         : corrected
-          ? `✓ Especie corregida a ${sp?.commonName || 'nueva especie'} y sellada como Verificado (Grado Científico).`
-          : `✓ ${sp?.commonName || 'Avistamiento'} confirmado y sellado como Verificado (Grado Científico).`,
+          ? `✓ Especie corregida a ${sp?.commonName || 'nueva especie'} y sellada como Verificado (Grado Científico)${photoFreedSuffix}`
+          : `✓ ${sp?.commonName || 'Avistamiento'} confirmado y sellado como Verificado (Grado Científico)${photoFreedSuffix}`,
     });
     setExpandedId(null);
   };
@@ -920,7 +928,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                               : ''}{' '}
                             con fecha y hora de validación.
                             {hasFieldPhoto
-                              ? ' La fotografía de campo se conservará intacta.'
+                              ? ' Recuerda descargar la fotografía antes si deseas conservarla: al validar se eliminará automáticamente para ahorrar espacio.'
                               : ''}
                           </p>
                         </div>

@@ -36,6 +36,10 @@ import {
   estimateCblsElevationFromCoords,
   HOLDRIDGE_ZONES,
 } from '../utils/ecology';
+import {
+  comprimirFotoTemporalCBLS,
+  generarNombreFotoTemporalCBLS,
+} from '../utils/expressPhoto';
 import { idbGetMediaCapture } from '../utils/indexedDb';
 import {
   Button,
@@ -168,6 +172,10 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   const [removeExistingPhoto, setRemoveExistingPhoto] = useState<boolean>(false);
   const [removeExistingVideo, setRemoveExistingVideo] = useState<boolean>(false);
   const [removeExistingAudio, setRemoveExistingAudio] = useState<boolean>(false);
+  const [fotoTemporal, setFotoTemporal] = useState<string | null>(null);
+  const [fotoNombreArchivo, setFotoNombreArchivo] = useState<string | null>(null);
+  const [compressingPhoto, setCompressingPhoto] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
 
   // Offline MediaRecorder state
   const [isRecordingAudio, setIsRecordingAudio] = useState<boolean>(false);
@@ -269,6 +277,10 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     setRemoveExistingPhoto(false);
     setRemoveExistingVideo(false);
     setRemoveExistingAudio(false);
+    setFotoTemporal(editingSighting?.fotoTemporal || null);
+    setFotoNombreArchivo(editingSighting?.fotoNombreArchivo || null);
+    setCompressingPhoto(false);
+    setSaving(false);
     setSpeciesSearch('');
     setGpsStatus(null);
 
@@ -435,6 +447,21 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
     setPhotoFile(file);
     setPhotoPreviewUrl(URL.createObjectURL(file));
+    setFotoTemporal(null);
+    setFotoNombreArchivo(
+      generarNombreFotoTemporalCBLS(
+        file.name,
+        selectedSpecies?.commonName || 'avistamiento',
+      ),
+    );
+    setCompressingPhoto(true);
+    void comprimirFotoTemporalCBLS(file, 1280, 0.78)
+      .then((compressed) => {
+        setFotoTemporal(compressed);
+      })
+      .finally(() => {
+        setCompressingPhoto(false);
+      });
     e.target.value = '';
   };
 
@@ -578,7 +605,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   const isMortalityAlert =
     vitalStatus === 'Muerto / Atropellado' || vitalStatus === 'Herido / Rescate';
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) {
       onRequestUserSession();
@@ -588,79 +615,102 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       onRequestUserSession();
       return;
     }
-    if (!speciesId) return;
+    if (!speciesId || saving) return;
 
     if (isRecordingAudio) {
       stopActiveAudioRecording(true);
     }
 
-    const effectiveObserver = isEditing
-      ? observerName.trim() || editingSighting?.observer || currentUser.observerName
-      : currentUser.observerName;
+    setSaving(true);
+    try {
+      const effectiveObserver = isEditing
+        ? observerName.trim() || editingSighting?.observer || currentUser.observerName
+        : currentUser.observerName;
 
-    const parsedAccuracy = Number(gpsAccuracyM);
-    const validAccuracy =
-      gpsAccuracyM.trim() !== '' && Number.isFinite(parsedAccuracy) && parsedAccuracy >= 1
-        ? Math.min(5000, Math.round(parsedAccuracy))
+      const parsedAccuracy = Number(gpsAccuracyM);
+      const validAccuracy =
+        gpsAccuracyM.trim() !== '' && Number.isFinite(parsedAccuracy) && parsedAccuracy >= 1
+          ? Math.min(5000, Math.round(parsedAccuracy))
+          : undefined;
+
+      const resolvedCorredor = enCbls
+        ? NOMBRE_CORREDOR_CBLS
+        : corredorNombre.trim() || 'Otro corredor de Costa Rica';
+      const resolvedSitioExterno = enCbls ? '' : sitioExterno.trim();
+      const resolvedLocality = enCbls
+        ? locality.trim() || 'Sector Corredor Biológico Los Santos'
+        : locality.trim() || resolvedSitioExterno || resolvedCorredor;
+
+      let resolvedFotoTemporal: string | undefined = removeExistingPhoto
+        ? undefined
+        : fotoTemporal || undefined;
+      if (photoFile && !resolvedFotoTemporal) {
+        resolvedFotoTemporal =
+          (await comprimirFotoTemporalCBLS(photoFile, 1280, 0.78)) || undefined;
+      }
+      const resolvedFotoNombreArchivo = resolvedFotoTemporal
+        ? fotoNombreArchivo ||
+          generarNombreFotoTemporalCBLS(
+            photoFile?.name,
+            selectedSpecies?.commonName || 'avistamiento',
+          )
         : undefined;
 
-    const resolvedCorredor = enCbls
-      ? NOMBRE_CORREDOR_CBLS
-      : corredorNombre.trim() || 'Otro corredor de Costa Rica';
-    const resolvedSitioExterno = enCbls ? '' : sitioExterno.trim();
-    const resolvedLocality = enCbls
-      ? locality.trim() || 'Sector Corredor Biológico Los Santos'
-      : locality.trim() || resolvedSitioExterno || resolvedCorredor;
-
-    void onSave(
-      {
-        speciesId,
-        individualCount,
-        observationMethod,
-        sourceDetail: sourceDetail.trim() || undefined,
-        vitalStatus,
-        mortality: isMortalityAlert
-          ? {
-              cause: mortalityCause,
-              roadType: mortalityRoadType,
-              siteAction: mortalitySiteAction,
-            }
-          : undefined,
-        enCbls,
-        corredorNombre: resolvedCorredor,
-        sitioExterno: resolvedSitioExterno || undefined,
-        canton: enCbls ? canton : undefined,
-        gpsAccuracyM: validAccuracy,
-        idCertainty,
-        demography:
-          selectedDemography.length > 0 ? selectedDemography.join(', ') : undefined,
-        behavior: selectedBehavior.length > 0 ? selectedBehavior.join(', ') : undefined,
-        observedDate,
-        observedTime,
-        observer: effectiveObserver,
-        latitude,
-        longitude,
-        elevationM,
-        locality: resolvedLocality,
-        holdridgeZone,
-        microhabitat: microhabitat.trim() || 'Observación directa en transecto',
-        notes: notes.trim() || undefined,
-        weatherCondition,
-        photoUrl: photoUrl.trim() || undefined,
-        videoUrl: videoUrl.trim() || undefined,
-        audioUrl: audioUrl.trim() || undefined,
-      },
-      {
-        photoFile,
-        videoFile,
-        audioBlob,
-        audioMimeType,
-        removeExistingPhoto,
-        removeExistingVideo,
-        removeExistingAudio,
-      },
-    );
-    onClose();
+      await onSave(
+        {
+          speciesId,
+          individualCount,
+          observationMethod,
+          sourceDetail: sourceDetail.trim() || undefined,
+          vitalStatus,
+          mortality: isMortalityAlert
+            ? {
+                cause: mortalityCause,
+                roadType: mortalityRoadType,
+                siteAction: mortalitySiteAction,
+              }
+            : undefined,
+          enCbls,
+          corredorNombre: resolvedCorredor,
+          sitioExterno: resolvedSitioExterno || undefined,
+          canton: enCbls ? canton : undefined,
+          gpsAccuracyM: validAccuracy,
+          idCertainty,
+          demography:
+            selectedDemography.length > 0 ? selectedDemography.join(', ') : undefined,
+          behavior: selectedBehavior.length > 0 ? selectedBehavior.join(', ') : undefined,
+          observedDate,
+          observedTime,
+          observer: effectiveObserver,
+          latitude,
+          longitude,
+          elevationM,
+          locality: resolvedLocality,
+          holdridgeZone,
+          microhabitat: microhabitat.trim() || 'Observación directa en transecto',
+          notes: notes.trim() || undefined,
+          weatherCondition,
+          photoUrl: photoUrl.trim() || undefined,
+          videoUrl: videoUrl.trim() || undefined,
+          audioUrl: audioUrl.trim() || undefined,
+          modoCaptura: editingSighting?.modoCaptura || 'completo',
+          fotoTemporal: resolvedFotoTemporal,
+          fotoNombreArchivo: resolvedFotoNombreArchivo,
+        },
+        {
+          photoFile,
+          videoFile,
+          audioBlob,
+          audioMimeType,
+          removeExistingPhoto,
+          removeExistingVideo,
+          removeExistingAudio,
+        },
+      );
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -1362,14 +1412,19 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                   <span className="text-xs font-medium text-foreground">
                     Fotografía de campo
                   </span>
-                  {(photoFile || (existingLocalPhotoPreview && !removeExistingPhoto)) && (
+                  {(photoFile ||
+                    ((existingLocalPhotoPreview || editingSighting?.fotoTemporal) &&
+                      !removeExistingPhoto)) && (
                     <button
                       type="button"
                       onClick={() => {
                         if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
                         setPhotoFile(null);
                         setPhotoPreviewUrl(null);
-                        if (existingLocalPhotoPreview) {
+                        setFotoTemporal(null);
+                        setFotoNombreArchivo(null);
+                        setCompressingPhoto(false);
+                        if (existingLocalPhotoPreview || editingSighting?.fotoTemporal) {
                           setRemoveExistingPhoto(true);
                         }
                       }}
@@ -1421,22 +1476,27 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                       className="h-36 w-full rounded-md border border-border"
                     />
                     <p className="truncate font-mono text-[11px] text-secondary">
-                      {photoFile.name} · {formatSize(photoFile.size)}
+                      {compressingPhoto
+                        ? 'Optimizando fotografía para Curaduría y descarga…'
+                        : `${fotoNombreArchivo || photoFile.name} · ${formatSize(photoFile.size)}`}
+                    </p>
+                    <p className="text-[11px] leading-snug text-emerald-300/75">
+                      Disponible para descarga por curadores y se elimina automáticamente al validarse para no ocupar espacio.
                     </p>
                   </div>
                 ) : (
-                  existingLocalPhotoPreview &&
+                  (existingLocalPhotoPreview || editingSighting?.fotoTemporal) &&
                   !removeExistingPhoto && (
                     <div className="space-y-1.5 pt-1">
                       <SpecimenImage
-                        src={existingLocalPhotoPreview}
-                        alt="Fotografía local guardada en este avistamiento"
+                        src={existingLocalPhotoPreview || editingSighting?.fotoTemporal}
+                        alt="Fotografía temporal guardada en este avistamiento"
                         scientificName="Registro de campo"
-                        title="Fotografía local del avistamiento"
+                        title="Fotografía temporal del avistamiento"
                         className="h-36 w-full rounded-md border border-border"
                       />
                       <p className="truncate font-mono text-[11px] text-secondary">
-                        Foto local guardada en el dispositivo
+                        Foto temporal lista para Curaduría (se libera al validarse)
                       </p>
                     </div>
                   )
@@ -1788,11 +1848,21 @@ export const SightingModal: React.FC<SightingModalProps> = ({
             <Button
               tone="primary"
               type="submit"
-              disabled={!speciesId || !currentUser || (isEditing && !currentUser.isAdmin)}
+              disabled={
+                !speciesId ||
+                !currentUser ||
+                (isEditing && !currentUser.isAdmin) ||
+                compressingPhoto ||
+                saving
+              }
             >
-              {isEditing
-                ? 'Guardar cambios del avistamiento'
-                : 'Guardar avistamiento en bitácora'}
+              {saving
+                ? 'Guardando…'
+                : compressingPhoto
+                  ? 'Preparando fotografía…'
+                  : isEditing
+                    ? 'Guardar cambios del avistamiento'
+                    : 'Guardar avistamiento en bitácora'}
             </Button>
           </div>
         </form>

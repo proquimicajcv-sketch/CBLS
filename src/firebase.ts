@@ -7,7 +7,13 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
 } from 'firebase/firestore';
-import { getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage';
+import {
+  deleteObject,
+  getDownloadURL,
+  getStorage,
+  ref,
+  uploadBytes,
+} from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 import type {
   BrigadistaProfile,
@@ -429,6 +435,18 @@ export async function uploadSightingMediaCapture(
     // Firebase Storage bucket may not allow unauthenticated uploads;
     // keep binary media safely stored in IndexedDB without blocking Firestore text/GPS sync.
     return null;
+  }
+}
+
+export async function deleteSightingStoragePhotoIfOwned(
+  photoUrl?: string | null,
+): Promise<void> {
+  if (!photoUrl || !photoUrl.includes('cbls-sightings/')) return;
+  try {
+    const storageRef = ref(storage, photoUrl);
+    await deleteObject(storageRef);
+  } catch {
+    // Ignore if already deleted, local-only, or bucket permissions disallow delete
   }
 }
 

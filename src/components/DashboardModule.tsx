@@ -981,7 +981,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                               </span>
                             )}
                             <span>· {obs.weatherCondition}</span>
-                            {(obs.photoUrl || obs.localPhotoId) && (
+                            {(obs.fotoTemporal || obs.photoUrl || obs.localPhotoId) && (
                               <Camera className="h-3 w-3 text-secondary" />
                             )}
                             {(obs.videoUrl || obs.localVideoId) && (

@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import {
   db,
+  deleteSightingStoragePhotoIfOwned,
   handleFirestoreError,
   OperationType,
   sanitizeFirestoreId,
@@ -64,7 +65,9 @@ import {
   verificarPinAutorizadoEspeciesCBLS,
 } from '../utils/brigadistas';
 import {
+  comprimirFotoTemporalCBLS,
   esAvistamientoPorIdentificar,
+  generarNombreFotoTemporalCBLS,
   UNIDENTIFIED_SPECIES_ID,
 } from '../utils/expressPhoto';
 import {
@@ -85,6 +88,7 @@ import {
   idbGetAllSightings,
   idbGetAllSpecies,
   idbGetAllSyncLogs,
+  idbGetMediaBySighting,
   idbGetMediaCapture,
   idbRemoveOutboxItem,
   idbReplaceAll,
@@ -108,6 +112,15 @@ export interface SightingMediaInput {
   removeExistingPhoto?: boolean;
   removeExistingVideo?: boolean;
   removeExistingAudio?: boolean;
+}
+
+function stripPhotoFromMediaSummary(summary?: string): string | undefined {
+  if (!summary) return undefined;
+  const remaining = summary
+    .split(' + ')
+    .map((part) => part.trim())
+    .filter((part) => part && !part.toLowerCase().startsWith('foto'));
+  return remaining.length > 0 ? remaining.join(' + ') : undefined;
 }
 
 function mergePendingSpecies(
@@ -325,6 +338,7 @@ export function useCblsStore() {
 
   const syncInFlightRef = useRef<Promise<number> | null>(null);
   const migrationRanRef = useRef(false);
+  const cleanedVerifiedPhotosRef = useRef<Set<string>>(new Set());
   const idbMirrorReadyRef = useRef(false);
   const initialIdbPromiseRef = useRef<Promise<{
     species: SpeciesRecord[];
@@ -786,6 +800,33 @@ export function useCblsStore() {
         const merged = mergePendingSightings(items, outboxRef.current);
         setSightings(merged);
         syncIdbMirror({ sightings: merged });
+
+        // Auto-free temporary photo blobs from local IndexedDB on any device once a sighting is verified
+        const verifiedWithoutPhoto = items.filter(
+          (s) =>
+            esAvistamientoVerificado(s) &&
+            !s.fotoTemporal &&
+            !s.localPhotoId &&
+            !cleanedVerifiedPhotosRef.current.has(s.id),
+        );
+        if (verifiedWithoutPhoto.length > 0) {
+          void (async () => {
+            let freedAny = false;
+            for (const s of verifiedWithoutPhoto) {
+              cleanedVerifiedPhotosRef.current.add(s.id);
+              const caps = await idbGetMediaBySighting(s.id).catch(() => []);
+              for (const cap of caps) {
+                if (cap.kind === 'photo') {
+                  await idbDeleteMediaCapture(cap.id).catch(() => undefined);
+                  freedAny = true;
+                }
+              }
+            }
+            if (freedAny) {
+              void refreshMediaStats();
+            }
+          })();
+        }
       },
       (error) => {
         try {
@@ -888,6 +929,7 @@ export function useCblsStore() {
     syncIdbMirror,
     migrateLegacyLocalRecordsIfNeeded,
     syncOfflineOutboxToFirebase,
+    refreshMediaStats,
   ]);
 
   // Trigger legacy migration immediately if user logs in as admin after initial load
@@ -1727,6 +1769,8 @@ export function useCblsStore() {
       let localPhotoId: string | undefined;
       let localVideoId: string | undefined;
       let localAudioId: string | undefined;
+      let resolvedFotoTemporal = cleanEntry.fotoTemporal;
+      let resolvedFotoNombreArchivo = cleanEntry.fotoNombreArchivo;
       const summaryParts: string[] = [];
 
       // Persist captured photo/video/audio Blob directly in IndexedDB BEFORE network attempts
@@ -1744,6 +1788,19 @@ export function useCblsStore() {
         };
         await idbSaveMediaCapture(photoCap);
         summaryParts.push(`Foto (${formatMb(photoCap.sizeBytes)})`);
+
+        if (!resolvedFotoTemporal) {
+          resolvedFotoTemporal =
+            (await comprimirFotoTemporalCBLS(mediaInput.photoFile, 1280, 0.78)) ||
+            undefined;
+        }
+        if (resolvedFotoTemporal && !resolvedFotoNombreArchivo) {
+          const spHint = species.find((s) => s.id === cleanEntry.speciesId)?.commonName;
+          resolvedFotoNombreArchivo = generarNombreFotoTemporalCBLS(
+            mediaInput.photoFile.name,
+            spHint || cleanEntry.nombreComun || 'hallazgo',
+          );
+        }
       }
 
       if (mediaInput?.videoFile) {
@@ -1811,6 +1868,8 @@ export function useCblsStore() {
 
       const basePayload = toFirestoreSightingPayload({
         ...cleanEntry,
+        fotoTemporal: resolvedFotoTemporal,
+        fotoNombreArchivo: resolvedFotoNombreArchivo,
         brigadaUsuario: resolvedBrigada,
         rolObservador: resolvedRolObservador,
         estadoValidacion:
@@ -2007,8 +2066,20 @@ export function useCblsStore() {
         ? undefined
         : existing.localAudioId;
 
-      if (mediaInput?.removeExistingPhoto && existing.localPhotoId) {
-        await idbDeleteMediaCapture(existing.localPhotoId).catch(() => undefined);
+      let nextFotoTemporal = mediaInput?.removeExistingPhoto
+        ? undefined
+        : cleanUpdates.fotoTemporal ?? existing.fotoTemporal;
+      let nextFotoNombreArchivo = mediaInput?.removeExistingPhoto
+        ? undefined
+        : cleanUpdates.fotoNombreArchivo ?? existing.fotoNombreArchivo;
+
+      if (mediaInput?.removeExistingPhoto) {
+        if (existing.localPhotoId) {
+          await idbDeleteMediaCapture(existing.localPhotoId).catch(() => undefined);
+        }
+        if (existing.photoUrl?.includes('cbls-sightings/')) {
+          void deleteSightingStoragePhotoIfOwned(existing.photoUrl);
+        }
       }
       if (mediaInput?.removeExistingVideo && existing.localVideoId) {
         await idbDeleteMediaCapture(existing.localVideoId).catch(() => undefined);
@@ -2033,6 +2104,19 @@ export function useCblsStore() {
           createdAt: nowIso,
         };
         await idbSaveMediaCapture(photoCap);
+
+        if (!cleanUpdates.fotoTemporal) {
+          nextFotoTemporal =
+            (await comprimirFotoTemporalCBLS(mediaInput.photoFile, 1280, 0.78)) ||
+            undefined;
+        }
+        if (nextFotoTemporal && !nextFotoNombreArchivo) {
+          const spHint = species.find((s) => s.id === cleanUpdates.speciesId)?.commonName;
+          nextFotoNombreArchivo = generarNombreFotoTemporalCBLS(
+            mediaInput.photoFile.name,
+            spHint || existing.nombreComun || 'hallazgo',
+          );
+        }
       }
 
       if (mediaInput?.videoFile) {
@@ -2094,6 +2178,8 @@ export function useCblsStore() {
         id: existing.id,
         occurrenceId: existing.occurrenceId,
         createdAt: existing.createdAt,
+        fotoTemporal: nextFotoTemporal,
+        fotoNombreArchivo: nextFotoNombreArchivo,
         localPhotoId: nextLocalPhotoId,
         localVideoId: nextLocalVideoId,
         localAudioId: nextLocalAudioId,
@@ -2572,18 +2658,53 @@ export function useCblsStore() {
         };
       }
 
+      const hadTemporaryPhoto = Boolean(
+        existing.fotoTemporal ||
+          existing.localPhotoId ||
+          existing.photoUrl?.includes('cbls-sightings/'),
+      );
+
+      // Free temporary local photo blobs from IndexedDB and Storage immediately on validation
+      if (existing.localPhotoId) {
+        await idbDeleteMediaCapture(existing.localPhotoId).catch(() => undefined);
+      }
+      const sightingMedia = await idbGetMediaBySighting(sightingId).catch(() => []);
+      for (const cap of sightingMedia) {
+        if (cap.kind === 'photo') {
+          await idbDeleteMediaCapture(cap.id).catch(() => undefined);
+        }
+      }
+      if (existing.photoUrl?.includes('cbls-sightings/')) {
+        void deleteSightingStoragePhotoIfOwned(existing.photoUrl);
+      }
+      cleanedVerifiedPhotosRef.current.add(sightingId);
+      void refreshMediaStats();
+
+      const preservedExternalPhotoUrl = existing.photoUrl?.includes('cbls-sightings/')
+        ? undefined
+        : existing.photoUrl;
+      const cleanedMediaSummary = stripPhotoFromMediaSummary(
+        existing.localMediaSummary,
+      );
+
       const payload = toFirestoreSightingPayload({
         ...validated,
-        fotoTemporal: existing.fotoTemporal,
-        fotoNombreArchivo: existing.fotoNombreArchivo,
+        fotoTemporal: undefined,
+        fotoNombreArchivo: undefined,
+        localPhotoId: undefined,
+        photoUrl: preservedExternalPhotoUrl,
+        localMediaSummary: cleanedMediaSummary,
       });
       const sp = confirmedSp || species.find((s) => s.id === payload.speciesId);
       const isOfflineNow = effectiveOffline || !navigator.onLine;
       const localEntry: SightingEntry = {
         ...payload,
         especieId: payload.speciesId,
-        fotoTemporal: existing.fotoTemporal ?? payload.fotoTemporal,
-        fotoNombreArchivo: existing.fotoNombreArchivo ?? payload.fotoNombreArchivo,
+        fotoTemporal: undefined,
+        fotoNombreArchivo: undefined,
+        localPhotoId: undefined,
+        photoUrl: preservedExternalPhotoUrl,
+        localMediaSummary: cleanedMediaSummary,
         synced: !isOfflineNow,
       };
 
@@ -2602,6 +2723,7 @@ export function useCblsStore() {
           : 'Especie confirmada',
         payload.especialidadCurador ? `Esp.: ${payload.especialidadCurador}` : '',
         payload.notaCurador ? `Nota: ${payload.notaCurador}` : '',
+        hadTemporaryPhoto ? 'Foto temporal liberada' : '',
       ].filter(Boolean);
 
       if (isOfflineNow) {
@@ -2620,13 +2742,16 @@ export function useCblsStore() {
           payload.validadoPor,
         );
         setStatusMessage(
-          `Validación guardada offline (${sp?.commonName || 'avistamiento'}). Se sincronizará al volver la señal.`,
+          `Validación guardada offline (${sp?.commonName || 'avistamiento'})${
+            hadTemporaryPhoto ? ' y fotografía temporal eliminada para ahorrar espacio' : ''
+          }. Se sincronizará al volver la señal.`,
         );
         return { ok: true };
       }
 
       try {
-        await setDoc(doc(db, 'sightings', payload.id), payload, { merge: true });
+        // Full document replace (no merge) physically removes fotoTemporal / localPhotoId from Firestore
+        await setDoc(doc(db, 'sightings', payload.id), payload);
         await appendCloudChangeLog(
           'Validó avistamiento',
           sp ? `${sp.commonName} (${sp.catalogCode})` : 'Avistamiento CBLS',
@@ -2634,7 +2759,9 @@ export function useCblsStore() {
           payload.validadoPor,
         );
         setStatusMessage(
-          `✓ Avistamiento sellado como Verificado (${sp?.commonName || 'Especie'}) por ${payload.validadoPor}.`,
+          `✓ Avistamiento sellado como Verificado (${sp?.commonName || 'Especie'}) por ${payload.validadoPor}${
+            hadTemporaryPhoto ? ' · Fotografía temporal eliminada para ahorrar espacio.' : '.'
+          }`,
         );
         return { ok: true };
       } catch (err) {
@@ -2653,7 +2780,14 @@ export function useCblsStore() {
         return { ok: true };
       }
     },
-    [sightings, species, effectiveOffline, enqueueOutbox, appendCloudChangeLog],
+    [
+      sightings,
+      species,
+      effectiveOffline,
+      enqueueOutbox,
+      appendCloudChangeLog,
+      refreshMediaStats,
+    ],
   );
 
   const userPermissions = useMemo(

@@ -883,7 +883,8 @@ export function asignarRolCuradorCBLS(
 
 /**
  * Valida o corrige taxonómicamente un avistamiento (solo Curador, Coordinador o Admin).
- * Preserva siempre la fotografía temporal tomada en campo (`fotoTemporal` y `fotoNombreArchivo`).
+ * Elimina la fotografía temporal de campo (`fotoTemporal`, `fotoNombreArchivo`, `localPhotoId`)
+ * al sellar Verificado para liberar espacio en Firestore e IndexedDB.
  */
 export function validarAvistamientoCBLS(
   avistamiento: SightingEntry,
@@ -936,8 +937,9 @@ export function validarAvistamientoCBLS(
     requiereCuraduria: false,
     nombreComun: nombreComunConfirmado || avistamiento.nombreComun,
     nombreCientifico: nombreCientificoConfirmado || avistamiento.nombreCientifico,
-    fotoTemporal: avistamiento.fotoTemporal,
-    fotoNombreArchivo: avistamiento.fotoNombreArchivo,
+    fotoTemporal: undefined,
+    fotoNombreArchivo: undefined,
+    localPhotoId: undefined,
     idCertainty: 'Confirmada en campo',
     estadoValidacion: ESTADOS_VALIDACION_CBLS.VERIFICADO,
     validadoPor: nombreValidador.trim().slice(0, 120),

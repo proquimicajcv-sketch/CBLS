@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   Edit3,
   FilePlus2,
   Leaf,
@@ -54,6 +55,10 @@ import {
   resolveRolForObserver,
   ROLES_CBLS,
 } from '../utils/brigadistas';
+import {
+  descargarFotoTemporalCBLS,
+  puedeDescargarFotoTemporalCBLS,
+} from '../utils/expressPhoto';
 import type { BrigadistaProfile } from '../types/cbls';
 import {
   ENCOUNTER_QUICK_FILTERS,
@@ -1122,7 +1127,10 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                           Notas de campo: {speciesSightings[0].notes}
                         </p>
                       )}
-                      <LocalSightingMediaPreview sighting={speciesSightings[0]} />
+                      <LocalSightingMediaPreview
+                        sighting={speciesSightings[0]}
+                        currentUser={currentUser}
+                      />
                       <p>
                         Total en campo: {speciesSightings.length} avist. ({speciesTotalIndividuals} ind.)
                       </p>
@@ -1279,7 +1287,10 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                             </p>
                           )}
                           {si.id !== speciesSightings[0]?.id && (
-                            <LocalSightingMediaPreview sighting={si} />
+                            <LocalSightingMediaPreview
+                              sighting={si}
+                              currentUser={currentUser}
+                            />
                           )}
                         </div>
 
@@ -2297,22 +2308,26 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   );
 };
 
-const LocalSightingMediaPreview: React.FC<{ sighting: SightingEntry }> = ({
-  sighting,
-}) => {
-  const [photoSrc, setPhotoSrc] = useState<string | null>(sighting.photoUrl || null);
+const LocalSightingMediaPreview: React.FC<{
+  sighting: SightingEntry;
+  currentUser?: UserSession | null;
+}> = ({ sighting, currentUser }) => {
+  const [photoSrc, setPhotoSrc] = useState<string | null>(
+    sighting.fotoTemporal || sighting.photoUrl || null,
+  );
   const [videoSrc, setVideoSrc] = useState<string | null>(sighting.videoUrl || null);
   const [audioSrc, setAudioSrc] = useState<string | null>(sighting.audioUrl || null);
+  const canDownloadPhoto = puedeDescargarFotoTemporalCBLS(currentUser);
 
   useEffect(() => {
     let active = true;
     const urlsToRevoke: string[] = [];
 
-    setPhotoSrc(sighting.photoUrl || null);
+    setPhotoSrc(sighting.fotoTemporal || sighting.photoUrl || null);
     setVideoSrc(sighting.videoUrl || null);
     setAudioSrc(sighting.audioUrl || null);
 
-    if (sighting.localPhotoId && !sighting.photoUrl) {
+    if (sighting.localPhotoId && !sighting.fotoTemporal && !sighting.photoUrl) {
       void idbGetMediaCapture(sighting.localPhotoId).then((cap) => {
         if (!active || !cap) return;
         const objUrl = URL.createObjectURL(cap.blob);
@@ -2343,6 +2358,7 @@ const LocalSightingMediaPreview: React.FC<{ sighting: SightingEntry }> = ({
     };
   }, [
     sighting.id,
+    sighting.fotoTemporal,
     sighting.photoUrl,
     sighting.videoUrl,
     sighting.audioUrl,
@@ -2424,14 +2440,39 @@ const LocalSightingMediaPreview: React.FC<{ sighting: SightingEntry }> = ({
       {(photoSrc || videoSrc) && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {photoSrc && (
-            <SpecimenImage
-              src={photoSrc}
-              alt="Evidencia fotográfica del avistamiento"
-              scientificName={sighting.locality || 'Registro de campo'}
-              title="Evidencia fotográfica del avistamiento"
-              subtitle={`${sighting.observedDate} · ${sighting.observer}`}
-              className="h-44 w-full rounded-md border border-border"
-            />
+            <div className="space-y-1.5">
+              <SpecimenImage
+                src={photoSrc}
+                alt="Evidencia fotográfica del avistamiento"
+                scientificName={sighting.locality || 'Registro de campo'}
+                title="Evidencia fotográfica del avistamiento"
+                subtitle={`${sighting.observedDate} · ${sighting.observer}`}
+                onDownload={
+                  canDownloadPhoto
+                    ? () =>
+                        void descargarFotoTemporalCBLS(
+                          sighting,
+                          currentUser,
+                          photoSrc,
+                        )
+                    : undefined
+                }
+                downloadLabel="Descargar foto"
+                className="h-44 w-full rounded-md border border-border"
+              />
+              {canDownloadPhoto && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void descargarFotoTemporalCBLS(sighting, currentUser, photoSrc)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded border border-emerald-500/40 bg-emerald-950/40 px-2 py-1 text-[11px] font-medium text-emerald-200 hover:border-emerald-400/70 hover:bg-emerald-900/50"
+                >
+                  <Download className="h-3 w-3 text-emerald-300" />
+                  Descargar foto de campo
+                </button>
+              )}
+            </div>
           )}
           {videoSrc && (
             <video

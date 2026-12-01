@@ -7,6 +7,7 @@ import {
   Check,
   Copy,
   Crosshair,
+  Download,
   Edit3,
   Globe2,
   Map as MapIcon,
@@ -36,8 +37,16 @@ import {
   TAXON_COLOR_MAP,
   TAXON_GROUPS,
 } from '../utils/ecology';
-import { puedeEliminarAvistamientosCBLS } from '../utils/brigadistas';
-import { obtenerNombreAvistamientoCBLS } from '../utils/expressPhoto';
+import {
+  esAvistamientoVerificado,
+  puedeEliminarAvistamientosCBLS,
+} from '../utils/brigadistas';
+import {
+  descargarFotoTemporalCBLS,
+  obtenerNombreAvistamientoCBLS,
+  puedeDescargarFotoTemporalCBLS,
+} from '../utils/expressPhoto';
+import { idbGetMediaCapture } from '../utils/indexedDb';
 import { Button, SpecimenImage, Surface } from './ui';
 
 interface GisMapModuleProps {
@@ -232,6 +241,13 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
   );
   const [probePoint, setProbePoint] = useState<ProbePoint | null>(null);
   const [copiedCoords, setCopiedCoords] = useState<boolean>(false);
+  const [localFieldPhotoUrl, setLocalFieldPhotoUrl] = useState<string | null>(null);
+  const [downloadFeedback, setDownloadFeedback] = useState<string | null>(null);
+
+  const canDownloadFieldPhoto = useMemo(
+    () => puedeDescargarFotoTemporalCBLS(currentUser),
+    [currentUser],
+  );
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -265,6 +281,59 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
     filteredSightings.find((s) => s.id === selectedSightingId) ??
     filteredSightings[0] ??
     null;
+
+  useEffect(() => {
+    let active = true;
+    let createdUrl: string | null = null;
+    setDownloadFeedback(null);
+
+    if (
+      activeSighting &&
+      !activeSighting.fotoTemporal &&
+      !activeSighting.photoUrl &&
+      activeSighting.localPhotoId
+    ) {
+      void idbGetMediaCapture(activeSighting.localPhotoId)
+        .then((cap) => {
+          if (!active || !cap?.blob) return;
+          createdUrl = URL.createObjectURL(cap.blob);
+          setLocalFieldPhotoUrl(createdUrl);
+        })
+        .catch(() => undefined);
+    } else {
+      setLocalFieldPhotoUrl(null);
+    }
+
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [
+    activeSighting?.id,
+    activeSighting?.fotoTemporal,
+    activeSighting?.photoUrl,
+    activeSighting?.localPhotoId,
+  ]);
+
+  const handleDownloadActivePhoto = useCallback(
+    async (sighting: SightingEntry, resolvedUrl?: string | null) => {
+      const res = await descargarFotoTemporalCBLS(
+        sighting,
+        currentUser,
+        resolvedUrl || localFieldPhotoUrl || null,
+      );
+      if (!res.ok) {
+        setDownloadFeedback(
+          res.error || 'No se pudo descargar la fotografía de campo.',
+        );
+        return;
+      }
+      setDownloadFeedback(
+        `Fotografía descargada (${res.fileName || 'foto_campo.jpg'}).`,
+      );
+    },
+    [currentUser, localFieldPhotoUrl],
+  );
   const activeSpecies = activeSighting
     ? speciesLookup[activeSighting.speciesId]
     : null;
@@ -798,9 +867,15 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
               activeSighting,
               activeSpecies,
             );
-            const activePhotoSrc =
+            const fieldPhotoSrc =
               activeSighting.fotoTemporal ||
               activeSighting.photoUrl ||
+              localFieldPhotoUrl ||
+              '';
+            const hasFieldPhoto = Boolean(fieldPhotoSrc);
+            const isVerified = esAvistamientoVerificado(activeSighting);
+            const activePhotoSrc =
+              fieldPhotoSrc ||
               (activeLabels.isPorIdentificar ? undefined : activeSpecies?.photoUrl);
             return (
             <Surface className="divide-y divide-border overflow-hidden">
@@ -811,6 +886,12 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                   scientificName={activeLabels.scientificName}
                   title={activeLabels.commonName}
                   subtitle={`${activeSighting.locality} · ${activeSighting.observedDate}`}
+                  onDownload={
+                    canDownloadFieldPhoto && hasFieldPhoto
+                      ? () => void handleDownloadActivePhoto(activeSighting, fieldPhotoSrc)
+                      : undefined
+                  }
+                  downloadLabel="Descargar foto"
                   className="h-full w-full"
                 />
               </div>
@@ -897,6 +978,50 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                   {activeSighting.localMediaSummary && (
                     <p className="font-mono text-[11px] text-secondary">
                       Evidencia local: {activeSighting.localMediaSummary}
+                    </p>
+                  )}
+
+                  {hasFieldPhoto && !isVerified && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-950/35 px-2.5 py-2 text-[11px] text-emerald-200/90">
+                      <span>
+                        Foto temporal de campo · Se eliminará automáticamente al validarse.
+                      </span>
+                      {canDownloadFieldPhoto && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleDownloadActivePhoto(activeSighting, fieldPhotoSrc)
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/30"
+                        >
+                          <Download className="h-3 w-3" />
+                          Descargar foto
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {hasFieldPhoto && isVerified && canDownloadFieldPhoto && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleDownloadActivePhoto(activeSighting, fieldPhotoSrc)
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-950/40 px-2.5 py-1 text-xs font-medium text-emerald-100 hover:border-emerald-400/70 hover:bg-emerald-900/50"
+                      >
+                        <Download className="h-3.5 w-3.5 text-emerald-300" />
+                        Descargar foto
+                      </button>
+                    </div>
+                  )}
+
+                  {downloadFeedback && (
+                    <p
+                      role="status"
+                      className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-200"
+                    >
+                      {downloadFeedback}
                     </p>
                   )}
 
