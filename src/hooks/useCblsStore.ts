@@ -59,6 +59,7 @@ import {
   restablecerPinUsuarioCBLS,
   ROLES_CBLS,
   validarAvistamientoCBLS,
+  verificarCodigoPropioEliminacionAvistamientoCBLS,
   verificarPermisoAccionCBLS,
   verificarPinAutorizadoEspeciesCBLS,
 } from '../utils/brigadistas';
@@ -2228,30 +2229,48 @@ export function useCblsStore() {
     ],
   );
 
-  // Delete field sighting (strictly requires explicit personal admin code)
+  // Delete field sighting (strictly restricted to Jorge C or ErikS with their own personal code, before or after approval)
   const deleteSighting = useCallback(
-    async (sightingId: string, overrideAdminCode?: string): Promise<boolean> => {
-      if (!isPersonalAdminCode(overrideAdminCode)) {
+    async (sightingId: string, overridePin?: string): Promise<boolean> => {
+      const authCheck = verificarCodigoPropioEliminacionAvistamientoCBLS(
+        overridePin,
+        userSessionRef.current,
+        brigadistasRef.current,
+      );
+      if (!authCheck.ok) {
         setStorageError(
-          'Código de seguridad inválido. Solo el código personal exclusivo del administrador puede eliminar avistamientos.',
+          authCheck.error ||
+            'Código de seguridad inválido. Solo Jorge C (Administrador) y ErikS (Coordinador General) pueden eliminar avistamientos con su propio código.',
         );
         return false;
       }
-      const authCheck = validateAccessCode(overrideAdminCode ?? '');
 
       const target = sightings.find((s) => s.id === sightingId);
-      const sp = target ? species.find((s) => s.id === target.speciesId) : undefined;
-      const targetLabel = sp
-        ? `${sp.commonName} (${sp.catalogCode})`
-        : target?.occurrenceId || sightingId;
+      const isPorId = target ? esAvistamientoPorIdentificar(target) : false;
+      const sp =
+        target && !isPorId
+          ? species.find((s) => s.id === target.speciesId)
+          : undefined;
+      const targetLabel = isPorId
+        ? 'Por identificar (Pendiente de curaduría)'
+        : sp
+          ? `${sp.commonName} (${sp.catalogCode})`
+          : target?.occurrenceId || sightingId;
+      const statusTag = target
+        ? esAvistamientoVerificado(target)
+          ? 'Verificado'
+          : 'Pendiente'
+        : '';
       const logDetails = target
-        ? `${target.individualCount} ind. · ${target.observedDate} · ${target.locality}`
+        ? `${target.individualCount} ind. · ${target.observedDate} · ${target.locality}${statusTag ? ` · ${statusTag}` : ''}`
         : undefined;
+      const actorName = authCheck.actorName || userSession?.observerName || 'Administrador';
 
       await idbDeleteSighting(sightingId).catch(() => undefined);
       await idbDeleteMediaBySighting(sightingId).catch(() => undefined);
       await idbRemoveOutboxItem(`outbox-si-${sightingId}`).catch(() => undefined);
       await idbRemoveOutboxItem(`outbox-si-upd-${sightingId}`).catch(() => undefined);
+      await idbRemoveOutboxItem(`outbox-si-val-${sightingId}`).catch(() => undefined);
 
       const remainingQueue = await idbGetAllOutboxItems().catch(() => outboxRef.current);
       outboxRef.current = remainingQueue;
@@ -2276,10 +2295,10 @@ export function useCblsStore() {
           'Eliminó avistamiento',
           targetLabel,
           logDetails,
-          authCheck.assignedName || userSession?.observerName,
+          actorName,
         );
         setStatusMessage(
-          'Avistamiento eliminado localmente. Se actualizará en Firebase al reconectar.',
+          `Avistamiento eliminado localmente por ${actorName}. Se actualizará en Firebase al reconectar.`,
         );
         return true;
       }
@@ -2290,9 +2309,11 @@ export function useCblsStore() {
           'Eliminó avistamiento',
           targetLabel,
           logDetails,
-          authCheck.assignedName || userSession?.observerName,
+          actorName,
         );
-        setStatusMessage('Avistamiento eliminado en tiempo real en todos los dispositivos.');
+        setStatusMessage(
+          `Avistamiento eliminado por ${actorName} en tiempo real en todos los dispositivos.`,
+        );
         return true;
       } catch (err) {
         console.warn('Eliminación de avistamiento encolada offline:', err);
@@ -2308,10 +2329,10 @@ export function useCblsStore() {
           'Eliminó avistamiento',
           targetLabel,
           logDetails,
-          authCheck.assignedName || userSession?.observerName,
+          actorName,
         );
         setStatusMessage(
-          'Eliminado localmente; se sincronizará con Firebase al recuperar conexión estable.',
+          `Eliminado localmente por ${actorName}; se sincronizará con Firebase al recuperar conexión estable.`,
         );
         return true;
       }

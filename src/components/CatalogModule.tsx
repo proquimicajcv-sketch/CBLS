@@ -50,6 +50,7 @@ import {
   aplicarPermisosEnInterfazCBLS,
   esAvistamientoVerificado,
   obtenerPermisosUsuarioCBLS,
+  puedeEliminarAvistamientosCBLS,
   resolveRolForObserver,
   ROLES_CBLS,
 } from '../utils/brigadistas';
@@ -188,6 +189,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     [currentUser],
   );
   const isAdmin = Boolean(currentUser?.isAdmin) && !communityMode;
+  const canDeleteSightings =
+    !communityMode && puedeEliminarAvistamientosCBLS(currentUser);
   const canAddSpecies = permisos.puedeAgregarEspecies && !communityMode;
   const canEditSpecies = permisos.puedeEditarEspecies && !communityMode;
   const canDeleteSpecies = permisos.puedeBorrarEspecies && !communityMode;
@@ -1292,24 +1295,25 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                             </button>
                           )}
                           {isAdmin && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => onEditSighting(si)}
-                                className="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-2.5 py-1 text-xs font-medium text-secondary hover:bg-secondary/20"
-                              >
-                                <Edit3 className="h-3.5 w-3.5" />
-                                Editar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void onDeleteSighting(si.id)}
-                                className="inline-flex items-center gap-1 rounded border border-coral/35 bg-coral/10 px-2.5 py-1 text-xs font-medium text-coral hover:bg-coral/20"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                Eliminar
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              onClick={() => onEditSighting(si)}
+                              className="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-2.5 py-1 text-xs font-medium text-secondary hover:bg-secondary/20"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                              Editar
+                            </button>
+                          )}
+                          {canDeleteSightings && (
+                            <button
+                              type="button"
+                              onClick={() => void onDeleteSighting(si.id)}
+                              title="Eliminar avistamiento con tu código personal"
+                              className="inline-flex items-center gap-1 rounded border border-coral/35 bg-coral/10 px-2.5 py-1 text-xs font-medium text-coral hover:bg-coral/20"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Eliminar
+                            </button>
                           )}
                         </div>
                       </div>

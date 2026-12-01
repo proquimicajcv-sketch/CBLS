@@ -45,6 +45,7 @@ import {
   esAvistamientoVerificado,
   formatBrigadaLabel,
   obtenerPermisosUsuarioCBLS,
+  puedeEliminarAvistamientosCBLS,
   resolveRolForObserver,
   ROLES_CBLS,
 } from '../utils/brigadistas';
@@ -1033,27 +1034,28 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                               Compartir
                             </button>
                             {currentUser?.isAdmin && !isCommunityMode && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => onEditSighting(obs)}
-                                  title="Editar avistamiento"
-                                  className="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-2 py-1 text-[11px] font-medium text-secondary hover:bg-secondary/20"
-                                >
-                                  <Edit3 className="h-3 w-3" />
-                                  Editar
-                                </button>
+                              <button
+                                type="button"
+                                onClick={() => onEditSighting(obs)}
+                                title="Editar avistamiento"
+                                className="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-2 py-1 text-[11px] font-medium text-secondary hover:bg-secondary/20"
+                              >
+                                <Edit3 className="h-3 w-3" />
+                                Editar
+                              </button>
+                            )}
+                            {puedeEliminarAvistamientosCBLS(currentUser) &&
+                              !isCommunityMode && (
                                 <button
                                   type="button"
                                   onClick={() => void onDeleteSighting(obs.id)}
-                                  title="Eliminar avistamiento (requiere código personal)"
+                                  title="Eliminar avistamiento (requiere tu código personal)"
                                   className="inline-flex items-center gap-1 rounded border border-coral/35 bg-coral/10 px-2 py-1 text-[11px] font-medium text-coral hover:bg-coral/20"
                                 >
                                   <Trash2 className="h-3 w-3" />
                                   Eliminar
                                 </button>
-                              </>
-                            )}
+                              )}
                           </div>
                         </div>
                       </div>

@@ -686,6 +686,137 @@ export function verificarPinAutorizadoEspeciesCBLS(
 }
 
 /**
+ * Determina si el usuario activo puede eliminar avistamientos (antes o después de ser aprobados).
+ * Restringido exclusivamente a Jorge C (Administrador) y ErikS (Coordinador General).
+ */
+export function puedeEliminarAvistamientosCBLS(
+  usuarioActivo: UsuarioPermisoInput,
+): boolean {
+  if (!usuarioActivo) return false;
+  if (
+    usuarioActivo.estadoAprobacion &&
+    usuarioActivo.estadoAprobacion !== ESTADOS_APROBACION_CBLS.APROBADO &&
+    !usuarioActivo.isAdmin
+  ) {
+    return false;
+  }
+
+  const nombre =
+    'nombre' in usuarioActivo && typeof usuarioActivo.nombre === 'string'
+      ? usuarioActivo.nombre
+      : 'observerName' in usuarioActivo &&
+          typeof usuarioActivo.observerName === 'string'
+        ? usuarioActivo.observerName
+        : '';
+
+  const key = normalizeBrigadistaKey(nombre);
+  const permisos = obtenerPermisosUsuarioCBLS(usuarioActivo);
+
+  if (permisos.rol === ROLES_CBLS.ADMIN || key === 'jorge c') {
+    return true;
+  }
+  if (permisos.rol === ROLES_CBLS.COORDINADOR && key === 'eriks') {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Valida que el PIN ingresado corresponda al código PROPIO del usuario activo autorizado
+ * (únicamente Jorge C o ErikS) para eliminar un avistamiento antes o después de validado.
+ */
+export function verificarCodigoPropioEliminacionAvistamientoCBLS(
+  rawPin: string | null | undefined,
+  usuarioActivo: UsuarioPermisoInput,
+  brigadistas: BrigadistaProfile[] = [],
+): {
+  ok: boolean;
+  actorName?: string;
+  rol?: RolBrigadista;
+  error?: string;
+} {
+  if (!puedeEliminarAvistamientosCBLS(usuarioActivo)) {
+    return {
+      ok: false,
+      error:
+        'Solo Jorge C (Administrador) y ErikS (Coordinador General) pueden eliminar avistamientos.',
+    };
+  }
+
+  const cleanPin = String(rawPin || '').trim();
+  if (!cleanPin) {
+    return {
+      ok: false,
+      error: 'Ingresa tu código personal para confirmar la eliminación.',
+    };
+  }
+
+  const nombre =
+    usuarioActivo && 'nombre' in usuarioActivo && typeof usuarioActivo.nombre === 'string'
+      ? usuarioActivo.nombre
+      : usuarioActivo &&
+          'observerName' in usuarioActivo &&
+          typeof usuarioActivo.observerName === 'string'
+        ? usuarioActivo.observerName
+        : '';
+
+  const key = normalizeBrigadistaKey(nombre);
+  const permisos = obtenerPermisosUsuarioCBLS(usuarioActivo);
+
+  // Jorge C (Administrador): debe usar su propio código personal de administrador
+  if (permisos.rol === ROLES_CBLS.ADMIN || key === 'jorge c') {
+    if (isPersonalAdminCode(cleanPin)) {
+      return { ok: true, actorName: 'Jorge C', rol: ROLES_CBLS.ADMIN };
+    }
+    const adminProfile = brigadistas.find(
+      (u) =>
+        normalizeBrigadistaKey(u.nombre) === 'jorge c' &&
+        u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
+    );
+    if (adminProfile?.pin && adminProfile.pin === cleanPin) {
+      return { ok: true, actorName: adminProfile.nombre, rol: ROLES_CBLS.ADMIN };
+    }
+    return {
+      ok: false,
+      error:
+        'Código incorrecto. Debes ingresar tu propio código personal de Jorge C.',
+    };
+  }
+
+  // ErikS (Coordinador General): debe usar su propio código personal de ErikS
+  if (key === 'eriks' && permisos.rol === ROLES_CBLS.COORDINADOR) {
+    const erikProfile =
+      brigadistas.find(
+        (u) =>
+          normalizeBrigadistaKey(u.nombre) === 'eriks' &&
+          u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
+      ) ||
+      getInitialBaseBrigadistas().find(
+        (u) => normalizeBrigadistaKey(u.nombre) === 'eriks',
+      );
+    const expectedErikPin = erikProfile?.pin || ERIKS_DEFAULT_PIN;
+    if (cleanPin === expectedErikPin) {
+      return {
+        ok: true,
+        actorName: erikProfile?.nombre || 'ErikS',
+        rol: ROLES_CBLS.COORDINADOR,
+      };
+    }
+    return {
+      ok: false,
+      error:
+        'Código incorrecto. Debes ingresar tu propio código personal de ErikS.',
+    };
+  }
+
+  return {
+    ok: false,
+    error:
+      'Solo Jorge C (Administrador) y ErikS (Coordinador General) pueden eliminar avistamientos.',
+  };
+}
+
+/**
  * Permite ÚNICAMENTE a Jorge C (Admin) o ErikS (Coordinador) designar o revocar
  * el rol de Curador Taxonómico a un integrante aprobado.
  */

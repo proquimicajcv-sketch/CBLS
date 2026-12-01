@@ -44,8 +44,11 @@ import {
   ALIADO_COMUNITARIO_LABEL,
   aplicarPermisosEnInterfazCBLS,
   COORDINADOR_GENERAL_LABEL,
+  esAvistamientoVerificado,
+  puedeEliminarAvistamientosCBLS,
   ROLES_CBLS,
 } from './utils/brigadistas';
+import { obtenerNombreAvistamientoCBLS } from './utils/expressPhoto';
 import {
   calcularRangoBrigadista,
   countSightingsForObserver,
@@ -199,25 +202,35 @@ export default function App() {
 
   const requestDeleteSighting = useCallback(
     (sightingId: string): Promise<boolean> => {
+      if (!puedeEliminarAvistamientosCBLS(store.userSession)) {
+        return Promise.resolve(false);
+      }
       const target = store.sightings.find((s) => s.id === sightingId);
       const sp = target
         ? store.species.find((s) => s.id === target.speciesId)
         : undefined;
-      const label = sp
-        ? `${sp.commonName} (${target?.observedDate ?? ''})`
-        : target?.occurrenceId || 'este avistamiento';
+      const nombre = target
+        ? obtenerNombreAvistamientoCBLS(target, sp).commonName
+        : 'este avistamiento';
+      const label = target
+        ? `${nombre}${target.observedDate ? ` (${target.observedDate})` : ''}`
+        : 'este avistamiento';
+      const statusLabel =
+        target && esAvistamientoVerificado(target)
+          ? 'verificado'
+          : 'pendiente de curaduría';
       return new Promise<boolean>((resolve) => {
         setPendingDelete({
           kind: 'sighting',
           id: sightingId,
           title: 'Autorizar Eliminación de Avistamiento',
-          description: `Vas a eliminar permanentemente el avistamiento de ${label} en todos los dispositivos`,
+          description: `Vas a eliminar permanentemente el avistamiento (${statusLabel}) de ${label} en todos los dispositivos`,
           confirmLabel: 'Eliminar avistamiento',
           resolve,
         });
       });
     },
-    [store.sightings, store.species],
+    [store.sightings, store.species, store.userSession],
   );
 
   const handleOpenSpeciesDetail = useCallback((speciesId: string) => {
@@ -789,6 +802,7 @@ export default function App() {
                 currentUser={store.userSession}
                 onValidateSighting={store.validateSighting}
                 onOpenSpeciesDetail={handleOpenSpeciesDetail}
+                onDeleteSighting={requestDeleteSighting}
               />
             )}
 
@@ -915,10 +929,16 @@ export default function App() {
           onStartExpress={() => handleOpenExpressSighting()}
         />
 
-        {/* Global Security Gate: Personal Admin (or Coordinator for species) Code Required */}
+        {/* Global Security Gate: Personal Code Required (Jorge C / ErikS) */}
         <AdminPinModal
           open={Boolean(pendingDelete)}
           allowCoordinator={pendingDelete?.kind === 'species'}
+          authMode={
+            pendingDelete?.kind === 'species'
+              ? 'species_delete'
+              : 'sighting_delete'
+          }
+          currentUser={store.userSession}
           brigadistas={store.brigadistas}
           title={pendingDelete?.title ?? 'Autorizar Eliminación'}
           actionDescription={

@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Trash2,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ import {
   esAvistamientoVerificado,
   formatBrigadaLabel,
   obtenerPermisosUsuarioCBLS,
+  puedeEliminarAvistamientosCBLS,
   resolveRolForObserver,
   ROLES_CBLS,
 } from '../utils/brigadistas';
@@ -53,6 +55,7 @@ interface CurationModuleProps {
     input: { especieIdConfirmada?: string | null; notaCurador?: string },
   ) => Promise<{ ok: boolean; error?: string }>;
   onOpenSpeciesDetail: (speciesId: string) => void;
+  onDeleteSighting?: (sightingId: string) => Promise<boolean> | void;
 }
 
 const SightingEvidenceThumb: React.FC<{
@@ -153,6 +156,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
   currentUser,
   onValidateSighting,
   onOpenSpeciesDetail,
+  onDeleteSighting,
 }) => {
   const permisos = useMemo(
     () => obtenerPermisosUsuarioCBLS(currentUser),
@@ -160,6 +164,10 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
   );
   const canDownloadFieldPhoto = useMemo(
     () => puedeDescargarFotoTemporalCBLS(currentUser),
+    [currentUser],
+  );
+  const canDeleteSighting = useMemo(
+    () => puedeEliminarAvistamientosCBLS(currentUser),
     [currentUser],
   );
 
@@ -216,6 +224,21 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
       tone: 'ok',
       text: `Fotografía descargada (${res.fileName || 'foto_campo.jpg'}).`,
     });
+  };
+
+  const handleDeleteSighting = async (sighting: SightingEntry) => {
+    if (!canDeleteSighting || !onDeleteSighting) return;
+    setFeedback(null);
+    const deleted = await onDeleteSighting(sighting.id);
+    if (deleted) {
+      if (expandedId === sighting.id) {
+        setExpandedId(null);
+      }
+      setFeedback({
+        tone: 'ok',
+        text: 'Avistamiento eliminado permanentemente en todos los dispositivos.',
+      });
+    }
   };
 
   const speciesMap = useMemo(
@@ -762,6 +785,18 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                       >
                         <Download className="h-3.5 w-3.5 text-emerald-300" />
                         Descargar foto
+                      </Button>
+                    )}
+                    {canDeleteSighting && onDeleteSighting && (
+                      <Button
+                        tone="coral"
+                        disabled={busy}
+                        onClick={() => void handleDeleteSighting(sighting)}
+                        title="Eliminar avistamiento con tu código personal"
+                        className="min-h-9 text-xs"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Eliminar
                       </Button>
                     )}
                   </div>

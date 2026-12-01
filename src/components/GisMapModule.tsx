@@ -36,6 +36,7 @@ import {
   TAXON_COLOR_MAP,
   TAXON_GROUPS,
 } from '../utils/ecology';
+import { puedeEliminarAvistamientosCBLS } from '../utils/brigadistas';
 import { obtenerNombreAvistamientoCBLS } from '../utils/expressPhoto';
 import { Button, SpecimenImage, Surface } from './ui';
 
@@ -966,24 +967,29 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                   </Button>
                 </div>
 
-                {currentUser?.isAdmin && (
+                {(currentUser?.isAdmin ||
+                  puedeEliminarAvistamientosCBLS(currentUser)) && (
                   <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-                    <Button
-                      tone="secondary"
-                      onClick={() => onEditSighting(activeSighting)}
-                      className="min-h-9 flex-1 text-xs"
-                    >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      Editar avistamiento
-                    </Button>
-                    <Button
-                      tone="coral"
-                      onClick={() => void onDeleteSighting(activeSighting.id)}
-                      className="min-h-9 flex-1 text-xs"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Eliminar avistamiento
-                    </Button>
+                    {currentUser?.isAdmin && (
+                      <Button
+                        tone="secondary"
+                        onClick={() => onEditSighting(activeSighting)}
+                        className="min-h-9 flex-1 text-xs"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        Editar avistamiento
+                      </Button>
+                    )}
+                    {puedeEliminarAvistamientosCBLS(currentUser) && (
+                      <Button
+                        tone="coral"
+                        onClick={() => void onDeleteSighting(activeSighting.id)}
+                        className="min-h-9 flex-1 text-xs"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Eliminar avistamiento
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
