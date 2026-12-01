@@ -138,6 +138,13 @@
         "localVideoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "localAudioId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "localMediaSummary": { "type": "string", "maxLength": 300 },
+        "nombreComun": { "type": "string", "maxLength": 160 },
+        "nombreCientifico": { "type": "string", "maxLength": 160 },
+        "esPorIdentificar": { "type": "boolean" },
+        "requiereCuraduria": { "type": "boolean" },
+        "modoCaptura": { "type": "string", "enum": ["express", "completo"] },
+        "fotoTemporal": { "type": "string", "maxLength": 520000 },
+        "fotoNombreArchivo": { "type": "string", "maxLength": 160 },
         "synced": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 64 }
       },

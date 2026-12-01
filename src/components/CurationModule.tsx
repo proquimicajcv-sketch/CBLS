@@ -2,9 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Award,
+  Camera,
   CheckCircle2,
   Clock,
+  Download,
   FileCheck2,
+  ImageOff,
   MapPin,
   Microscope,
   Mountain,
@@ -28,6 +31,13 @@ import {
   resolveRolForObserver,
   ROLES_CBLS,
 } from '../utils/brigadistas';
+import {
+  descargarFotoTemporalCBLS,
+  esAvistamientoPorIdentificar,
+  obtenerNombreAvistamientoCBLS,
+  puedeDescargarFotoTemporalCBLS,
+  UNIDENTIFIED_SPECIES_ID,
+} from '../utils/expressPhoto';
 import { idbGetMediaCapture } from '../utils/indexedDb';
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
@@ -48,13 +58,22 @@ interface CurationModuleProps {
 const SightingEvidenceThumb: React.FC<{
   sighting: SightingEntry;
   species?: SpeciesRecord;
-}> = ({ sighting, species }) => {
+  canDownloadPhoto: boolean;
+  onDownloadPhoto: (resolvedUrl: string) => void;
+  onResolvedPhotoChange?: (sightingId: string, url: string | null) => void;
+}> = ({
+  sighting,
+  species,
+  canDownloadPhoto,
+  onDownloadPhoto,
+  onResolvedPhotoChange,
+}) => {
   const [localUrl, setLocalUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     let createdUrl: string | null = null;
-    if (!sighting.photoUrl && sighting.localPhotoId) {
+    if (!sighting.fotoTemporal && !sighting.photoUrl && sighting.localPhotoId) {
       void idbGetMediaCapture(sighting.localPhotoId)
         .then((cap) => {
           if (!active || !cap?.blob) return;
@@ -69,13 +88,25 @@ const SightingEvidenceThumb: React.FC<{
       active = false;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [sighting.photoUrl, sighting.localPhotoId]);
+  }, [sighting.fotoTemporal, sighting.photoUrl, sighting.localPhotoId]);
 
-  const src = sighting.photoUrl || localUrl || species?.photoUrl || '';
-  if (!src) {
+  // Prioridad estricta: foto tomada en campo (fotoTemporal -> photoUrl -> local IndexedDB).
+  // NUNCA mostrar la foto de catálogo de otra especie como sustituto.
+  const fieldPhotoSrc = sighting.fotoTemporal || sighting.photoUrl || localUrl || '';
+  const { commonName, scientificName } = obtenerNombreAvistamientoCBLS(
+    sighting,
+    species,
+  );
+
+  useEffect(() => {
+    onResolvedPhotoChange?.(sighting.id, fieldPhotoSrc || null);
+  }, [sighting.id, fieldPhotoSrc, onResolvedPhotoChange]);
+
+  if (!fieldPhotoSrc) {
     return (
-      <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-xl border border-emerald-900/70 bg-[#05100c] text-[10px] text-emerald-300/60">
-        Sin foto
+      <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-emerald-900/70 bg-[#05100c] px-2 text-center text-[10px] leading-tight text-emerald-300/60">
+        <ImageOff className="h-4 w-4 text-emerald-400/45" />
+        <span>Sin fotografía adjunta</span>
       </div>
     );
   }
@@ -83,11 +114,13 @@ const SightingEvidenceThumb: React.FC<{
   return (
     <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-emerald-700/50 bg-[#05100c]">
       <SpecimenImage
-        src={src}
-        alt={species?.commonName || 'Avistamiento en revisión'}
-        scientificName={species?.scientificName || ''}
-        title={species?.commonName || 'Avistamiento en revisión'}
+        src={fieldPhotoSrc}
+        alt={commonName}
+        scientificName={scientificName}
+        title={commonName}
         subtitle={`${sighting.locality} · ${sighting.observedDate}`}
+        onDownload={canDownloadPhoto ? () => onDownloadPhoto(fieldPhotoSrc) : undefined}
+        downloadLabel="Descargar foto"
         className="h-full w-full"
       />
     </div>
@@ -96,6 +129,8 @@ const SightingEvidenceThumb: React.FC<{
 
 function isPriorityUncertain(sighting: SightingEntry, sp?: SpeciesRecord): boolean {
   if (
+    esAvistamientoPorIdentificar(sighting, sp) ||
+    sighting.requiereCuraduria === true ||
     sighting.idCertainty === 'Requiere revisión curatorial' ||
     sighting.idCertainty === 'Solo género / familia'
   ) {
@@ -123,6 +158,10 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
     () => obtenerPermisosUsuarioCBLS(currentUser),
     [currentUser],
   );
+  const canDownloadFieldPhoto = useMemo(
+    () => puedeDescargarFotoTemporalCBLS(currentUser),
+    [currentUser],
+  );
 
   const [queueFilter, setQueueFilter] = useState<CurationQueueFilter>('pendientes');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -132,11 +171,52 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
   >({});
   const [speciesPickerQuery, setSpeciesPickerQuery] = useState<string>('');
   const [noteBySighting, setNoteBySighting] = useState<Record<string, string>>({});
+  const [resolvedFieldPhotos, setResolvedFieldPhotos] = useState<
+    Record<string, string>
+  >({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     tone: 'ok' | 'err';
     text: string;
   } | null>(null);
+
+  const handleResolvedPhotoChange = React.useCallback(
+    (sightingId: string, url: string | null) => {
+      setResolvedFieldPhotos((prev) => {
+        if (!url) {
+          if (!(sightingId in prev)) return prev;
+          const next = { ...prev };
+          delete next[sightingId];
+          return next;
+        }
+        if (prev[sightingId] === url) return prev;
+        return { ...prev, [sightingId]: url };
+      });
+    },
+    [],
+  );
+
+  const handleDownloadFieldPhoto = async (
+    sighting: SightingEntry,
+    resolvedUrl?: string | null,
+  ) => {
+    const res = await descargarFotoTemporalCBLS(
+      sighting,
+      currentUser,
+      resolvedUrl || resolvedFieldPhotos[sighting.id] || null,
+    );
+    if (!res.ok) {
+      setFeedback({
+        tone: 'err',
+        text: res.error || 'No se pudo descargar la fotografía de campo.',
+      });
+      return;
+    }
+    setFeedback({
+      tone: 'ok',
+      text: `Fotografía descargada (${res.fileName || 'foto_campo.jpg'}).`,
+    });
+  };
 
   const speciesMap = useMemo(
     () => new Map(species.map((s) => [s.id, s])),
@@ -169,9 +249,10 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
           return false;
         }
         if (!q) return true;
+        const labels = obtenerNombreAvistamientoCBLS(s, sp);
         return (
-          (sp?.commonName || '').toLowerCase().includes(q) ||
-          (sp?.scientificName || '').toLowerCase().includes(q) ||
+          labels.commonName.toLowerCase().includes(q) ||
+          labels.scientificName.toLowerCase().includes(q) ||
           (sp?.taxon || '').toLowerCase().includes(q) ||
           (s.observer || '').toLowerCase().includes(q) ||
           (s.locality || '').toLowerCase().includes(q) ||
@@ -213,11 +294,16 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
       setExpandedId(null);
       return;
     }
+    const isPorId = esAvistamientoPorIdentificar(
+      sighting,
+      speciesMap.get(sighting.speciesId),
+    );
     setExpandedId(sighting.id);
     setSpeciesPickerQuery('');
     setSelectedSpeciesBySighting((prev) => ({
       ...prev,
-      [sighting.id]: prev[sighting.id] || sighting.speciesId,
+      [sighting.id]:
+        prev[sighting.id] || (isPorId ? '' : sighting.speciesId),
     }));
     setNoteBySighting((prev) => ({
       ...prev,
@@ -229,12 +315,27 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
     sighting: SightingEntry,
     overrideSpeciesId?: string,
   ) => {
-    setSavingId(sighting.id);
-    setFeedback(null);
+    const isPorId = esAvistamientoPorIdentificar(
+      sighting,
+      speciesMap.get(sighting.speciesId),
+    );
     const chosenSpeciesId =
       overrideSpeciesId ||
       selectedSpeciesBySighting[sighting.id] ||
-      sighting.speciesId;
+      (isPorId ? '' : sighting.speciesId);
+
+    if (!chosenSpeciesId || chosenSpeciesId === UNIDENTIFIED_SPECIES_ID) {
+      setExpandedId(sighting.id);
+      setSpeciesPickerQuery('');
+      setFeedback({
+        tone: 'err',
+        text: 'Este registro está "Por identificar". Selecciona primero la especie del catálogo para confirmarlo.',
+      });
+      return;
+    }
+
+    setSavingId(sighting.id);
+    setFeedback(null);
     const note = noteBySighting[sighting.id] ?? sighting.notaCurador ?? '';
 
     const res = await onValidateSighting(sighting.id, {
@@ -255,9 +356,11 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
     const corrected = chosenSpeciesId !== sighting.speciesId;
     setFeedback({
       tone: 'ok',
-      text: corrected
-        ? `✓ Especie corregida a ${sp?.commonName || 'nueva especie'} y sellada como Verificado (Grado Científico).`
-        : `✓ ${sp?.commonName || 'Avistamiento'} confirmado y sellado como Verificado (Grado Científico).`,
+      text: isPorId
+        ? `✓ Especie identificada como ${sp?.commonName || 'nueva especie'} y sellada como Verificado (foto de campo conservada).`
+        : corrected
+          ? `✓ Especie corregida a ${sp?.commonName || 'nueva especie'} y sellada como Verificado (Grado Científico).`
+          : `✓ ${sp?.commonName || 'Avistamiento'} confirmado y sellado como Verificado (Grado Científico).`,
     });
     setExpandedId(null);
   };
@@ -459,15 +562,27 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
       ) : (
         <div className="space-y-3.5">
           {filteredSightings.map((sighting) => {
-            const sp = speciesMap.get(sighting.speciesId);
+            const rawSp = speciesMap.get(sighting.speciesId);
+            const { commonName, scientificName, isPorIdentificar } =
+              obtenerNombreAvistamientoCBLS(sighting, rawSp);
+            const sp = isPorIdentificar ? undefined : rawSp;
             const verified = esAvistamientoVerificado(sighting);
             const uncertain = isPriorityUncertain(sighting, sp);
             const isExpanded = expandedId === sighting.id;
             const chosenSpeciesId =
-              selectedSpeciesBySighting[sighting.id] || sighting.speciesId;
-            const chosenSpecies = speciesMap.get(chosenSpeciesId);
-            const speciesWasChanged = chosenSpeciesId !== sighting.speciesId;
+              selectedSpeciesBySighting[sighting.id] ||
+              (isPorIdentificar ? '' : sighting.speciesId);
+            const chosenSpecies = chosenSpeciesId
+              ? speciesMap.get(chosenSpeciesId)
+              : undefined;
+            const speciesWasChanged =
+              Boolean(chosenSpeciesId) && chosenSpeciesId !== sighting.speciesId;
             const busy = savingId === sighting.id;
+            const hasFieldPhoto = Boolean(
+              sighting.fotoTemporal ||
+                sighting.photoUrl ||
+                resolvedFieldPhotos[sighting.id],
+            );
             const observerRole = resolveRolForObserver(
               sighting.observer,
               brigadistas,
@@ -489,7 +604,15 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                 }`}
               >
                 <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start">
-                  <SightingEvidenceThumb sighting={sighting} species={sp} />
+                  <SightingEvidenceThumb
+                    sighting={sighting}
+                    species={sp}
+                    canDownloadPhoto={canDownloadFieldPhoto}
+                    onDownloadPhoto={(resolvedUrl) =>
+                      void handleDownloadFieldPhoto(sighting, resolvedUrl)
+                    }
+                    onResolvedPhotoChange={handleResolvedPhotoChange}
+                  />
 
                   <div className="min-w-0 flex-1 space-y-2">
                     {/* Top badges row */}
@@ -508,7 +631,16 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                       {!verified && uncertain && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
                           <AlertTriangle className="h-3 w-3" />
-                          {sighting.idCertainty || 'Por identificar'}
+                          {isPorIdentificar
+                            ? 'Por identificar · Pendiente de curaduría'
+                            : sighting.idCertainty || 'Por identificar'}
+                        </span>
+                      )}
+
+                      {hasFieldPhoto && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-200">
+                          <Camera className="h-3 w-3 text-emerald-300" />
+                          Foto de campo
                         </span>
                       )}
 
@@ -522,19 +654,25 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                     {/* Species heading */}
                     <div>
                       <div className="flex flex-wrap items-baseline gap-2">
-                        <button
-                          type="button"
-                          onClick={() => sp && onOpenSpeciesDetail(sp.id)}
-                          className="text-left text-base font-bold text-white hover:text-emerald-300"
-                        >
-                          {sp?.commonName || 'Especie por determinar'}
-                        </button>
+                        {sp ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSpeciesDetail(sp.id)}
+                            className="text-left text-base font-bold text-white hover:text-emerald-300"
+                          >
+                            {commonName}
+                          </button>
+                        ) : (
+                          <span className="text-left text-base font-bold text-amber-100">
+                            {commonName}
+                          </span>
+                        )}
                         <span className="text-sm italic text-emerald-200/85">
-                          {sp?.scientificName || 'Pendiente de determinación'}
+                          {scientificName}
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-emerald-300/80">
-                        {sp?.taxon || 'Biodiversidad'} · {sighting.individualCount} ind. ·{' '}
+                        {sp?.taxon || (isPorIdentificar ? 'Revisión taxonómica' : 'Biodiversidad')} · {sighting.individualCount} ind. ·{' '}
                         {sighting.observationMethod || 'En persona'}
                       </p>
                     </div>
@@ -595,7 +733,11 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                         className="min-h-9 text-xs"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        {busy ? 'Sellando...' : 'Confirmar especie'}
+                        {busy
+                          ? 'Sellando...'
+                          : isPorIdentificar && !chosenSpecies
+                            ? 'Asignar especie'
+                            : 'Confirmar especie'}
                       </Button>
                     )}
                     <Button
@@ -611,6 +753,17 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                           ? 'Revisar / Editar nota'
                           : 'Corregir / Agregar nota'}
                     </Button>
+                    {canDownloadFieldPhoto && hasFieldPhoto && (
+                      <Button
+                        tone="quiet"
+                        disabled={busy}
+                        onClick={() => void handleDownloadFieldPhoto(sighting)}
+                        className="min-h-9 border border-emerald-500/40 bg-emerald-950/40 text-xs text-emerald-100 hover:border-emerald-400/70 hover:bg-emerald-900/50"
+                      >
+                        <Download className="h-3.5 w-3.5 text-emerald-300" />
+                        Descargar foto
+                      </Button>
+                    )}
                   </div>
                 </div>
 
@@ -675,7 +828,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                           )}
                         </div>
 
-                        {chosenSpecies && (
+                        {chosenSpecies ? (
                           <p className="text-[11px] text-emerald-200/85">
                             Selección actual:{' '}
                             <strong className="text-white">
@@ -686,9 +839,15 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                             </span>
                             {speciesWasChanged && (
                               <span className="ml-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
-                                Corrección taxonómica
+                                {isPorIdentificar
+                                  ? 'Identificación curatorial'
+                                  : 'Corrección taxonómica'}
                               </span>
                             )}
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-amber-200/90">
+                            Selecciona una especie concreta del catálogo para identificar este hallazgo.
                           </p>
                         )}
                       </div>
@@ -725,6 +884,9 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                               ? ` (${currentUser.especialidadCurador})`
                               : ''}{' '}
                             con fecha y hora de validación.
+                            {hasFieldPhoto
+                              ? ' La fotografía de campo se conservará intacta.'
+                              : ''}
                           </p>
                         </div>
 
@@ -738,7 +900,11 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                           </Button>
                           <Button
                             tone="primary"
-                            disabled={busy}
+                            disabled={
+                              busy ||
+                              !chosenSpeciesId ||
+                              chosenSpeciesId === UNIDENTIFIED_SPECIES_ID
+                            }
                             onClick={() =>
                               void handleValidateAction(sighting, chosenSpeciesId)
                             }
@@ -747,9 +913,11 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                             <Sparkles className="h-3.5 w-3.5" />
                             {busy
                               ? 'Guardando...'
-                              : speciesWasChanged
-                                ? 'Corregir especie y sellar Verificado'
-                                : 'Confirmar y sellar Verificado'}
+                              : isPorIdentificar
+                                ? 'Identificar y sellar Verificado'
+                                : speciesWasChanged
+                                  ? 'Corregir especie y sellar Verificado'
+                                  : 'Confirmar y sellar Verificado'}
                           </Button>
                         </div>
                       </div>

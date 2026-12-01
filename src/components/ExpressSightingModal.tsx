@@ -29,6 +29,11 @@ import {
   detectHoldridgeZoneByElevation,
   estimateCblsElevationFromCoords,
 } from '../utils/ecology';
+import {
+  armarRegistroCapturaExpressCBLS,
+  comprimirFotoTemporalCBLS,
+  generarNombreFotoTemporalCBLS,
+} from '../utils/expressPhoto';
 import { Button, inputClassName } from './ui';
 
 interface ExpressSightingModalProps {
@@ -62,7 +67,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
 }) => {
   const [speciesSearch, setSpeciesSearch] = useState<string>('');
   const [selectedSpeciesId, setSelectedSpeciesId] = useState<string>(
-    initialSpeciesId ?? speciesList[0]?.id ?? '',
+    initialSpeciesId ?? '',
   );
   const [unknownMode, setUnknownMode] = useState<boolean>(false);
   const [unknownHint, setUnknownHint] = useState<string>('');
@@ -83,9 +88,12 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const [gpsStatus, setGpsStatus] = useState<string>('Obteniendo ubicación GPS…');
   const [locating, setLocating] = useState<boolean>(false);
 
-  // Quick photo
+  // Quick photo + compressed temporary field evidence for Curation
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [fotoTemporal, setFotoTemporal] = useState<string | null>(null);
+  const [fotoNombreArchivo, setFotoNombreArchivo] = useState<string | null>(null);
+  const [compressingPhoto, setCompressingPhoto] = useState<boolean>(false);
 
   // Quick audio recorder
   const [isRecording, setIsRecording] = useState<boolean>(false);
@@ -144,7 +152,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    setSelectedSpeciesId(initialSpeciesId ?? speciesList[0]?.id ?? '');
+    setSelectedSpeciesId(initialSpeciesId ?? '');
     setSpeciesSearch('');
     setUnknownMode(false);
     setUnknownHint('');
@@ -154,13 +162,16 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     setSitioExterno('');
     setPhotoFile(null);
     setPhotoPreviewUrl(null);
+    setFotoTemporal(null);
+    setFotoNombreArchivo(null);
+    setCompressingPhoto(false);
     setAudioBlob(null);
     setAudioPreviewUrl(null);
     setAudioError(null);
     setRecordSeconds(0);
     setSaving(false);
     fetchAutoGps();
-  }, [open, initialSpeciesId, speciesList]);
+  }, [open, initialSpeciesId]);
 
   useEffect(() => {
     return () => {
@@ -196,8 +207,11 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   }, [speciesList, speciesSearch]);
 
   const selectedSpecies = useMemo(
-    () => speciesList.find((s) => s.id === selectedSpeciesId) ?? speciesList[0] ?? null,
-    [speciesList, selectedSpeciesId],
+    () =>
+      !unknownMode && selectedSpeciesId
+        ? speciesList.find((s) => s.id === selectedSpeciesId) ?? null
+        : null,
+    [speciesList, selectedSpeciesId, unknownMode],
   );
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -206,6 +220,21 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
     setPhotoFile(file);
     setPhotoPreviewUrl(URL.createObjectURL(file));
+    setFotoTemporal(null);
+    setFotoNombreArchivo(
+      generarNombreFotoTemporalCBLS(
+        file.name,
+        selectedSpecies?.commonName || 'por_identificar',
+      ),
+    );
+    setCompressingPhoto(true);
+    void comprimirFotoTemporalCBLS(file, 1280, 0.78)
+      .then((compressed) => {
+        setFotoTemporal(compressed);
+      })
+      .finally(() => {
+        setCompressingPhoto(false);
+      });
   };
 
   const toggleRecording = async () => {
@@ -265,8 +294,6 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
       onRequestUserSession();
       return;
     }
-    const targetSpId = selectedSpecies?.id ?? speciesList[0]?.id;
-    if (!targetSpId) return;
 
     if (isRecording) {
       mediaRecorderRef.current?.stop();
@@ -283,8 +310,29 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
       const observedDate = now.toISOString().slice(0, 10);
       const observedTime = now.toTimeString().slice(0, 5);
 
+      const sinEspecieConcreta = unknownMode || !selectedSpecies;
+
+      let resolvedFotoTemporal = fotoTemporal;
+      if (photoFile && !resolvedFotoTemporal) {
+        resolvedFotoTemporal = await comprimirFotoTemporalCBLS(photoFile, 1280, 0.78);
+      }
+      const resolvedFotoNombre = resolvedFotoTemporal
+        ? fotoNombreArchivo ||
+          generarNombreFotoTemporalCBLS(
+            photoFile?.name,
+            sinEspecieConcreta ? 'por_identificar' : selectedSpecies?.commonName,
+          )
+        : null;
+
+      const expressFields = armarRegistroCapturaExpressCBLS({
+        especieSeleccionada: sinEspecieConcreta ? null : selectedSpecies,
+        esPorIdentificar: sinEspecieConcreta,
+        fotoTemporal: resolvedFotoTemporal,
+        fotoNombreArchivo: resolvedFotoNombre,
+      });
+
       const noteParts: string[] = ['[Captura Express]'];
-      if (unknownMode) {
+      if (sinEspecieConcreta) {
         noteParts.push(
           unknownHint.trim()
             ? `Por identificar: ${unknownHint.trim()}.`
@@ -315,7 +363,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
 
       await onSave(
         {
-          speciesId: targetSpId,
+          ...expressFields,
           individualCount: 1,
           observationMethod,
           vitalStatus: 'Vivo',
@@ -324,7 +372,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
           sitioExterno: resolvedSitioExterno || undefined,
           canton: enCbls ? canton : undefined,
           gpsAccuracyM,
-          idCertainty: unknownMode
+          idCertainty: sinEspecieConcreta
             ? 'Requiere revisión curatorial'
             : 'Confirmada en campo',
           observedDate,
@@ -589,23 +637,41 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
               {(photoPreviewUrl || audioPreviewUrl) && (
                 <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-800/60 bg-[#091a14] p-2.5">
                   {photoPreviewUrl && (
-                    <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-emerald-500/40">
-                      <img
-                        src={photoPreviewUrl}
-                        alt="Vista previa rápida"
-                        className="h-full w-full object-cover"
-                      />
-                      <button
-                        type="button"
-                        aria-label="Quitar foto"
-                        onClick={() => {
-                          setPhotoFile(null);
-                          setPhotoPreviewUrl(null);
-                        }}
-                        className="absolute right-0.5 top-0.5 rounded-full bg-black/75 p-0.5 text-white"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
+                    <div className="flex items-center gap-2.5">
+                      <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-emerald-500/40">
+                        <img
+                          src={photoPreviewUrl}
+                          alt="Vista previa rápida"
+                          className="h-full w-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          aria-label="Quitar foto"
+                          onClick={() => {
+                            setPhotoFile(null);
+                            setPhotoPreviewUrl(null);
+                            setFotoTemporal(null);
+                            setFotoNombreArchivo(null);
+                            setCompressingPhoto(false);
+                            if (photoInputRef.current) {
+                              photoInputRef.current.value = '';
+                            }
+                          }}
+                          className="absolute right-0.5 top-0.5 rounded-full bg-black/75 p-0.5 text-white"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                      <div className="min-w-0 text-[11px]">
+                        <p className="font-semibold text-emerald-200">
+                          {compressingPhoto
+                            ? 'Optimizando fotografía…'
+                            : 'Foto lista para Curaduría'}
+                        </p>
+                        <p className="truncate text-emerald-300/70">
+                          {fotoNombreArchivo || photoFile?.name || 'Evidencia de campo'}
+                        </p>
+                      </div>
                     </div>
                   )}
                   {audioPreviewUrl && (
@@ -640,7 +706,13 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                 </p>
                 <button
                   type="button"
-                  onClick={() => setUnknownMode((prev) => !prev)}
+                  onClick={() => {
+                    setUnknownMode((prev) => {
+                      const next = !prev;
+                      if (next) setSelectedSpeciesId('');
+                      return next;
+                    });
+                  }}
                   className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
                     unknownMode
                       ? 'border-amber-400/70 bg-amber-500/20 text-amber-100'
@@ -655,7 +727,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
               {unknownMode ? (
                 <div className="space-y-2 rounded-xl border border-amber-500/35 bg-amber-950/20 p-3">
                   <p className="text-xs text-amber-100/90">
-                    Se guardará con estado <strong>Requiere revisión curatorial</strong> para identificarla con calma después.
+                    Se guardará como <strong>Por identificar (Pendiente de curaduría)</strong> con tu fotografía de campo, sin asignar ninguna otra especie del catálogo.
                   </p>
                   <input
                     type="text"
@@ -678,7 +750,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                     />
                   </div>
 
-                  {selectedSpecies && (
+                  {selectedSpecies ? (
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/50 bg-emerald-950/60 px-3 py-2">
                       <div className="min-w-0">
                         <p className="truncate text-xs font-bold text-white">
@@ -688,7 +760,23 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                           {selectedSpecies.scientificName} · {selectedSpecies.taxon}
                         </p>
                       </div>
-                      <Check className="h-4 w-4 shrink-0 text-emerald-400" />
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Check className="h-4 w-4 text-emerald-400" />
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSpeciesId('')}
+                          aria-label="Quitar especie seleccionada"
+                          title="Quitar especie y dejar Por identificar"
+                          className="rounded-md border border-emerald-700/60 bg-[#071711] p-1 text-emerald-300 hover:border-amber-400/60 hover:text-amber-200"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-950/15 px-3 py-2 text-[11px] text-amber-100/90">
+                      Ninguna especie seleccionada: si guardas así, el registro quedará como{' '}
+                      <strong>Por identificar (Pendiente de curaduría)</strong>.
                     </div>
                   )}
 
@@ -699,7 +787,10 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                         <button
                           key={sp.id}
                           type="button"
-                          onClick={() => setSelectedSpeciesId(sp.id)}
+                          onClick={() => {
+                            setSelectedSpeciesId(sp.id);
+                            setUnknownMode(false);
+                          }}
                           className={`rounded-lg border px-2.5 py-2 text-left transition ${
                             active
                               ? 'border-emerald-400 bg-emerald-900/50 text-white'
@@ -752,11 +843,15 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
             <Button
               type="submit"
               tone="primary"
-              disabled={saving || speciesList.length === 0}
+              disabled={saving || compressingPhoto}
               className="min-h-11 flex-1 sm:flex-none sm:px-6"
             >
               <Zap className="h-4 w-4" />
-              {saving ? 'Guardando…' : 'Guardar ya'}
+              {saving
+                ? 'Guardando…'
+                : compressingPhoto
+                  ? 'Preparando foto…'
+                  : 'Guardar ya'}
             </Button>
           </div>
         </form>

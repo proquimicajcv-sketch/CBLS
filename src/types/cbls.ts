@@ -216,6 +216,15 @@ export interface SightingEntry {
   localVideoId?: string;
   localAudioId?: string;
   localMediaSummary?: string;
+  /** Express Capture & temporary field evidence fields (backward-compatible) */
+  especieId?: string | null;
+  nombreComun?: string;
+  nombreCientifico?: string;
+  esPorIdentificar?: boolean;
+  requiereCuraduria?: boolean;
+  modoCaptura?: 'express' | 'completo';
+  fotoTemporal?: string;
+  fotoNombreArchivo?: string;
   synced: boolean;
   createdAt: string;
 }

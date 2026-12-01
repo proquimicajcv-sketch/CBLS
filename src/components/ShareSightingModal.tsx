@@ -24,6 +24,7 @@ import {
 } from '../utils/brigadistas';
 import { normalizarContextoGeografico } from '../utils/corredoresCr';
 import { getHoldridgeZoneInfo } from '../utils/ecology';
+import { obtenerNombreAvistamientoCBLS } from '../utils/expressPhoto';
 import { obtenerFraseCBLS } from '../utils/frasesCbls';
 import {
   calcularRangoBrigadista,
@@ -73,8 +74,12 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
   const observerTotal = countSightingsForObserver(allSightings, sighting.observer);
   const rankProgress = calcularRangoBrigadista(observerTotal);
   const zoneInfo = getHoldridgeZoneInfo(sighting.holdridgeZone);
-  const commonName = species?.commonName || 'Especie registrada';
-  const scientificName = species?.scientificName || 'Pendiente de determinación';
+  const { commonName, scientificName, isPorIdentificar } =
+    obtenerNombreAvistamientoCBLS(sighting, species);
+  const previewPhotoSrc =
+    sighting.fotoTemporal ||
+    sighting.photoUrl ||
+    (isPorIdentificar ? '' : species?.photoUrl || '');
   const sectorLabel = isCbls
     ? sighting.canton
       ? `${sighting.locality} · ${sighting.canton}`
@@ -243,10 +248,10 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
               <div className="h-24 sm:h-28" aria-hidden="true" />
 
               <div className="flex items-center gap-3.5">
-                {(sighting.photoUrl || species?.photoUrl) && (
+                {previewPhotoSrc && (
                   <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-emerald-400/40 bg-[#05100c] shadow-md">
                     <SpecimenImage
-                      src={sighting.photoUrl || species?.photoUrl || ''}
+                      src={previewPhotoSrc}
                       alt={commonName}
                       scientificName={scientificName}
                       title={commonName}

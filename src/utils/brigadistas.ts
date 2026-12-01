@@ -752,6 +752,7 @@ export function asignarRolCuradorCBLS(
 
 /**
  * Valida o corrige taxonómicamente un avistamiento (solo Curador, Coordinador o Admin).
+ * Preserva siempre la fotografía temporal tomada en campo (`fotoTemporal` y `fotoNombreArchivo`).
  */
 export function validarAvistamientoCBLS(
   avistamiento: SightingEntry,
@@ -759,15 +760,26 @@ export function validarAvistamientoCBLS(
   {
     especieIdConfirmada = null,
     notaCurador = '',
+    nombreComunConfirmado,
+    nombreCientificoConfirmado,
   }: {
     especieIdConfirmada?: string | null;
     notaCurador?: string;
+    nombreComunConfirmado?: string;
+    nombreCientificoConfirmado?: string;
   } = {},
 ): SightingEntry {
   const permisos = obtenerPermisosUsuarioCBLS(usuarioValidador);
   if (!permisos.puedeValidarAvistamientos) {
     throw new Error(
       'Solo un Curador Taxonómico, Coordinador o Administrador puede validar avistamientos.',
+    );
+  }
+
+  const nextSpeciesId = especieIdConfirmada?.trim() || avistamiento.speciesId;
+  if (!nextSpeciesId || nextSpeciesId === 'por-identificar') {
+    throw new Error(
+      'Selecciona una especie concreta del catálogo antes de confirmar este avistamiento "Por identificar".',
     );
   }
 
@@ -784,11 +796,17 @@ export function validarAvistamientoCBLS(
       : null;
 
   const notaLimpia = String(notaCurador || '').trim().slice(0, 1000);
-  const nextSpeciesId = especieIdConfirmada?.trim() || avistamiento.speciesId;
 
   return {
     ...avistamiento,
     speciesId: nextSpeciesId,
+    especieId: nextSpeciesId,
+    esPorIdentificar: false,
+    requiereCuraduria: false,
+    nombreComun: nombreComunConfirmado || avistamiento.nombreComun,
+    nombreCientifico: nombreCientificoConfirmado || avistamiento.nombreCientifico,
+    fotoTemporal: avistamiento.fotoTemporal,
+    fotoNombreArchivo: avistamiento.fotoNombreArchivo,
     idCertainty: 'Confirmada en campo',
     estadoValidacion: ESTADOS_VALIDACION_CBLS.VERIFICADO,
     validadoPor: nombreValidador.trim().slice(0, 120),

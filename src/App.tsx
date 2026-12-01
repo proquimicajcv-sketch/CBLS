@@ -283,10 +283,10 @@ export default function App() {
         setUserSessionModalOpen(true);
         return;
       }
-      setExpressSpeciesId(speciesId ?? selectedSpeciesId ?? store.species[0]?.id);
+      setExpressSpeciesId(speciesId);
       setExpressModalOpen(true);
     },
-    [selectedSpeciesId, store.species, store.userSession],
+    [store.userSession],
   );
 
   const handleAddSightingWithRankCheck = useCallback(

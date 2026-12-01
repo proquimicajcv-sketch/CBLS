@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Download,
   Minus,
   Plus,
   ImageOff,
@@ -163,6 +164,8 @@ export const ImageLightbox = ({
   scientificName,
   subtitle,
   quoteTema = null,
+  onDownload,
+  downloadLabel = 'Descargar foto',
   onClose,
 }: {
   open: boolean;
@@ -172,6 +175,8 @@ export const ImageLightbox = ({
   scientificName?: string;
   subtitle?: string;
   quoteTema?: TemaFraseCBLS | null;
+  onDownload?: () => void;
+  downloadLabel?: string;
   onClose: () => void;
 }) => {
   const [zoom, setZoom] = useState(1);
@@ -379,15 +384,28 @@ export const ImageLightbox = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Cerrar vista detallada"
-          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-control border border-white/15 bg-white/5 px-3 text-xs font-semibold text-white transition-colors hover:border-coral/60 hover:bg-coral/15 hover:text-coral focus-visible:outline-2 focus-visible:outline-primary"
-        >
-          <X className="h-5 w-5" />
-          <span className="hidden sm:inline">Cerrar</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {onDownload && (
+            <button
+              type="button"
+              onClick={onDownload}
+              aria-label={downloadLabel}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-control border border-emerald-400/50 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-100 transition-colors hover:border-emerald-300 hover:bg-emerald-500/25 hover:text-white focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <Download className="h-4 w-4 text-emerald-300" />
+              <span>{downloadLabel}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar vista detallada"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-control border border-white/15 bg-white/5 px-3 text-xs font-semibold text-white transition-colors hover:border-coral/60 hover:bg-coral/15 hover:text-coral focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <X className="h-5 w-5" />
+            <span className="hidden sm:inline">Cerrar</span>
+          </button>
+        </div>
       </div>
 
       {/* Main Zoomable Image Stage */}
@@ -521,6 +539,8 @@ export const SpecimenImage = ({
   fit = 'contain',
   zoomable = true,
   showZoomHint = true,
+  onDownload,
+  downloadLabel,
   className = '',
 }: {
   src?: string;
@@ -531,6 +551,8 @@ export const SpecimenImage = ({
   fit?: 'contain' | 'cover';
   zoomable?: boolean;
   showZoomHint?: boolean;
+  onDownload?: () => void;
+  downloadLabel?: string;
   className?: string;
 }) => {
   const [failed, setFailed] = useState(false);
@@ -637,6 +659,8 @@ export const SpecimenImage = ({
           title={title || alt}
           scientificName={scientificName}
           subtitle={subtitle}
+          onDownload={onDownload}
+          downloadLabel={downloadLabel}
           onClose={() => setLightboxOpen(false)}
         />
       )}

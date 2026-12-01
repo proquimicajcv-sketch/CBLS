@@ -207,12 +207,20 @@ export function toFirestoreSpeciesPayload(
 
 export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
   const id = sanitizeFirestoreId(raw.id, 'obs');
+  const isPorIdentificar =
+    raw.esPorIdentificar === true ||
+    raw.especieId === null ||
+    !raw.speciesId ||
+    raw.speciesId === 'por-identificar';
+  const resolvedSpeciesId = isPorIdentificar
+    ? 'por-identificar'
+    : sanitizeFirestoreId(raw.speciesId, 'sp');
   const payload: SightingEntry = {
     id,
     occurrenceId: String(
       raw.occurrenceId || `urn:catalog:CBLS:${new Date().getFullYear()}:OBS-${Date.now().toString().slice(-4)}`,
     ).slice(0, 160),
-    speciesId: sanitizeFirestoreId(raw.speciesId, 'sp'),
+    speciesId: resolvedSpeciesId,
     individualCount: Math.max(1, Math.min(5000, Math.round(Number(raw.individualCount) || 1))),
     observedDate: String(raw.observedDate || new Date().toISOString().slice(0, 10)).slice(0, 32),
     observedTime: String(raw.observedTime || '08:00').slice(0, 16),
@@ -360,6 +368,43 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
   }
   if (typeof raw.localMediaSummary === 'string' && raw.localMediaSummary.trim()) {
     payload.localMediaSummary = raw.localMediaSummary.trim().slice(0, 300);
+  }
+  if (isPorIdentificar) {
+    payload.esPorIdentificar = true;
+    payload.requiereCuraduria = true;
+    payload.nombreComun =
+      (typeof raw.nombreComun === 'string' && raw.nombreComun.trim().slice(0, 160)) ||
+      'Por identificar';
+    payload.nombreCientifico =
+      (typeof raw.nombreCientifico === 'string' &&
+        raw.nombreCientifico.trim().slice(0, 160)) ||
+      'Taxonomía pendiente';
+  } else {
+    if (typeof raw.esPorIdentificar === 'boolean') {
+      payload.esPorIdentificar = false;
+    }
+    if (typeof raw.requiereCuraduria === 'boolean') {
+      payload.requiereCuraduria = raw.requiereCuraduria;
+    }
+    if (typeof raw.nombreComun === 'string' && raw.nombreComun.trim()) {
+      payload.nombreComun = raw.nombreComun.trim().slice(0, 160);
+    }
+    if (typeof raw.nombreCientifico === 'string' && raw.nombreCientifico.trim()) {
+      payload.nombreCientifico = raw.nombreCientifico.trim().slice(0, 160);
+    }
+  }
+  if (raw.modoCaptura === 'express' || raw.modoCaptura === 'completo') {
+    payload.modoCaptura = raw.modoCaptura;
+  }
+  if (
+    typeof raw.fotoTemporal === 'string' &&
+    raw.fotoTemporal.startsWith('data:image/') &&
+    raw.fotoTemporal.length <= 510_000
+  ) {
+    payload.fotoTemporal = raw.fotoTemporal;
+  }
+  if (typeof raw.fotoNombreArchivo === 'string' && raw.fotoNombreArchivo.trim()) {
+    payload.fotoNombreArchivo = raw.fotoNombreArchivo.trim().slice(0, 160);
   }
 
   return payload;

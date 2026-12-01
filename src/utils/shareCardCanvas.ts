@@ -278,8 +278,15 @@ export async function renderSightingShareCardBlob(
   // Leave generous breathing window (y ~ 148..396) so the Puma's face & eyes stand out vividly!
   const speciesBlockY = 408;
 
-  // Optional species/sighting thumbnail next to title
-  const thumbSrc = sighting.photoUrl || species?.photoUrl || '';
+  // Optional species/sighting thumbnail next to title (prioritize field fotoTemporal)
+  const isPorIdentificar =
+    sighting.esPorIdentificar === true ||
+    sighting.especieId === null ||
+    sighting.speciesId === 'por-identificar';
+  const thumbSrc =
+    sighting.fotoTemporal ||
+    sighting.photoUrl ||
+    (isPorIdentificar ? '' : species?.photoUrl || '');
   let textStartX = 72;
   let titleMaxWidth = 936;
 

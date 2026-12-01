@@ -49,6 +49,7 @@ import {
   ROLES_CBLS,
 } from '../utils/brigadistas';
 import { formatElevationAmplitude } from '../utils/fieldGuide';
+import { obtenerNombreAvistamientoCBLS } from '../utils/expressPhoto';
 import { countSightingsForObserver } from '../utils/ranks';
 import { BrigadeChallengeCard, BrigadistaRankCard } from './BrigadistaBadges';
 import { Button, SpecimenImage, Surface } from './ui';
@@ -889,7 +890,10 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
               ) : (
                 <>
                   {visibleTeamSightings.map((obs) => {
-                    const sp = speciesMap.get(obs.speciesId);
+                    const rawSp = speciesMap.get(obs.speciesId);
+                    const { commonName, scientificName, isPorIdentificar } =
+                      obtenerNombreAvistamientoCBLS(obs, rawSp);
+                    const sp = isPorIdentificar ? undefined : rawSp;
                     const isVerified = esAvistamientoVerificado(obs);
                     const obsRol =
                       obs.rolObservador ??
@@ -921,9 +925,9 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                             <span className="text-muted">{obs.locality}</span>
                           </div>
                           <p className="mt-0.5 text-sm font-semibold text-foreground">
-                            {sp?.commonName ?? 'Especie registrada'}{' '}
+                            {commonName}{' '}
                             <span className="font-normal italic text-muted">
-                              ({sp?.scientificName ?? 'Indet.'})
+                              ({scientificName})
                             </span>
                           </p>
                           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -931,6 +935,10 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                               <span className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
                                 <CheckCircle2 className="h-3 w-3 text-emerald-300" />
                                 Verificado · Curador: {obs.validadoPor || 'CBLS'}
+                              </span>
+                            ) : isPorIdentificar ? (
+                              <span className="rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                                Pendiente de curaduría
                               </span>
                             ) : (
                               <span className="rounded border border-emerald-900/70 bg-[#071711] px-1.5 py-0.5 font-mono text-[10px] text-emerald-200/70">

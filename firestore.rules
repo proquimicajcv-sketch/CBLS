@@ -187,6 +187,13 @@ service cloud.firestore {
           'localVideoId',
           'localAudioId',
           'localMediaSummary',
+          'nombreComun',
+          'nombreCientifico',
+          'esPorIdentificar',
+          'requiereCuraduria',
+          'modoCaptura',
+          'fotoTemporal',
+          'fotoNombreArchivo',
           'synced',
           'createdAt'
         ])
@@ -229,6 +236,13 @@ service cloud.firestore {
         && (!('localVideoId' in data) || isValidId(data.localVideoId))
         && (!('localAudioId' in data) || isValidId(data.localAudioId))
         && (!('localMediaSummary' in data) || (data.localMediaSummary is string && data.localMediaSummary.size() <= 300))
+        && (!('nombreComun' in data) || (data.nombreComun is string && data.nombreComun.size() <= 160))
+        && (!('nombreCientifico' in data) || (data.nombreCientifico is string && data.nombreCientifico.size() <= 160))
+        && (!('esPorIdentificar' in data) || data.esPorIdentificar is bool)
+        && (!('requiereCuraduria' in data) || data.requiereCuraduria is bool)
+        && (!('modoCaptura' in data) || (data.modoCaptura in ['express', 'completo']))
+        && (!('fotoTemporal' in data) || (data.fotoTemporal is string && data.fotoTemporal.size() <= 520000))
+        && (!('fotoNombreArchivo' in data) || (data.fotoNombreArchivo is string && data.fotoNombreArchivo.size() <= 160))
         && data.synced is bool
         && data.createdAt is string && data.createdAt.size() <= 64;
     }
@@ -338,7 +352,10 @@ service cloud.firestore {
       allow create: if isValidId(sightingId)
         && incoming().id == sightingId
         && isValidSighting(incoming())
-        && exists(/databases/$(database)/documents/species/$(incoming().speciesId));
+        && (
+          incoming().speciesId == 'por-identificar'
+          || exists(/databases/$(database)/documents/species/$(incoming().speciesId))
+        );
       allow update: if isValidId(sightingId)
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
@@ -381,6 +398,13 @@ service cloud.firestore {
           'localVideoId',
           'localAudioId',
           'localMediaSummary',
+          'nombreComun',
+          'nombreCientifico',
+          'esPorIdentificar',
+          'requiereCuraduria',
+          'modoCaptura',
+          'fotoTemporal',
+          'fotoNombreArchivo',
           'synced'
         ]);
       allow delete: if isValidId(sightingId);

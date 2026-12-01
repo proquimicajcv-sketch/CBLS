@@ -24,6 +24,7 @@ import {
   formatBrigadaLabel,
 } from '../utils/brigadistas';
 import { formatElevationAmplitude } from '../utils/fieldGuide';
+import { obtenerNombreAvistamientoCBLS } from '../utils/expressPhoto';
 import { buildBrigadistaLeaderboard } from '../utils/ranks';
 import { BrigadeChallengeCard, BrigadistaLeaderboard } from './BrigadistaBadges';
 import { Button, Surface } from './ui';
@@ -576,19 +577,27 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
               ) : (
                 filteredSightings.map((obs) => {
                   const sp = speciesMap.get(obs.speciesId);
+                  const labels = obtenerNombreAvistamientoCBLS(obs, sp);
+                  const hasFieldPhoto = Boolean(obs.fotoTemporal || obs.localPhotoId);
                   const hasMedia = obs.photoUrl || obs.videoUrl || obs.audioUrl;
                   const isVerified = esAvistamientoVerificado(obs);
                   return (
                     <tr key={obs.id} className="hover:bg-foreground/5">
                       <td className="px-4 py-3 font-mono text-muted">{obs.occurrenceId}</td>
                       <td className="px-4 py-3 italic text-foreground">
-                        {sp?.scientificName || 'Indeterminado'}
+                        {labels.isPorIdentificar
+                          ? 'Por identificar (Taxonomía pendiente)'
+                          : labels.scientificName}
                       </td>
                       <td className="px-4 py-3">
                         {isVerified ? (
                           <span className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-200 whitespace-nowrap">
                             <CheckCircle2 className="h-3 w-3 text-emerald-300" />
                             Verificado · {obs.validadoPor || 'Curador'}
+                          </span>
+                        ) : labels.isPorIdentificar ? (
+                          <span className="font-mono text-[10px] text-amber-200/90 whitespace-nowrap">
+                            Por identificar
                           </span>
                         ) : (
                           <span className="font-mono text-[10px] text-emerald-200/65 whitespace-nowrap">
@@ -605,7 +614,11 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
                       <td className="px-4 py-3 text-muted">{obs.locality}</td>
                       <td className="px-4 py-3 text-foreground">{obs.observer}</td>
                       <td className="px-4 py-3 text-xs text-muted">
-                        {hasMedia ? 'Adjunto por URL' : 'Sin enlace'}
+                        {hasFieldPhoto
+                          ? 'Foto de campo'
+                          : hasMedia
+                            ? 'Adjunto por URL'
+                            : 'Sin enlace'}
                       </td>
                     </tr>
                   );

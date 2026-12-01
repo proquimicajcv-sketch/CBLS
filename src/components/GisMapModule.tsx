@@ -36,6 +36,7 @@ import {
   TAXON_COLOR_MAP,
   TAXON_GROUPS,
 } from '../utils/ecology';
+import { obtenerNombreAvistamientoCBLS } from '../utils/expressPhoto';
 import { Button, SpecimenImage, Surface } from './ui';
 
 interface GisMapModuleProps {
@@ -399,14 +400,19 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
 
     for (const obs of filteredSightings) {
       const sp = speciesLookup[obs.speciesId];
-      const color = sp ? TAXON_COLOR_MAP[sp.taxon] : '#86E5B0';
+      const obsLabels = obtenerNombreAvistamientoCBLS(obs, sp);
+      const color = obsLabels.isPorIdentificar
+        ? '#F59E0B'
+        : sp
+          ? TAXON_COLOR_MAP[sp.taxon]
+          : '#86E5B0';
       const isSelected = selectedSightingId === obs.id;
       const isExternal = obs.enCbls === false;
       const marker = L.marker([obs.latitude, obs.longitude], {
         icon: isExternal
           ? createExternalPinIcon(isSelected)
           : createPinIcon(color, isSelected),
-        title: `${sp?.commonName || 'Avistamiento'} · ${isExternal ? etiquetaRegistroExterno(obs) : obs.locality}`,
+        title: `${obsLabels.commonName} · ${isExternal ? etiquetaRegistroExterno(obs) : obs.locality}`,
       });
 
       const externalBadgeHtml = isExternal
@@ -416,8 +422,8 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
       const popupHtml = `
         <div style="min-width:190px;max-width:240px;font-family:sans-serif;color:#0f172a;line-height:1.35;">
           ${externalBadgeHtml}
-          <div style="font-size:13px;font-weight:700;">${escapeHtml(sp?.commonName || 'Especie registrada')}</div>
-          <div style="font-size:11px;font-style:italic;color:#475569;margin-bottom:4px;">${escapeHtml(sp?.scientificName || 'Indeterminado')}</div>
+          <div style="font-size:13px;font-weight:700;">${escapeHtml(obsLabels.commonName)}</div>
+          <div style="font-size:11px;font-style:italic;color:#475569;margin-bottom:4px;">${escapeHtml(obsLabels.scientificName)}</div>
           <div style="font-family:monospace;font-size:11px;color:#1e293b;">${obs.latitude.toFixed(6)}, ${obs.longitude.toFixed(6)}</div>
           <div style="font-size:11px;color:#334155;">${obs.elevationM} m s.n.m. · ${obs.individualCount} ind.</div>
           <div style="font-size:11px;font-weight:600;color:#1e293b;margin-top:2px;">Método: ${escapeHtml(obs.observationMethod || 'En persona')}</div>
@@ -786,16 +792,23 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
           </Surface>
 
           {/* Selected Sighting Detail Panel */}
-          {activeSighting ? (
+          {activeSighting ? (() => {
+            const activeLabels = obtenerNombreAvistamientoCBLS(
+              activeSighting,
+              activeSpecies,
+            );
+            const activePhotoSrc =
+              activeSighting.fotoTemporal ||
+              activeSighting.photoUrl ||
+              (activeLabels.isPorIdentificar ? undefined : activeSpecies?.photoUrl);
+            return (
             <Surface className="divide-y divide-border overflow-hidden">
               <div className="aspect-[4/3] w-full bg-[#040D09]">
                 <SpecimenImage
-                  src={activeSighting.photoUrl || activeSpecies?.photoUrl}
-                  alt={activeSpecies?.commonName || 'Avistamiento'}
-                  scientificName={
-                    activeSpecies?.scientificName || 'Indeterminado'
-                  }
-                  title={activeSpecies?.commonName || 'Avistamiento'}
+                  src={activePhotoSrc}
+                  alt={activeLabels.commonName}
+                  scientificName={activeLabels.scientificName}
+                  title={activeLabels.commonName}
                   subtitle={`${activeSighting.locality} · ${activeSighting.observedDate}`}
                   className="h-full w-full"
                 />
@@ -807,10 +820,16 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                     Brigadista: {activeSighting.observer}
                   </span>
                   {' · '}
-                  <span>{activeSpecies?.taxon || 'Taxón'}</span>
+                  <span>
+                    {activeLabels.isPorIdentificar
+                      ? 'Por identificar'
+                      : activeSpecies?.taxon || 'Taxón'}
+                  </span>
                   {' · '}
                   <span className="font-mono">
-                    {activeSpecies?.catalogCode || 'CBLS'}
+                    {activeLabels.isPorIdentificar
+                      ? 'CURADURÍA'
+                      : activeSpecies?.catalogCode || 'CBLS'}
                   </span>
                 </p>
 
@@ -821,10 +840,10 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                     </span>
                   )}
                   <h3 className="text-xl font-semibold text-foreground">
-                    {activeSpecies?.commonName || 'Especie registrada'}
+                    {activeLabels.commonName}
                   </h3>
                   <p className="text-sm italic text-muted">
-                    {activeSpecies?.scientificName || 'Indeterminado'}
+                    {activeLabels.scientificName}
                   </p>
                 </div>
 
@@ -969,7 +988,8 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                 )}
               </div>
             </Surface>
-          ) : (
+            );
+          })() : (
             <Surface className="p-6 text-center">
               <h3 className="text-base font-semibold text-foreground">
                 Sin avistamientos filtrados

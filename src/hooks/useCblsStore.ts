@@ -63,6 +63,10 @@ import {
   verificarPinAutorizadoEspeciesCBLS,
 } from '../utils/brigadistas';
 import {
+  esAvistamientoPorIdentificar,
+  UNIDENTIFIED_SPECIES_ID,
+} from '../utils/expressPhoto';
+import {
   computeDatasetChecksum,
   isPersonalAdminCode,
   validateAccessCode,
@@ -632,7 +636,9 @@ export function useCblsStore() {
           const cleanLocalSightings = localSi.filter(
             (si) =>
               si.microhabitat !== 'Registro primario al catalogar la especie' &&
-              validSpeciesIds.has(sanitizeFirestoreId(si.speciesId, 'sp')),
+              (si.speciesId === UNIDENTIFIED_SPECIES_ID ||
+                si.esPorIdentificar === true ||
+                validSpeciesIds.has(sanitizeFirestoreId(si.speciesId, 'sp'))),
           );
           for (const si of cleanLocalSightings) {
             const cleanSi = toFirestoreSightingPayload(si);
@@ -762,8 +768,12 @@ export function useCblsStore() {
         const items = snapshot.docs
           .map((d) => {
             const data = d.data() as SightingEntry;
+            const isPorId =
+              data.esPorIdentificar === true ||
+              data.speciesId === UNIDENTIFIED_SPECIES_ID;
             return {
               ...data,
+              especieId: isPorId ? null : data.speciesId,
               synced: !d.metadata.hasPendingWrites,
             };
           })
@@ -1816,12 +1826,21 @@ export function useCblsStore() {
         createdAt: nowIso,
       });
 
-      const sp = species.find((s) => s.id === basePayload.speciesId);
+      const isPorIdentificar = esAvistamientoPorIdentificar(basePayload);
+      const sp = isPorIdentificar
+        ? undefined
+        : species.find((s) => s.id === basePayload.speciesId);
+      const targetSpeciesLabel = isPorIdentificar
+        ? 'Por identificar (Pendiente de curaduría)'
+        : sp
+          ? `${sp.commonName} (${sp.catalogCode})`
+          : 'Especie registrada';
       const isOfflineNow = effectiveOffline || !navigator.onLine;
 
       // Save sighting immediately in IndexedDB & React state
       const localEntry: SightingEntry = {
         ...basePayload,
+        especieId: isPorIdentificar ? null : basePayload.speciesId,
         synced: !isOfflineNow,
       };
       await idbSaveSighting(localEntry).catch(() => undefined);
@@ -1849,7 +1868,7 @@ export function useCblsStore() {
         });
         await appendCloudChangeLog(
           'Registró avistamiento',
-          sp ? `${sp.commonName} (${sp.catalogCode})` : 'Especie registrada',
+          targetSpeciesLabel,
           logDetails,
           localEntry.observer,
         );
@@ -1910,13 +1929,15 @@ export function useCblsStore() {
 
         await appendCloudChangeLog(
           'Registró avistamiento',
-          sp ? `${sp.commonName} (${sp.catalogCode})` : 'Especie registrada',
+          targetSpeciesLabel,
           logDetails,
           cloudPayload.observer,
         );
 
         setStatusMessage(
-          `Avistamiento sincronizado en tiempo real por ${cloudPayload.observer}: ${cloudPayload.individualCount} ind.`,
+          isPorIdentificar
+            ? `Avistamiento "Por identificar" enviado a Curaduría por ${cloudPayload.observer}.`
+            : `Avistamiento sincronizado en tiempo real por ${cloudPayload.observer}: ${cloudPayload.individualCount} ind.`,
         );
       } catch (err) {
         console.warn('Avistamiento encolado offline tras interrupción de red:', err);
@@ -1930,7 +1951,7 @@ export function useCblsStore() {
         });
         await appendCloudChangeLog(
           'Registró avistamiento',
-          sp ? `${sp.commonName} (${sp.catalogCode})` : 'Especie registrada',
+          targetSpeciesLabel,
           logDetails,
           localEntry.observer,
         );
@@ -2389,7 +2410,9 @@ export function useCblsStore() {
           .filter(
             (si) =>
               si.microhabitat !== 'Registro primario al catalogar la especie' &&
-              validSpeciesIds.has(sanitizeFirestoreId(si.speciesId, 'sp')),
+              (si.speciesId === UNIDENTIFIED_SPECIES_ID ||
+                si.esPorIdentificar === true ||
+                validSpeciesIds.has(sanitizeFirestoreId(si.speciesId, 'sp'))),
           )
           .map((si) => toFirestoreSightingPayload(si));
 
@@ -2504,9 +2527,20 @@ export function useCblsStore() {
         return { ok: false, error: 'No se encontró el avistamiento a validar.' };
       }
 
+      const targetSpeciesId =
+        input.especieIdConfirmada?.trim() || existing.speciesId;
+      const confirmedSp =
+        targetSpeciesId && targetSpeciesId !== UNIDENTIFIED_SPECIES_ID
+          ? species.find((s) => s.id === targetSpeciesId)
+          : undefined;
+
       let validated: SightingEntry;
       try {
-        validated = validarAvistamientoCBLS(existing, session, input);
+        validated = validarAvistamientoCBLS(existing, session, {
+          ...input,
+          nombreComunConfirmado: confirmedSp?.commonName,
+          nombreCientificoConfirmado: confirmedSp?.scientificName,
+        });
       } catch (err) {
         return {
           ok: false,
@@ -2517,11 +2551,18 @@ export function useCblsStore() {
         };
       }
 
-      const payload = toFirestoreSightingPayload(validated);
-      const sp = species.find((s) => s.id === payload.speciesId);
+      const payload = toFirestoreSightingPayload({
+        ...validated,
+        fotoTemporal: existing.fotoTemporal,
+        fotoNombreArchivo: existing.fotoNombreArchivo,
+      });
+      const sp = confirmedSp || species.find((s) => s.id === payload.speciesId);
       const isOfflineNow = effectiveOffline || !navigator.onLine;
       const localEntry: SightingEntry = {
         ...payload,
+        especieId: payload.speciesId,
+        fotoTemporal: existing.fotoTemporal ?? payload.fotoTemporal,
+        fotoNombreArchivo: existing.fotoNombreArchivo ?? payload.fotoNombreArchivo,
         synced: !isOfflineNow,
       };
 
