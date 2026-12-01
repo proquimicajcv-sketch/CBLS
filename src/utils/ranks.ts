@@ -7,11 +7,13 @@ import type {
   SpeciesRecord,
 } from '../types/cbls';
 import {
+  ALIADO_COMUNITARIO_LABEL,
   COORDINADOR_GENERAL_LABEL,
   ESTADOS_APROBACION_CBLS,
   isGenericPlaceholderBrigadista,
   isValidBrigadaAsignacion,
   normalizeRolCBLS,
+  PERMISOS_CBLS,
   ROLES_CBLS,
 } from './brigadistas';
 import { ASSIGNED_USER_CODES } from './ecology';
@@ -234,6 +236,7 @@ export interface BrigadistaLeaderboardEntry {
   name: string;
   brigada: BrigadaAsignacion;
   rol: RolBrigadista;
+  especialidadCurador?: string | null;
   isAdmin: boolean;
   sightingsCount: number;
   individualsCount: number;
@@ -263,9 +266,11 @@ export function buildBrigadistaLeaderboard(
 
   const blockedKeys = new Set<string>();
   brigadistasList.forEach((profile) => {
+    const rol = normalizeRolCBLS(profile.rol, profile.nombre, profile.isAdmin);
     if (
-      !profile.isAdmin &&
-      profile.estadoAprobacion !== ESTADOS_APROBACION_CBLS.APROBADO
+      (!profile.isAdmin &&
+        profile.estadoAprobacion !== ESTADOS_APROBACION_CBLS.APROBADO) ||
+      !PERMISOS_CBLS[rol].participaEnRanking
     ) {
       blockedKeys.add(normalizeObserverName(profile.nombre));
     }
@@ -277,6 +282,7 @@ export function buildBrigadistaLeaderboard(
       name: string;
       brigada: BrigadaAsignacion;
       rol: RolBrigadista;
+      especialidadCurador?: string | null;
       isAdmin: boolean;
       sightingsCount: number;
       individualsCount: number;
@@ -285,17 +291,18 @@ export function buildBrigadistaLeaderboard(
     }
   >();
 
-  // Pre-seed approved named brigadistas (either from live brigadistas store or ASSIGNED_USER_CODES)
+  // Pre-seed approved named brigadistas (excluding Aliados Comunitarios from official ranking)
   if (includeRegisteredTeam) {
     if (brigadistasList.length > 0) {
       brigadistasList.forEach((profile) => {
         const key = normalizeObserverName(profile.nombre);
+        const rol = normalizeRolCBLS(profile.rol, profile.nombre, profile.isAdmin);
         if (
           !isGenericPlaceholderBrigadista(profile.nombre) &&
           !blockedKeys.has(key) &&
+          PERMISOS_CBLS[rol].participaEnRanking &&
           !map.has(key)
         ) {
-          const rol = normalizeRolCBLS(profile.rol, profile.nombre, profile.isAdmin);
           map.set(key, {
             name: profile.nombre,
             brigada:
@@ -305,6 +312,8 @@ export function buildBrigadistaLeaderboard(
                   ? profile.brigada
                   : 'Tarrazú',
             rol,
+            especialidadCurador:
+              rol === ROLES_CBLS.CURADOR ? profile.especialidadCurador || 'General' : null,
             isAdmin: rol === ROLES_CBLS.ADMIN,
             sightingsCount: 0,
             individualsCount: 0,
@@ -322,6 +331,7 @@ export function buildBrigadistaLeaderboard(
             name: profile.assignedName,
             brigada: 'Tarrazú',
             rol,
+            especialidadCurador: null,
             isAdmin: profile.isAdmin,
             sightingsCount: 0,
             individualsCount: 0,
@@ -333,11 +343,18 @@ export function buildBrigadistaLeaderboard(
     }
   }
 
-  // Aggregate real-time sightings per approved observer
+  // Aggregate real-time sightings per approved official brigadista
   sightings.forEach((s) => {
     const rawName = (s.observer || 'Brigadista CBLS').trim();
     const key = normalizeObserverName(rawName);
-    if (!key || blockedKeys.has(key)) return;
+    if (
+      !key ||
+      blockedKeys.has(key) ||
+      s.rolObservador === ROLES_CBLS.ALIADO ||
+      s.brigadaUsuario === ALIADO_COMUNITARIO_LABEL
+    ) {
+      return;
+    }
 
     const existing = map.get(key);
     const iso = s.createdAt || s.observedDate || null;
@@ -356,6 +373,14 @@ export function buildBrigadistaLeaderboard(
       const matchingLegacy = Object.values(ASSIGNED_USER_CODES).find(
         (p) => normalizeObserverName(p.assignedName) === key,
       );
+      const resolvedRol = normalizeRolCBLS(
+        registeredProfile?.rol ?? s.rolObservador,
+        registeredProfile?.nombre ?? matchingLegacy?.assignedName ?? rawName,
+        registeredProfile?.isAdmin ?? matchingLegacy?.isAdmin,
+      );
+      if (!PERMISOS_CBLS[resolvedRol].participaEnRanking) {
+        return;
+      }
       const resolvedBrigada: BrigadaAsignacion =
         key === 'eriks'
           ? COORDINADOR_GENERAL_LABEL
@@ -369,15 +394,14 @@ export function buildBrigadistaLeaderboard(
       if (s.speciesId && (validSpeciesIds.size === 0 || validSpeciesIds.has(s.speciesId))) {
         spSet.add(s.speciesId);
       }
-      const resolvedRol = normalizeRolCBLS(
-        registeredProfile?.rol,
-        registeredProfile?.nombre ?? matchingLegacy?.assignedName ?? rawName,
-        registeredProfile?.isAdmin ?? matchingLegacy?.isAdmin,
-      );
       map.set(key, {
         name: registeredProfile?.nombre ?? matchingLegacy?.assignedName ?? rawName,
         brigada: resolvedBrigada,
         rol: resolvedRol,
+        especialidadCurador:
+          resolvedRol === ROLES_CBLS.CURADOR
+            ? registeredProfile?.especialidadCurador || 'General'
+            : null,
         isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
         sightingsCount: 1,
         individualsCount: Math.max(0, Number(s.individualCount) || 0),
@@ -393,6 +417,7 @@ export function buildBrigadistaLeaderboard(
       name: item.name,
       brigada: item.brigada,
       rol: item.rol,
+      especialidadCurador: item.especialidadCurador,
       isAdmin: item.isAdmin,
       sightingsCount: item.sightingsCount,
       individualsCount: item.individualsCount,

@@ -7,6 +7,7 @@ import {
   HelpCircle,
   Home,
   Layers,
+  Microscope,
   Plus,
   UserCheck,
   Users,
@@ -19,6 +20,7 @@ import { AdminPinModal } from './components/AdminPinModal';
 import { BackupModule } from './components/BackupModule';
 import { CatalogModule } from './components/CatalogModule';
 import { CollectionModule } from './components/CollectionModule';
+import { CurationModule } from './components/CurationModule';
 import { DashboardModule } from './components/DashboardModule';
 import { ExpressSightingModal } from './components/ExpressSightingModal';
 import { GisMapModule } from './components/GisMapModule';
@@ -39,6 +41,7 @@ import type {
   SpeciesRecord,
 } from './types/cbls';
 import {
+  ALIADO_COMUNITARIO_LABEL,
   aplicarPermisosEnInterfazCBLS,
   COORDINADOR_GENERAL_LABEL,
   ROLES_CBLS,
@@ -104,7 +107,9 @@ export default function App() {
       // ignore storage errors
     }
     if (next === 'comunidad') {
-      setActiveModule((curr) => (curr === 'respaldo' ? 'portada' : curr));
+      setActiveModule((curr) =>
+        curr === 'respaldo' || curr === 'curaduria' ? 'portada' : curr,
+      );
     }
   }, []);
 
@@ -229,6 +234,16 @@ export default function App() {
     );
   }, [store.userSession, activeModule, userSessionModalOpen, viewMode]);
 
+  useEffect(() => {
+    if (
+      activeModule === 'curaduria' &&
+      (!store.userPermissions.puedeValidarAvistamientos ||
+        viewMode === 'comunidad')
+    ) {
+      setActiveModule('portada');
+    }
+  }, [activeModule, store.userPermissions.puedeValidarAvistamientos, viewMode]);
+
   const handleOpenNewSpecies = useCallback(() => {
     if (!store.userPermissions.puedeAgregarEspecies) {
       setUserSessionModalOpen(true);
@@ -289,6 +304,7 @@ export default function App() {
       const afterProgress = calcularRangoBrigadista(afterCount);
       if (
         observerName &&
+        store.userPermissions.participaEnRanking &&
         (beforeCount === 0 || afterProgress.actual.nivel > beforeProgress.actual.nivel)
       ) {
         setRankUpCelebration({
@@ -391,6 +407,7 @@ export default function App() {
           onApproveOrReject={store.approveOrRejectBrigadista}
           onResetPin={store.resetBrigadistaPin}
           onUpdateRole={store.updateBrigadistaRole}
+          onAssignCurator={store.assignCuratorRole}
           onClose={() => setUserSessionModalOpen(false)}
           canCancel={Boolean(store.userSession)}
         />
@@ -442,7 +459,14 @@ export default function App() {
                       </span>
                     )}
                   {store.userSession &&
-                    store.userSession.brigada !== COORDINADOR_GENERAL_LABEL && (
+                    store.userSession.brigada === ALIADO_COMUNITARIO_LABEL && (
+                      <span className="font-mono font-semibold text-teal-300">
+                        · {ALIADO_COMUNITARIO_LABEL}
+                      </span>
+                    )}
+                  {store.userSession &&
+                    store.userSession.brigada !== COORDINADOR_GENERAL_LABEL &&
+                    store.userSession.brigada !== ALIADO_COMUNITARIO_LABEL && (
                       <span className="hidden text-[11px] text-emerald-300/80 sm:inline">
                         · {store.userSession.brigada || 'Tarrazú'}
                       </span>
@@ -460,6 +484,12 @@ export default function App() {
                         · Coord.
                       </span>
                     )}
+                  {store.userPermissions.rol === ROLES_CBLS.CURADOR &&
+                    viewMode === 'brigadista' && (
+                      <span className="font-mono font-semibold text-emerald-300">
+                        · Curador
+                      </span>
+                    )}
                   {store.userPermissions.puedeAprobarUsuarios &&
                     viewMode === 'brigadista' &&
                     store.pendingBrigadistasCount > 0 && (
@@ -471,6 +501,32 @@ export default function App() {
                       </span>
                     )}
                 </button>
+
+                {store.userPermissions.puedeValidarAvistamientos &&
+                  viewMode === 'brigadista' && (
+                    <button
+                      type="button"
+                      data-seccion="curaduria-avistamientos"
+                      onClick={() => {
+                        setActiveModule('curaduria');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      title="Abrir Bandeja de Curaduría Taxonómica"
+                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors ${
+                        activeModule === 'curaduria'
+                          ? 'border-emerald-400/70 bg-emerald-500/25 text-white'
+                          : 'border-emerald-500/40 bg-[#071f16] text-emerald-200 hover:border-emerald-400/70 hover:text-white'
+                      }`}
+                    >
+                      <Microscope className="h-3.5 w-3.5 text-emerald-300" />
+                      <span>Curaduría</span>
+                      {store.pendingValidationCount > 0 && (
+                        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400/25 px-1 font-mono text-[10px] font-bold text-amber-200 ring-1 ring-amber-400/50">
+                          {store.pendingValidationCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
 
                 <button
                   type="button"
@@ -628,10 +684,12 @@ export default function App() {
             <DashboardModule
               species={store.species}
               sightings={store.sightings}
+              brigadistas={store.brigadistas}
               changeLogs={store.changeLogs}
               totalIndividuals={store.totalIndividuals}
               currentUser={store.userSession}
               pendingBrigadistasCount={store.pendingBrigadistasCount}
+              pendingValidationCount={store.pendingValidationCount}
               viewMode={viewMode}
               onChangeViewMode={handleChangeViewMode}
               effectiveOffline={store.effectiveOffline}
@@ -720,6 +778,19 @@ export default function App() {
               onOpenExpress={() => handleOpenExpressSighting()}
             />
           )}
+
+          {activeModule === 'curaduria' &&
+            store.userPermissions.puedeValidarAvistamientos &&
+            viewMode === 'brigadista' && (
+              <CurationModule
+                species={store.species}
+                sightings={store.sightings}
+                brigadistas={store.brigadistas}
+                currentUser={store.userSession}
+                onValidateSighting={store.validateSighting}
+                onOpenSpeciesDetail={handleOpenSpeciesDetail}
+              />
+            )}
 
           {activeModule === 'respaldo' && viewMode === 'brigadista' && (
             <BackupModule
@@ -829,6 +900,7 @@ export default function App() {
           sighting={shareSightingState?.sighting ?? null}
           species={shareSightingState?.species ?? null}
           allSightings={store.sightings}
+          brigadistas={store.brigadistas}
           onClose={() => setShareSightingState(null)}
         />
 

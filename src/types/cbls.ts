@@ -140,11 +140,21 @@ export interface SightingMortalityDetails {
 
 export type BrigadaCanton = 'Tarrazú' | 'Dota' | 'León Cortés';
 
-export type BrigadaAsignacion = BrigadaCanton | 'Coordinador General';
+export type BrigadaAsignacion =
+  | BrigadaCanton
+  | 'Coordinador General'
+  | 'Aliado Comunitario';
 
 export type EstadoAprobacionBrigadista = 'aprobado' | 'pendiente' | 'rechazado';
 
-export type RolBrigadista = 'admin' | 'coordinador' | 'brigadista';
+export type RolBrigadista =
+  | 'admin'
+  | 'coordinador'
+  | 'curador'
+  | 'brigadista'
+  | 'aliado';
+
+export type EstadoValidacionAvistamiento = 'pendiente_revision' | 'verificado';
 
 export interface BrigadistaProfile {
   id: string;
@@ -155,6 +165,8 @@ export interface BrigadistaProfile {
   isAdmin: boolean;
   estadoAprobacion: EstadoAprobacionBrigadista;
   aprobadoPor?: string | null;
+  especialidadCurador?: string | null;
+  designadoPor?: string | null;
   creadoEn: string;
   actualizadoEn: string;
   esBaseInicial?: boolean;
@@ -171,6 +183,13 @@ export interface SightingEntry {
   mortality?: SightingMortalityDetails;
   canton?: SightingCanton;
   brigadaUsuario?: BrigadaAsignacion;
+  rolObservador?: RolBrigadista;
+  estadoValidacion?: EstadoValidacionAvistamiento;
+  validadoPor?: string;
+  rolValidador?: string;
+  especialidadCurador?: string;
+  fechaValidacion?: string;
+  notaCurador?: string;
   enCbls?: boolean;
   corredorNombre?: string;
   sitioExterno?: string;
@@ -238,6 +257,7 @@ export interface UserSession {
   observerCode: string;
   brigada?: BrigadaAsignacion;
   rol?: RolBrigadista;
+  especialidadCurador?: string | null;
   isAdmin?: boolean;
   estadoAprobacion?: EstadoAprobacionBrigadista;
 }
@@ -248,6 +268,7 @@ export type ChangeLogAction =
   | 'Eliminó especie'
   | 'Registró avistamiento'
   | 'Editó avistamiento'
+  | 'Validó avistamiento'
   | 'Eliminó avistamiento'
   | 'Sincronizó lote'
   | 'Importó respaldo'
@@ -275,5 +296,6 @@ export type AppModuleId =
   | 'fichas'
   | 'mapa'
   | 'coleccion'
+  | 'curaduria'
   | 'estadistica'
   | 'respaldo';

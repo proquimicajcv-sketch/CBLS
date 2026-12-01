@@ -9,9 +9,11 @@ import {
   HelpCircle,
   KeyRound,
   MapPin,
+  Microscope,
   Search,
   Shield,
   ShieldCheck,
+  Sprout,
   UserCheck,
   UserPlus,
   Users,
@@ -25,9 +27,11 @@ import type {
   UserSession,
 } from '../types/cbls';
 import {
+  ALIADO_COMUNITARIO_LABEL,
   aplicarPermisosEnInterfazCBLS,
   BRIGADAS_CBLS,
   COORDINADOR_GENERAL_LABEL,
+  ESPECIALIDADES_CURADOR_CBLS,
   ESTADOS_APROBACION_CBLS,
   formatBrigadaLabel,
   isGenericPlaceholderBrigadista,
@@ -50,9 +54,10 @@ interface UserSessionModalProps {
   ) => { ok: boolean; error?: string; pending?: boolean };
   onRegister: (input: {
     nombre: string;
-    brigada: BrigadaCanton;
+    brigada?: BrigadaCanton;
     pin: string;
     confirmarPin: string;
+    tipoCuenta?: 'brigadista' | 'aliado';
   }) => Promise<{ ok: boolean; error?: string; profile?: BrigadistaProfile }>;
   onApproveOrReject: (
     usuarioId: string,
@@ -65,6 +70,11 @@ interface UserSessionModalProps {
   onUpdateRole?: (
     usuarioId: string,
     nuevoRol: 'coordinador' | 'brigadista',
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onAssignCurator?: (
+    usuarioId: string,
+    esCurador: boolean,
+    especialidad?: string,
   ) => Promise<{ ok: boolean; error?: string }>;
   onClose?: () => void;
   canCancel?: boolean;
@@ -85,6 +95,7 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
   onApproveOrReject,
   onResetPin,
   onUpdateRole,
+  onAssignCurator,
   onClose,
   canCancel = false,
 }) => {
@@ -94,6 +105,7 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
   );
   const canViewManagementPanel = permisosActivos.puedeVerPanelAdmin;
   const canManageRoles = permisosActivos.puedeGestionarRoles;
+  const canAssignCurators = permisosActivos.puedeAsignarCurador;
 
   const [activeTab, setActiveTab] = useState<ModalTab>('login');
 
@@ -107,6 +119,7 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
   const [loginPendingNotice, setLoginPendingNotice] = useState<string | null>(null);
 
   // Tab B — Registration state
+  const [regTipoCuenta, setRegTipoCuenta] = useState<'brigadista' | 'aliado'>('brigadista');
   const [regNombre, setRegNombre] = useState('');
   const [regBrigada, setRegBrigada] = useState<BrigadaCanton>('Tarrazú');
   const [regPin, setRegPin] = useState('');
@@ -116,11 +129,15 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
   const [regError, setRegError] = useState<string | null>(null);
   const [regSuccessProfile, setRegSuccessProfile] =
     useState<BrigadistaProfile | null>(null);
+  const [regSuccessPin, setRegSuccessPin] = useState<string>('');
 
   // Tab C — Admin panel state
   const [revealedPinIds, setRevealedPinIds] = useState<Record<string, boolean>>({});
   const [editingPinUserId, setEditingPinUserId] = useState<string | null>(null);
   const [newAdminPin, setNewAdminPin] = useState('');
+  const [curatorPickerUserId, setCuratorPickerUserId] = useState<string | null>(null);
+  const [curatorSpecialty, setCuratorSpecialty] = useState<string>('General');
+  const [curatorCustomSpecialty, setCuratorCustomSpecialty] = useState<string>('');
   const [adminActionBusyId, setAdminActionBusyId] = useState<string | null>(null);
   const [adminFeedback, setAdminFeedback] = useState<{
     tone: 'ok' | 'error';
@@ -197,6 +214,7 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
       : null;
     setSelectedUserId(currentMatch?.id || approvedBrigadistas[0]?.id || '');
 
+    setRegTipoCuenta('brigadista');
     setRegNombre('');
     setRegBrigada('Tarrazú');
     setRegPin('');
@@ -204,10 +222,14 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
     setShowRegPin(false);
     setRegError(null);
     setRegSuccessProfile(null);
+    setRegSuccessPin('');
 
     setRevealedPinIds({});
     setEditingPinUserId(null);
     setNewAdminPin('');
+    setCuratorPickerUserId(null);
+    setCuratorSpecialty('General');
+    setCuratorCustomSpecialty('');
     setAdminFeedback(null);
   }, [open, currentSession, namedBrigadistas, approvedBrigadistas]);
 
@@ -281,17 +303,20 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
 
     setRegSubmitting(true);
     try {
+      const submittedPin = regPin;
       const res = await onRegister({
         nombre: regNombre.trim(),
-        brigada: regBrigada,
-        pin: regPin,
+        brigada: regTipoCuenta === 'brigadista' ? regBrigada : undefined,
+        pin: submittedPin,
         confirmarPin: regConfirmPin,
+        tipoCuenta: regTipoCuenta,
       });
       if (!res.ok) {
-        setRegError(res.error || 'No se pudo enviar la solicitud.');
+        setRegError(res.error || 'No se pudo completar el registro.');
         return;
       }
       setRegSuccessProfile(res.profile ?? null);
+      setRegSuccessPin(submittedPin);
       setRegNombre('');
       setRegPin('');
       setRegConfirmPin('');
@@ -385,6 +410,40 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
     }
   };
 
+  const handleAdminAssignCurator = async (
+    usuarioId: string,
+    esCurador: boolean,
+    especialidadRaw?: string,
+  ) => {
+    if (!onAssignCurator || !canAssignCurators) return;
+    setAdminActionBusyId(usuarioId);
+    setAdminFeedback(null);
+    try {
+      const resolvedSpecialty =
+        especialidadRaw && especialidadRaw.trim().length > 0
+          ? especialidadRaw.trim()
+          : 'General';
+      const res = await onAssignCurator(usuarioId, esCurador, resolvedSpecialty);
+      if (res.ok) {
+        setAdminFeedback({
+          tone: 'ok',
+          text: esCurador
+            ? `Curador Taxonómico asignado (${resolvedSpecialty}) y sincronizado en tiempo real.`
+            : 'Designación de Curador Taxonómico revocada correctamente.',
+        });
+        setCuratorPickerUserId(null);
+        setCuratorCustomSpecialty('');
+      } else {
+        setAdminFeedback({
+          tone: 'error',
+          text: res.error || 'No se pudo actualizar el rol de Curador Taxonómico.',
+        });
+      }
+    } finally {
+      setAdminActionBusyId(null);
+    }
+  };
+
   const toggleRevealPin = (userId: string) => {
     setRevealedPinIds((prev) => ({ ...prev, [userId]: !prev[userId] }));
   };
@@ -421,9 +480,11 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                         : permisosActivos.rol === ROLES_CBLS.COORDINADOR &&
                             currentSession.brigada !== COORDINADOR_GENERAL_LABEL
                           ? ' · Coordinador'
-                          : ''
+                          : permisosActivos.rol === ROLES_CBLS.CURADOR
+                            ? ` · Curador${currentSession.especialidadCurador ? ` (${currentSession.especialidadCurador})` : ''}`
+                            : ''
                     }`
-                  : 'Acceso por brigada cantonal y PIN de 4 dígitos'}
+                  : 'Acceso por brigada cantonal o Aliado Comunitario con PIN'}
               </p>
             </div>
           </div>
@@ -574,6 +635,18 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                                     : 'Coordinador'}
                                 </span>
                               )}
+                              {user.rol === ROLES_CBLS.CURADOR && (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400/45 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
+                                  <Microscope className="h-2.5 w-2.5" />
+                                  Curador{user.especialidadCurador ? ` · ${user.especialidadCurador}` : ''}
+                                </span>
+                              )}
+                              {user.rol === ROLES_CBLS.ALIADO && (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-teal-400/40 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-teal-200">
+                                  <Sprout className="h-2.5 w-2.5" />
+                                  {ALIADO_COMUNITARIO_LABEL}
+                                </span>
+                              )}
                               {isPending && (
                                 <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
                                   <Clock className="h-2.5 w-2.5" />
@@ -581,12 +654,13 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                                 </span>
                               )}
                             </div>
-                            {user.brigada !== COORDINADOR_GENERAL_LABEL && (
-                              <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-emerald-300/80">
-                                <MapPin className="h-3 w-3 shrink-0 text-emerald-400/80" />
-                                {formatBrigadaLabel(user.brigada)}
-                              </span>
-                            )}
+                            {user.brigada !== COORDINADOR_GENERAL_LABEL &&
+                              user.brigada !== ALIADO_COMUNITARIO_LABEL && (
+                                <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-emerald-300/80">
+                                  <MapPin className="h-3 w-3 shrink-0 text-emerald-400/80" />
+                                  {formatBrigadaLabel(user.brigada)}
+                                </span>
+                              )}
                           </div>
 
                           <div
@@ -707,43 +781,151 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
           {activeTab === 'register' && (
             <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
               {regSuccessProfile ? (
-                <div className="space-y-4 rounded-2xl border border-amber-400/40 bg-[#0b1f18] p-4">
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-amber-400/40 bg-amber-500/15 text-amber-300">
-                      <Clock className="h-5 w-5" />
+                regSuccessProfile.rol === ROLES_CBLS.ALIADO ? (
+                  <div className="space-y-4 rounded-2xl border border-emerald-400/45 bg-[#0b1f18] p-4">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-emerald-400/45 bg-emerald-500/20 text-emerald-300">
+                        <Sprout className="h-5 w-5" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <h3 className="text-sm font-bold text-white">
+                          ¡Perfil de Aliado Comunitario activado!
+                        </h3>
+                        <p className="text-xs leading-relaxed text-emerald-100/90">
+                          Ya podés registrar observaciones de ciencia ciudadana en el Corredor Biológico Los Santos. Tus aportes pasan a la bandeja de curaduría científica sin competir en el ranking oficial de brigadistas.
+                        </p>
+                        <p className="pt-1 font-mono text-[11px] text-emerald-300/85">
+                          Perfil: {regSuccessProfile.nombre} · {ALIADO_COMUNITARIO_LABEL}
+                        </p>
+                      </div>
                     </div>
-                    <div className="space-y-1.5">
-                      <h3 className="text-sm font-bold text-white">
-                        Solicitud enviada — Pendiente de aprobación
-                      </h3>
-                      <p className="text-xs leading-relaxed text-emerald-100/90">
-                        Tu solicitud fue enviada. El Administrador debe verificar tu identidad y autorizar tu ingreso al grupo antes de registrar avistamientos o entrar al ranking.
-                      </p>
-                      <p className="pt-1 font-mono text-[11px] text-emerald-300/85">
-                        Perfil: {regSuccessProfile.nombre} · Brigada {regSuccessProfile.brigada}
-                      </p>
+                    <div className="flex flex-wrap justify-end gap-2 border-t border-emerald-900/70 pt-2">
+                      <Button
+                        tone="quiet"
+                        onClick={() => {
+                          setRegSuccessProfile(null);
+                          setRegSuccessPin('');
+                          setActiveTab('login');
+                        }}
+                      >
+                        Ir a iniciar sesión
+                      </Button>
+                      {regSuccessPin && (
+                        <Button
+                          tone="primary"
+                          onClick={() => {
+                            const res = onLogin(regSuccessProfile.id, regSuccessPin);
+                            setRegSuccessProfile(null);
+                            setRegSuccessPin('');
+                            if (res.ok && onClose) onClose();
+                          }}
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          Entrar ahora
+                        </Button>
+                      )}
                     </div>
                   </div>
-                  <div className="flex justify-end gap-2 pt-2 border-t border-emerald-900/70">
-                    <Button
-                      tone="secondary"
-                      onClick={() => {
-                        setRegSuccessProfile(null);
-                        setActiveTab('login');
-                      }}
-                    >
-                      Volver a iniciar sesión
-                    </Button>
+                ) : (
+                  <div className="space-y-4 rounded-2xl border border-amber-400/40 bg-[#0b1f18] p-4">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-amber-400/40 bg-amber-500/15 text-amber-300">
+                        <Clock className="h-5 w-5" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <h3 className="text-sm font-bold text-white">
+                          Solicitud enviada — Pendiente de aprobación
+                        </h3>
+                        <p className="text-xs leading-relaxed text-emerald-100/90">
+                          Tu solicitud fue enviada. El Administrador o Coordinador debe verificar tu identidad y autorizar tu ingreso al grupo antes de registrar avistamientos o entrar al ranking.
+                        </p>
+                        <p className="pt-1 font-mono text-[11px] text-emerald-300/85">
+                          Perfil: {regSuccessProfile.nombre} · {formatBrigadaLabel(regSuccessProfile.brigada)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex justify-end gap-2 border-t border-emerald-900/70 pt-2">
+                      <Button
+                        tone="secondary"
+                        onClick={() => {
+                          setRegSuccessProfile(null);
+                          setRegSuccessPin('');
+                          setActiveTab('login');
+                        }}
+                      >
+                        Volver a iniciar sesión
+                      </Button>
+                    </div>
                   </div>
-                </div>
+                )
               ) : (
                 <>
-                  <p className="text-xs leading-relaxed text-emerald-100/85">
-                    Crea tu perfil individual seleccionando tu brigada cantonal y un PIN numérico personal de 4 dígitos. Por seguridad del grupo, el Administrador verificará tu solicitud antes de activar tu ingreso.
-                  </p>
+                  {/* Tipo de perfil: Brigadista CBLS vs Aliado Comunitario */}
+                  <div className="space-y-2">
+                    <span className="block text-xs font-semibold uppercase tracking-wider text-emerald-300/90">
+                      Tipo de participación
+                    </span>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegTipoCuenta('brigadista');
+                          setRegError(null);
+                        }}
+                        className={`flex flex-col items-start rounded-2xl border p-3 text-left transition ${
+                          regTipoCuenta === 'brigadista'
+                            ? 'border-emerald-400 bg-emerald-500/20 text-white shadow-sm'
+                            : 'border-emerald-900/75 bg-[#091a14] text-emerald-100/85 hover:border-emerald-600/60 hover:bg-[#0b1f18]'
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-1">
+                          <span className="inline-flex items-center gap-1.5 text-sm font-bold">
+                            <Users className="h-4 w-4 text-emerald-300" />
+                            Brigadista CBLS
+                          </span>
+                          {regTipoCuenta === 'brigadista' && (
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
+                          )}
+                        </div>
+                        <span className="mt-1 text-[11px] leading-snug text-emerald-200/75">
+                          Integrante cantonal (Tarrazú, Dota o León Cortés). Requiere aprobación y suma en los 13 rangos.
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegTipoCuenta('aliado');
+                          setRegError(null);
+                        }}
+                        className={`flex flex-col items-start rounded-2xl border p-3 text-left transition ${
+                          regTipoCuenta === 'aliado'
+                            ? 'border-teal-400 bg-teal-500/20 text-white shadow-sm'
+                            : 'border-emerald-900/75 bg-[#091a14] text-emerald-100/85 hover:border-teal-500/50 hover:bg-[#0b1f18]'
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-1">
+                          <span className="inline-flex items-center gap-1.5 text-sm font-bold">
+                            <Sprout className="h-4 w-4 text-teal-300" />
+                            Aliado Comunitario
+                          </span>
+                          {regTipoCuenta === 'aliado' && (
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-300" />
+                          )}
+                        </div>
+                        <span className="mt-1 text-[11px] leading-snug text-emerald-200/75">
+                          Productor, estudiante o vecino. Acceso inmediato para aportar avistamientos sin entrar al ranking oficial.
+                        </span>
+                      </button>
+                    </div>
+                  </div>
 
                   <Field
-                    label="Nombre o alias del brigadista"
+                    label={
+                      regTipoCuenta === 'aliado'
+                        ? 'Nombre o finca / institución'
+                        : 'Nombre o alias del brigadista'
+                    }
                     hint="Mínimo 3 caracteres"
                     htmlFor="reg-nombre-input"
                   >
@@ -753,7 +935,11 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                       required
                       minLength={3}
                       maxLength={80}
-                      placeholder="Ej. María Mora / Carlos V"
+                      placeholder={
+                        regTipoCuenta === 'aliado'
+                          ? 'Ej. Finca La Montaña / Ana Solís'
+                          : 'Ej. María Mora / Carlos V'
+                      }
                       value={regNombre}
                       onChange={(e) => {
                         setRegNombre(e.target.value);
@@ -763,39 +949,41 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                     />
                   </Field>
 
-                  {/* Selector de Brigada (3 tarjetas) */}
-                  <div className="space-y-2">
-                    <span className="block text-xs font-semibold uppercase tracking-wider text-emerald-300/90">
-                      Selecciona tu Brigada Cantonal
-                    </span>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      {BRIGADAS_CBLS.map((brigada) => {
-                        const active = regBrigada === brigada;
-                        return (
-                          <button
-                            key={brigada}
-                            type="button"
-                            onClick={() => setRegBrigada(brigada)}
-                            className={`flex flex-col items-start rounded-2xl border p-3 text-left transition ${
-                              active
-                                ? 'border-emerald-400 bg-emerald-500/20 text-white shadow-sm'
-                                : 'border-emerald-900/75 bg-[#091a14] text-emerald-100/85 hover:border-emerald-600/60 hover:bg-[#0b1f18]'
-                            }`}
-                          >
-                            <div className="flex w-full items-center justify-between gap-1">
-                              <span className="text-sm font-bold">{brigada}</span>
-                              {active && (
-                                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
-                              )}
-                            </div>
-                            <span className="mt-1 text-[11px] leading-snug text-emerald-200/75">
-                              {BRIGADA_DESCRIPTIONS[brigada]}
-                            </span>
-                          </button>
-                        );
-                      })}
+                  {/* Selector de Brigada (3 tarjetas — solo para Brigadista CBLS) */}
+                  {regTipoCuenta === 'brigadista' && (
+                    <div className="space-y-2">
+                      <span className="block text-xs font-semibold uppercase tracking-wider text-emerald-300/90">
+                        Selecciona tu Brigada Cantonal
+                      </span>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {BRIGADAS_CBLS.map((brigada) => {
+                          const active = regBrigada === brigada;
+                          return (
+                            <button
+                              key={brigada}
+                              type="button"
+                              onClick={() => setRegBrigada(brigada)}
+                              className={`flex flex-col items-start rounded-2xl border p-3 text-left transition ${
+                                active
+                                  ? 'border-emerald-400 bg-emerald-500/20 text-white shadow-sm'
+                                  : 'border-emerald-900/75 bg-[#091a14] text-emerald-100/85 hover:border-emerald-600/60 hover:bg-[#0b1f18]'
+                              }`}
+                            >
+                              <div className="flex w-full items-center justify-between gap-1">
+                                <span className="text-sm font-bold">{brigada}</span>
+                                {active && (
+                                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
+                                )}
+                              </div>
+                              <span className="mt-1 text-[11px] leading-snug text-emerald-200/75">
+                                {BRIGADA_DESCRIPTIONS[brigada]}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* PIN + Confirm PIN */}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -883,7 +1071,11 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                       className="min-h-10 w-full sm:w-auto"
                     >
                       <UserPlus className="h-4 w-4" />
-                      {regSubmitting ? 'Enviando solicitud...' : 'Solicitar ingreso'}
+                      {regSubmitting
+                        ? 'Registrando...'
+                        : regTipoCuenta === 'aliado'
+                          ? 'Crear perfil comunitario'
+                          : 'Solicitar ingreso'}
                     </Button>
                   </div>
                 </>
@@ -897,11 +1089,11 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
               <div className="rounded-2xl border border-emerald-800/70 bg-[#091a14] px-3.5 py-2.5 text-xs text-emerald-200/85">
                 {canManageRoles ? (
                   <span>
-                    <strong className="text-amber-200">Modo Administrador:</strong> Puedes aprobar solicitudes, gestionar roles (Coordinador / Brigadista) y consultar o restablecer PINs.
+                    <strong className="text-amber-200">Modo Administrador:</strong> Puedes aprobar solicitudes, designar o revocar <strong className="text-emerald-200">Curadores Taxonómicos</strong>, gestionar roles (Coordinador / Brigadista) y consultar o restablecer PINs.
                   </span>
                 ) : (
                   <span>
-                    <strong className="text-cyan-200">Modo Coordinador:</strong> Puedes aprobar o rechazar solicitudes de nuevos integrantes y apoyar a brigadistas. La gestión de roles y la cuenta de Coordinador son exclusivas del Administrador (Jorge C).
+                    <strong className="text-cyan-200">Modo Coordinador General:</strong> Puedes aprobar o rechazar solicitudes de nuevos brigadistas, designar o revocar <strong className="text-emerald-200">Curadores Taxonómicos</strong> y apoyar con PINs. El rol de Coordinador y la cuenta Admin son exclusivos de Jorge C.
                   </span>
                 )}
               </div>
@@ -1018,12 +1210,23 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                 <div className="space-y-2">
                   {approvedBrigadistas.map((user) => {
                     const isEditing = editingPinUserId === user.id;
+                    const isEditingCurator = curatorPickerUserId === user.id;
                     const isRevealed = Boolean(revealedPinIds[user.id]);
                     const busy = adminActionBusyId === user.id;
                     const isUserAdmin = user.rol === ROLES_CBLS.ADMIN || user.isAdmin;
                     const isUserCoordinator = user.rol === ROLES_CBLS.COORDINADOR;
+                    const isUserCurator = user.rol === ROLES_CBLS.CURADOR;
+                    const isUserAlly =
+                      user.rol === ROLES_CBLS.ALIADO ||
+                      user.brigada === ALIADO_COMUNITARIO_LABEL;
                     const canInspectOrEditPin =
                       canManageRoles || (!isUserAdmin && !isUserCoordinator);
+                    const canDesignateAsCurator =
+                      canAssignCurators &&
+                      Boolean(onAssignCurator) &&
+                      !isUserAdmin &&
+                      !isUserCoordinator &&
+                      !isUserAlly;
 
                     return (
                       <div
@@ -1048,18 +1251,71 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                                     : 'Coordinador'}
                                 </span>
                               )}
+                              {isUserCurator && (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400/45 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
+                                  <Microscope className="h-2.5 w-2.5" />
+                                  Curador Taxonómico
+                                  {user.especialidadCurador
+                                    ? ` · ${user.especialidadCurador}`
+                                    : ''}
+                                </span>
+                              )}
+                              {isUserAlly && (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-teal-400/40 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-teal-200">
+                                  <Sprout className="h-2.5 w-2.5" />
+                                  {ALIADO_COMUNITARIO_LABEL}
+                                </span>
+                              )}
                             </div>
                             <p className="mt-0.5 text-xs text-emerald-300/80">
                               {user.brigada === COORDINADOR_GENERAL_LABEL
                                 ? user.aprobadoPor
                                   ? `Aprobado por ${user.aprobadoPor}`
                                   : COORDINADOR_GENERAL_LABEL
-                                : `${formatBrigadaLabel(user.brigada)}${user.aprobadoPor ? ` · Aprobado por ${user.aprobadoPor}` : ''}`}
+                                : isUserAlly
+                                  ? 'Colaborador de ciencia ciudadana (fuera de ranking)'
+                                  : `${formatBrigadaLabel(user.brigada)}${
+                                      isUserCurator && user.designadoPor
+                                        ? ` · Curador por ${user.designadoPor}`
+                                        : user.aprobadoPor
+                                          ? ` · Aprobado por ${user.aprobadoPor}`
+                                          : ''
+                                    }`}
                             </p>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {canManageRoles && !isUserAdmin && onUpdateRole && (
+                            {canDesignateAsCurator && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  if (isEditingCurator) {
+                                    setCuratorPickerUserId(null);
+                                  } else {
+                                    setCuratorPickerUserId(user.id);
+                                    const currentSpec = user.especialidadCurador || 'General';
+                                    const isPreset = (
+                                      ESPECIALIDADES_CURADOR_CBLS as readonly string[]
+                                    ).includes(currentSpec);
+                                    setCuratorSpecialty(isPreset ? currentSpec : 'General');
+                                    setCuratorCustomSpecialty(isPreset ? '' : currentSpec);
+                                    setEditingPinUserId(null);
+                                    setAdminFeedback(null);
+                                  }
+                                }}
+                                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition disabled:opacity-50 ${
+                                  isUserCurator
+                                    ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
+                                    : 'border-emerald-600/50 bg-[#0b1f18] text-emerald-200 hover:border-emerald-400/70 hover:text-white'
+                                }`}
+                              >
+                                <Microscope className="h-3.5 w-3.5 text-emerald-300" />
+                                {isUserCurator ? 'Gestionar Curador' : 'Designar Curador'}
+                              </button>
+                            )}
+
+                            {canManageRoles && !isUserAdmin && !isUserAlly && onUpdateRole && (
                               <button
                                 type="button"
                                 disabled={busy}
@@ -1092,6 +1348,7 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                                     setNewAdminPin('');
                                   } else {
                                     setEditingPinUserId(user.id);
+                                    setCuratorPickerUserId(null);
                                     setNewAdminPin('');
                                     setAdminFeedback(null);
                                   }
@@ -1109,6 +1366,91 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                             )}
                           </div>
                         </div>
+
+                        {/* Inline Curator Designation & Specialty Panel */}
+                        {isEditingCurator && canDesignateAsCurator && (
+                          <div className="mt-3 space-y-2.5 border-t border-emerald-800/70 pt-3">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                              Designación de Curador Taxonómico (especialidad opcional)
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {ESPECIALIDADES_CURADOR_CBLS.map((spec) => {
+                                const active =
+                                  !curatorCustomSpecialty.trim() &&
+                                  curatorSpecialty === spec;
+                                return (
+                                  <button
+                                    key={spec}
+                                    type="button"
+                                    onClick={() => {
+                                      setCuratorSpecialty(spec);
+                                      setCuratorCustomSpecialty('');
+                                    }}
+                                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                                      active
+                                        ? 'border-emerald-400 bg-emerald-500/25 text-white'
+                                        : 'border-emerald-900/80 bg-[#05100c] text-emerald-200/80 hover:border-emerald-600/60'
+                                    }`}
+                                  >
+                                    {spec}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <input
+                              type="text"
+                              maxLength={60}
+                              placeholder="O escribe otra especialidad (ej. Orquídeas, Felinos, Quirópteros)..."
+                              value={curatorCustomSpecialty}
+                              onChange={(e) => setCuratorCustomSpecialty(e.target.value)}
+                              className={`${inputClassName} text-xs`}
+                            />
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              {isUserCurator ? (
+                                <Button
+                                  tone="quiet"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void handleAdminAssignCurator(user.id, false)
+                                  }
+                                  className="min-h-9 text-xs text-coral hover:text-coral"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  Revocar rol Curador
+                                </Button>
+                              ) : (
+                                <span className="text-[11px] text-emerald-200/70">
+                                  Podrá validar avistamientos, pero no editar el catálogo ni roles.
+                                </span>
+                              )}
+
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  tone="quiet"
+                                  onClick={() => setCuratorPickerUserId(null)}
+                                  className="min-h-9 text-xs"
+                                >
+                                  Cancelar
+                                </Button>
+                                <Button
+                                  tone="primary"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void handleAdminAssignCurator(
+                                      user.id,
+                                      true,
+                                      curatorCustomSpecialty.trim() || curatorSpecialty,
+                                    )
+                                  }
+                                  className="min-h-9 text-xs"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  {isUserCurator ? 'Actualizar especialidad' : 'Confirmar Curador'}
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
 
                         {isEditing && canInspectOrEditPin && (
                           <div className="mt-3 space-y-2.5 border-t border-emerald-900/70 pt-3">

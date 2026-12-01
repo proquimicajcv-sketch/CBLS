@@ -1,5 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, FileSpreadsheet, FileText } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  FileSpreadsheet,
+  FileText,
+  Filter,
+} from 'lucide-react';
 import type {
   BrigadistaProfile,
   SightingEntry,
@@ -12,7 +19,10 @@ import {
   TAXON_COLOR_MAP,
   TAXON_GROUPS,
 } from '../utils/ecology';
-import { formatBrigadaLabel } from '../utils/brigadistas';
+import {
+  esAvistamientoVerificado,
+  formatBrigadaLabel,
+} from '../utils/brigadistas';
 import { formatElevationAmplitude } from '../utils/fieldGuide';
 import { buildBrigadistaLeaderboard } from '../utils/ranks';
 import { BrigadeChallengeCard, BrigadistaLeaderboard } from './BrigadistaBadges';
@@ -73,6 +83,22 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
   onOpenExpress,
 }) => {
   const [copiedCsv, setCopiedCsv] = useState<boolean>(false);
+  const [validationFilter, setValidationFilter] = useState<
+    'todos' | 'verificados'
+  >('todos');
+
+  const verifiedSightingsCount = useMemo(
+    () => sightings.filter((s) => esAvistamientoVerificado(s)).length,
+    [sightings],
+  );
+
+  const filteredSightings = useMemo(
+    () =>
+      validationFilter === 'verificados'
+        ? sightings.filter((s) => esAvistamientoVerificado(s))
+        : sightings,
+    [sightings, validationFilter],
+  );
 
   const speciesMap = useMemo(
     () => new Map(species.map((s) => [s.id, s])),
@@ -80,32 +106,32 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
   );
 
   const diversity = useMemo(
-    () => computeDiversityMetrics(sightings),
-    [sightings],
+    () => computeDiversityMetrics(filteredSightings),
+    [filteredSightings],
   );
 
   const elevationDisplay = useMemo(
-    () => formatElevationAmplitude(sightings),
-    [sightings],
+    () => formatElevationAmplitude(filteredSightings),
+    [filteredSightings],
   );
 
   const totalIndividualsCount = useMemo(
-    () => sightings.reduce((sum, s) => sum + s.individualCount, 0),
-    [sightings],
+    () => filteredSightings.reduce((sum, s) => sum + s.individualCount, 0),
+    [filteredSightings],
   );
 
   const taxonSeries = useMemo(() => {
     return TAXON_GROUPS.map((taxon) => {
-      const individuals = sightings.reduce((acc, s) => {
+      const individuals = filteredSightings.reduce((acc, s) => {
         const sp = speciesMap.get(s.speciesId);
         return sp?.taxon === taxon ? acc + s.individualCount : acc;
       }, 0);
-      const obsCount = sightings.filter(
+      const obsCount = filteredSightings.filter(
         (s) => speciesMap.get(s.speciesId)?.taxon === taxon,
       ).length;
       return { taxon, individuals, obsCount };
     });
-  }, [sightings, speciesMap]);
+  }, [filteredSightings, speciesMap]);
 
   const maxTaxonIndividuals = Math.max(
     5,
@@ -114,15 +140,15 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
 
   const holdridgeSeries = useMemo(() => {
     return HOLDRIDGE_ZONES.map((zone) => {
-      const obsCount = sightings.filter(
+      const obsCount = filteredSightings.filter(
         (s) => s.holdridgeZone === zone.id,
       ).length;
-      const individuals = sightings
+      const individuals = filteredSightings
         .filter((s) => s.holdridgeZone === zone.id)
         .reduce((acc, s) => acc + s.individualCount, 0);
       return { zone, obsCount, individuals };
     });
-  }, [sightings]);
+  }, [filteredSightings]);
 
   const maxZoneObs = Math.max(5, ...holdridgeSeries.map((d) => d.obsCount));
 
@@ -157,28 +183,42 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
   };
 
   const handleDownloadDarwinCore = () => {
-    const csv = generateDarwinCoreCsv(species, sightings);
+    const csv = generateDarwinCoreCsv(species, filteredSightings);
+    const suffix =
+      validationFilter === 'verificados' ? '_GradoCientifico' : '';
     triggerDownload(
-      `Bitacora_CBLS_DarwinCore_${new Date().toISOString().slice(0, 10)}.csv`,
+      `Bitacora_CBLS_DarwinCore${suffix}_${new Date().toISOString().slice(0, 10)}.csv`,
       csv,
       'text/csv;charset=utf-8;',
     );
   };
 
   const handleDownloadAnalyticalReport = () => {
-    const totalInd = sightings.reduce((sum, s) => sum + s.individualCount, 0);
-    const rankedBrigadistas = buildBrigadistaLeaderboard(sightings, species, {
-      includeRegisteredTeam: false,
-      brigadistas,
-    });
+    const totalInd = filteredSightings.reduce(
+      (sum, s) => sum + s.individualCount,
+      0,
+    );
+    const rankedBrigadistas = buildBrigadistaLeaderboard(
+      filteredSightings,
+      species,
+      {
+        includeRegisteredTeam: false,
+        brigadistas,
+      },
+    );
+    const filterLabel =
+      validationFilter === 'verificados'
+        ? 'Solo Grado Científico (Verificados por Curador)'
+        : 'Todos los registros (Verificados + Observaciones de campo)';
     const lines = [
       'INFORME CIENTÍFICO Y AUDITORÍA DE BIODIVERSIDAD — BITÁCORA CBLS',
       'Corredor Biológico Los Santos (Tarrazú · Dota · León Cortés, Costa Rica)',
       `Fecha de emisión: ${new Date().toISOString().slice(0, 10)}`,
+      `Filtro de calidad: ${filterLabel}`,
       '------------------------------------------------------------------------',
       `Especies catalogadas: ${species.length} taxones`,
       `Riqueza observada: ${diversity.observedRichness} especies`,
-      `Avistamientos georreferenciados: ${sightings.length} entradas`,
+      `Avistamientos incluidos: ${filteredSightings.length} entradas (${verifiedSightingsCount} verificados en total)`,
       `Individuos contabilizados (N): ${totalInd} especímenes`,
       `Índice de Shannon-Wiener (H'): ${diversity.shannonH.toFixed(3)} nats`,
       `Equitatividad de Pielou (J'): ${diversity.pielouJ.toFixed(3)}`,
@@ -189,7 +229,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
             (b, i) =>
               `#${i + 1} ${b.name} [${formatBrigadaLabel(b.brigada)}] — ${b.progress.actual.titulo} (N${b.progress.actual.nivel}): ${b.sightingsCount} avistamientos | ${b.individualsCount} individuos | ${b.distinctSpeciesCount} especies`,
           )
-        : ['- Sin avistamientos registrados aún.']),
+        : ['- Sin avistamientos en el conjunto filtrado.']),
       '',
       'DISTRIBUCIÓN POR GRUPO TAXONÓMICO:',
       ...taxonSeries.map(
@@ -213,7 +253,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
   const handleCopyCsv = async () => {
     try {
       await navigator.clipboard.writeText(
-        generateDarwinCoreCsv(species, sightings),
+        generateDarwinCoreCsv(species, filteredSightings),
       );
       setCopiedCsv(true);
       window.setTimeout(() => setCopiedCsv(false), 2200);
@@ -224,6 +264,48 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Filtro de Calidad Científica: Todos vs Solo Grado Científico (Verificados) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-800/70 bg-[#091a14] px-4 py-3 text-emerald-50">
+        <div className="flex items-center gap-2 text-xs">
+          <Filter className="h-4 w-4 text-emerald-400" />
+          <span className="font-semibold text-white">Filtro de calidad científica:</span>
+          <span className="hidden text-emerald-200/75 sm:inline">
+            Aplica a índices, gráficas y matriz Darwin Core
+          </span>
+        </div>
+        <div
+          role="group"
+          aria-label="Filtrar registros por estado de validación"
+          className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-emerald-900/80 bg-[#071711] p-1"
+        >
+          <button
+            type="button"
+            onClick={() => setValidationFilter('todos')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              validationFilter === 'todos'
+                ? 'border border-emerald-400/55 bg-emerald-500/20 text-white'
+                : 'border border-transparent text-emerald-200/75 hover:text-white'
+            }`}
+          >
+            Todos los registros
+            <span className="font-mono text-[11px] opacity-80">({sightings.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setValidationFilter('verificados')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              validationFilter === 'verificados'
+                ? 'border border-emerald-400/60 bg-emerald-500/25 text-emerald-100'
+                : 'border border-transparent text-emerald-200/75 hover:text-white'
+            }`}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
+            Solo Grado Científico (Verificados)
+            <span className="font-mono text-[11px] opacity-85">({verifiedSightingsCount})</span>
+          </button>
+        </div>
+      </div>
+
       {/* Summary Metrics */}
       <Surface className="divide-y divide-border md:grid md:grid-cols-3 md:divide-x md:divide-y-0">
         <div className="p-5">
@@ -474,6 +556,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
               <tr className="border-b border-border text-muted">
                 <th className="px-4 py-3 font-mono">dwc:occurrenceID</th>
                 <th className="px-4 py-3">Especie</th>
+                <th className="px-4 py-3">Validación</th>
                 <th className="px-4 py-3">Detección</th>
                 <th className="px-4 py-3 font-mono">Conteo</th>
                 <th className="px-4 py-3">Localidad</th>
@@ -482,21 +565,36 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {sightings.length === 0 ? (
+              {filteredSightings.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-6 text-center text-muted">
-                    No hay avistamientos registrados en la base de datos.
+                  <td colSpan={8} className="px-4 py-6 text-center text-muted">
+                    {validationFilter === 'verificados'
+                      ? 'Aún no hay avistamientos validados como Grado Científico. Los curadores pueden validarlos en la bandeja de Curaduría.'
+                      : 'No hay avistamientos registrados en la base de datos.'}
                   </td>
                 </tr>
               ) : (
-                sightings.map((obs) => {
+                filteredSightings.map((obs) => {
                   const sp = speciesMap.get(obs.speciesId);
                   const hasMedia = obs.photoUrl || obs.videoUrl || obs.audioUrl;
+                  const isVerified = esAvistamientoVerificado(obs);
                   return (
                     <tr key={obs.id} className="hover:bg-foreground/5">
                       <td className="px-4 py-3 font-mono text-muted">{obs.occurrenceId}</td>
                       <td className="px-4 py-3 italic text-foreground">
                         {sp?.scientificName || 'Indeterminado'}
+                      </td>
+                      <td className="px-4 py-3">
+                        {isVerified ? (
+                          <span className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-200 whitespace-nowrap">
+                            <CheckCircle2 className="h-3 w-3 text-emerald-300" />
+                            Verificado · {obs.validadoPor || 'Curador'}
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[10px] text-emerald-200/65 whitespace-nowrap">
+                            Observación de campo
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-secondary">
                         {obs.observationMethod || 'En persona'}

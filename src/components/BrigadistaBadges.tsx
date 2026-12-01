@@ -7,6 +7,7 @@ import {
   Flag,
   Lock,
   MapPin,
+  Microscope,
   Sparkles,
   Trophy,
   UserCheck,
@@ -21,9 +22,11 @@ import type {
   UserSession,
 } from '../types/cbls';
 import {
+  ALIADO_COMUNITARIO_LABEL,
   BRIGADAS_CBLS,
   COORDINADOR_GENERAL_LABEL,
   formatBrigadaLabel,
+  ROLES_CBLS,
 } from '../utils/brigadistas';
 import { computeBrigadeChallenge } from '../utils/fieldGuide';
 import {
@@ -330,12 +333,15 @@ export const BrigadistaRankCard: React.FC<BrigadistaRankCardProps> = ({
                     className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
                       memberBrigada === COORDINADOR_GENERAL_LABEL
                         ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
-                        : 'border-emerald-500/30 bg-[#071711] text-emerald-300/90'
+                        : memberBrigada === ALIADO_COMUNITARIO_LABEL
+                          ? 'border-teal-400/40 bg-teal-500/15 text-teal-200'
+                          : 'border-emerald-500/30 bg-[#071711] text-emerald-300/90'
                     }`}
                   >
-                    {memberBrigada !== COORDINADOR_GENERAL_LABEL && (
-                      <MapPin className="h-2.5 w-2.5 text-emerald-400" />
-                    )}
+                    {memberBrigada !== COORDINADOR_GENERAL_LABEL &&
+                      memberBrigada !== ALIADO_COMUNITARIO_LABEL && (
+                        <MapPin className="h-2.5 w-2.5 text-emerald-400" />
+                      )}
                     {formatBrigadaLabel(memberBrigada)}
                   </span>
                 )}
@@ -725,11 +731,17 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
                             Admin
                           </span>
                         )}
-                        {entry.rol === 'coordinador' && (
+                        {entry.rol === ROLES_CBLS.COORDINADOR && (
                           <span className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200">
                             {entry.brigada === COORDINADOR_GENERAL_LABEL
                               ? COORDINADOR_GENERAL_LABEL
                               : 'Coord.'}
+                          </span>
+                        )}
+                        {entry.rol === ROLES_CBLS.CURADOR && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/45 bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
+                            <Microscope className="h-2.5 w-2.5" />
+                            Curador{entry.especialidadCurador ? ` · ${entry.especialidadCurador}` : ''}
                           </span>
                         )}
                       </div>
@@ -740,14 +752,15 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
                             ? entry.progress.actual.titulo
                             : 'Sin iniciar (Meta: Brote de Roble)'}
                         </span>
-                        {entry.brigada !== COORDINADOR_GENERAL_LABEL && (
-                          <>
-                            <span className="text-muted">·</span>
-                            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-800/80 bg-[#071711] px-1.5 py-0.5 text-[10px] font-medium text-emerald-200/90">
-                              {entry.brigada}
-                            </span>
-                          </>
-                        )}
+                        {entry.brigada !== COORDINADOR_GENERAL_LABEL &&
+                          entry.brigada !== ALIADO_COMUNITARIO_LABEL && (
+                            <>
+                              <span className="text-muted">·</span>
+                              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-800/80 bg-[#071711] px-1.5 py-0.5 text-[10px] font-medium text-emerald-200/90">
+                                {entry.brigada}
+                              </span>
+                            </>
+                          )}
                         <span className="text-muted">·</span>
                         <span className="text-[11px] text-muted">
                           {entry.progress.desbloqueados}/13 insignias

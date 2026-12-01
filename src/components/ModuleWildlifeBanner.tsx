@@ -53,6 +53,17 @@ const MODULE_WILDLIFE_CONFIG: Record<NonPortadaModuleId, WildlifeBannerConfig> =
     speciesScientific: 'Leopardus pardalis',
     habitatCue: 'Bosque premontano y bordes riparios',
   },
+  curaduria: {
+    image: buhoBackdrop,
+    objectPosition: 'object-[center_30%]',
+    eyebrow: 'CURADURÍA TAXONÓMICA · GRADO CIENTÍFICO CBLS',
+    title: 'Validación de Avistamientos',
+    subtitle:
+      'Revisión experta de observaciones de campo, corrección taxonómica sobre el catálogo y sello Verificado.',
+    speciesCommon: 'Búho blanquinegro',
+    speciesScientific: 'Ciccaba nigrolineata',
+    habitatCue: 'Verificación curatorial y evidencia diagnóstica',
+  },
   estadistica: {
     image: buhoBackdrop,
     objectPosition: 'object-[center_30%]',

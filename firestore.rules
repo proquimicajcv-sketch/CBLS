@@ -158,6 +158,13 @@ service cloud.firestore {
           'mortality',
           'canton',
           'brigadaUsuario',
+          'rolObservador',
+          'estadoValidacion',
+          'validadoPor',
+          'rolValidador',
+          'especialidadCurador',
+          'fechaValidacion',
+          'notaCurador',
           'gpsAccuracyM',
           'idCertainty',
           'demography',
@@ -192,7 +199,14 @@ service cloud.firestore {
         && (!('vitalStatus' in data) || (data.vitalStatus in ['Vivo', 'Muerto / Atropellado', 'Herido / Rescate', 'Rastro sin individuo']))
         && (!('mortality' in data) || isValidMortality(data.mortality))
         && (!('canton' in data) || (data.canton in ['Tarrazú', 'Dota', 'León Cortés Castro', 'Zona de amortiguamiento']))
-        && (!('brigadaUsuario' in data) || (data.brigadaUsuario in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General']))
+        && (!('brigadaUsuario' in data) || (data.brigadaUsuario in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General', 'Aliado Comunitario']))
+        && (!('rolObservador' in data) || (data.rolObservador in ['admin', 'coordinador', 'curador', 'brigadista', 'aliado']))
+        && (!('estadoValidacion' in data) || (data.estadoValidacion in ['pendiente_revision', 'verificado']))
+        && (!('validadoPor' in data) || (data.validadoPor is string && data.validadoPor.size() <= 120))
+        && (!('rolValidador' in data) || (data.rolValidador is string && data.rolValidador.size() <= 64))
+        && (!('especialidadCurador' in data) || (data.especialidadCurador is string && data.especialidadCurador.size() <= 120))
+        && (!('fechaValidacion' in data) || (data.fechaValidacion is string && data.fechaValidacion.size() <= 64))
+        && (!('notaCurador' in data) || (data.notaCurador is string && data.notaCurador.size() <= 1000))
         && (!('gpsAccuracyM' in data) || (data.gpsAccuracyM is int && data.gpsAccuracyM >= 1 && data.gpsAccuracyM <= 5000))
         && (!('idCertainty' in data) || (data.idCertainty in ['Confirmada en campo', 'Requiere revisión curatorial', 'Solo género / familia']))
         && (!('demography' in data) || (data.demography is string && data.demography.size() <= 200))
@@ -260,18 +274,22 @@ service cloud.firestore {
           'isAdmin',
           'estadoAprobacion',
           'aprobadoPor',
+          'especialidadCurador',
+          'designadoPor',
           'creadoEn',
           'actualizadoEn',
           'esBaseInicial'
         ])
         && isValidId(data.id)
         && data.nombre is string && data.nombre.size() >= 3 && data.nombre.size() <= 80
-        && data.brigada in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General']
+        && data.brigada in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General', 'Aliado Comunitario']
         && data.pin is string && data.pin.size() == 4 && data.pin.matches('^[0-9]{4}$')
-        && data.rol in ['admin', 'coordinador', 'brigadista', 'Admin', 'Coordinador', 'Brigadista']
+        && data.rol in ['admin', 'coordinador', 'curador', 'brigadista', 'aliado', 'Admin', 'Coordinador', 'Curador Taxonómico', 'Brigadista', 'Aliado Comunitario']
         && data.isAdmin is bool
         && data.estadoAprobacion in ['aprobado', 'pendiente', 'rechazado']
         && (!('aprobadoPor' in data) || (data.aprobadoPor is string && data.aprobadoPor.size() <= 120))
+        && (!('especialidadCurador' in data) || (data.especialidadCurador is string && data.especialidadCurador.size() <= 120))
+        && (!('designadoPor' in data) || (data.designadoPor is string && data.designadoPor.size() <= 120))
         && data.creadoEn is string && data.creadoEn.size() <= 64
         && data.actualizadoEn is string && data.actualizadoEn.size() <= 64
         && (!('esBaseInicial' in data) || data.esBaseInicial is bool);
@@ -334,6 +352,13 @@ service cloud.firestore {
           'mortality',
           'canton',
           'brigadaUsuario',
+          'rolObservador',
+          'estadoValidacion',
+          'validadoPor',
+          'rolValidador',
+          'especialidadCurador',
+          'fechaValidacion',
+          'notaCurador',
           'gpsAccuracyM',
           'idCertainty',
           'demography',
@@ -377,17 +402,30 @@ service cloud.firestore {
 
     match /brigadistas/{brigadistaId} {
       allow get: if isValidId(brigadistaId);
-      allow list: if resource.data.brigada in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General'];
+      allow list: if resource.data.brigada in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General', 'Aliado Comunitario'];
       allow create: if isValidId(brigadistaId)
         && incoming().id == brigadistaId
         && isValidBrigadista(incoming())
-        && (incoming().esBaseInicial == true || (incoming().isAdmin == false && incoming().rol in ['brigadista', 'Brigadista'] && incoming().estadoAprobacion == 'pendiente'));
+        && (
+          incoming().esBaseInicial == true
+          || (
+            incoming().isAdmin == false
+            && incoming().rol in ['brigadista', 'Brigadista']
+            && incoming().estadoAprobacion == 'pendiente'
+          )
+          || (
+            incoming().isAdmin == false
+            && incoming().rol in ['aliado', 'Aliado Comunitario']
+            && incoming().brigada == 'Aliado Comunitario'
+            && incoming().estadoAprobacion == 'aprobado'
+          )
+        );
       allow update: if isValidId(brigadistaId)
         && incoming().id == existing().id
         && incoming().creadoEn == existing().creadoEn
         && incoming().isAdmin == existing().isAdmin
         && ((existing().isAdmin == true && incoming().rol == existing().rol)
-          || (existing().isAdmin == false && incoming().rol in ['brigadista', 'coordinador']))
+          || (existing().isAdmin == false && incoming().rol in ['brigadista', 'curador', 'coordinador', 'aliado']))
         && isValidBrigadista(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'brigada',
@@ -395,6 +433,8 @@ service cloud.firestore {
           'rol',
           'estadoAprobacion',
           'aprobadoPor',
+          'especialidadCurador',
+          'designadoPor',
           'actualizadoEn'
         ]);
     }

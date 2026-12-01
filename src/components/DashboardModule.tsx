@@ -3,14 +3,17 @@ import {
   ArrowUpRight,
   BarChart3,
   Camera,
+  CheckCircle2,
   Compass,
   Edit3,
   FilePlus2,
   HelpCircle,
   History,
   LayoutGrid,
+  Microscope,
   Plus,
   Share2,
+  Sprout,
   Square,
   Trash2,
   UserCheck,
@@ -25,6 +28,7 @@ import {
 import pumaBackdrop from '../assets/images/puma_hero_backdrop_1794610659168.jpg';
 import type {
   AppModuleId,
+  BrigadistaProfile,
   ChangeLogEntry,
   SightingEntry,
   SpeciesRecord,
@@ -36,9 +40,12 @@ import {
   playBioacousticPreview,
 } from '../utils/ecology';
 import {
+  ALIADO_COMUNITARIO_LABEL,
   COORDINADOR_GENERAL_LABEL,
+  esAvistamientoVerificado,
   formatBrigadaLabel,
   obtenerPermisosUsuarioCBLS,
+  resolveRolForObserver,
   ROLES_CBLS,
 } from '../utils/brigadistas';
 import { formatElevationAmplitude } from '../utils/fieldGuide';
@@ -49,10 +56,12 @@ import { Button, SpecimenImage, Surface } from './ui';
 interface DashboardModuleProps {
   species: SpeciesRecord[];
   sightings: SightingEntry[];
+  brigadistas?: BrigadistaProfile[];
   changeLogs: ChangeLogEntry[];
   totalIndividuals: number;
   currentUser: UserSession | null;
   pendingBrigadistasCount?: number;
+  pendingValidationCount?: number;
   viewMode: 'brigadista' | 'comunidad';
   onChangeViewMode: (mode: 'brigadista' | 'comunidad') => void;
   effectiveOffline: boolean;
@@ -77,10 +86,12 @@ interface DashboardModuleProps {
 export const DashboardModule: React.FC<DashboardModuleProps> = ({
   species,
   sightings,
+  brigadistas,
   changeLogs,
   totalIndividuals,
   currentUser,
   pendingBrigadistasCount = 0,
+  pendingValidationCount = 0,
   viewMode,
   onChangeViewMode,
   effectiveOffline,
@@ -108,6 +119,12 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   );
   const canAddSpecies = permisos.puedeAgregarEspecies && !isCommunityMode;
   const canApproveUsers = permisos.puedeAprobarUsuarios && !isCommunityMode;
+  const canValidateSightings =
+    permisos.puedeValidarAvistamientos && !isCommunityMode;
+  const isCurrentUserAlly =
+    Boolean(currentUser) &&
+    (permisos.rol === ROLES_CBLS.ALIADO ||
+      currentUser?.brigada === ALIADO_COMUNITARIO_LABEL);
   const elevationDisplay = formatElevationAmplitude(sightings);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [stopAudioFn, setStopAudioFn] = useState<(() => void) | null>(null);
@@ -260,7 +277,10 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                               permisos.rol === ROLES_CBLS.COORDINADOR &&
                               currentUser?.brigada !== COORDINADOR_GENERAL_LABEL
                             ? ' · Coordinador'
-                            : ''}
+                            : !isCommunityMode &&
+                                permisos.rol === ROLES_CBLS.CURADOR
+                              ? ' · Curador'
+                              : ''}
                       </span>
                       {canApproveUsers && pendingBrigadistasCount > 0 && (
                         <span
@@ -670,23 +690,97 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
           </div>
         )}
 
+        {canValidateSightings && (
+          <div
+            data-seccion="curaduria-avistamientos"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-[#091e16] px-4 py-3 text-emerald-50"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/40 bg-emerald-500/15 text-emerald-300">
+                <Microscope className="h-4.5 w-4.5" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs font-bold text-white sm:text-sm">
+                    Curaduría Taxonómica CBLS
+                  </p>
+                  {pendingValidationCount > 0 ? (
+                    <span className="rounded-full border border-amber-400/45 bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                      {pendingValidationCount} pendiente{pendingValidationCount === 1 ? '' : 's'}
+                    </span>
+                  ) : (
+                    <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
+                      Al día ✓
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-emerald-200/80">
+                  Valida especies observadas en campo para elevarlas a Grado Científico.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('curaduria')}
+              className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
+              Abrir Curaduría
+            </button>
+          </div>
+        )}
+
         <BrigadeChallengeCard
           sightings={sightings}
           onQuickExpress={() => onOpenExpressSighting()}
         />
 
-        <BrigadistaRankCard
-          memberName={currentUser?.observerName || 'Brigadista CBLS'}
-          memberBrigada={currentUser ? currentUser.brigada || 'Tarrazú' : undefined}
-          totalSightings={
-            currentUser
-              ? countSightingsForObserver(sightings, currentUser.observerName)
-              : 0
-          }
-          isCurrentUser
-          showSignInPrompt={!currentUser}
-          onRequestSignIn={onRequestUserSession}
-        />
+        {isCurrentUserAlly && currentUser ? (
+          <div className="flex flex-col gap-3 rounded-2xl border border-teal-500/35 bg-[#091a14] p-4 text-emerald-50 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-teal-400/45 bg-teal-500/15 text-teal-300">
+                <Sprout className="h-7 w-7" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-teal-300">
+                    Perfil Aliado Comunitario
+                  </span>
+                  <span className="rounded-full border border-teal-400/40 bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-100">
+                    {ALIADO_COMUNITARIO_LABEL}
+                  </span>
+                </div>
+                <h4 className="mt-0.5 truncate text-base font-bold text-white">
+                  {currentUser.observerName}
+                </h4>
+                <p className="mt-0.5 text-xs text-emerald-200/80">
+                  Tus avistamientos suman a la ciencia ciudadana del corredor y pasan a validación científica (sin participar en el escalafón oficial de brigadistas).
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-3 self-start sm:self-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-400/40 bg-teal-950/70 px-3 py-1 font-mono text-xs font-semibold tabular-nums text-teal-200">
+                {countSightingsForObserver(sightings, currentUser.observerName)}{' '}
+                {countSightingsForObserver(sightings, currentUser.observerName) === 1
+                  ? 'aporte'
+                  : 'aportes'}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <BrigadistaRankCard
+            memberName={currentUser?.observerName || 'Brigadista CBLS'}
+            memberBrigada={currentUser ? currentUser.brigada || 'Tarrazú' : undefined}
+            totalSightings={
+              currentUser
+                ? countSightingsForObserver(sightings, currentUser.observerName)
+                : 0
+            }
+            isCurrentUser
+            showSignInPrompt={!currentUser}
+            onRequestSignIn={onRequestUserSession}
+          />
+        )}
 
         <Surface className="divide-y divide-border overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 p-5">
@@ -796,6 +890,13 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                 <>
                   {visibleTeamSightings.map((obs) => {
                     const sp = speciesMap.get(obs.speciesId);
+                    const isVerified = esAvistamientoVerificado(obs);
+                    const obsRol =
+                      obs.rolObservador ??
+                      resolveRolForObserver(obs.observer, brigadistas);
+                    const isAllyObs =
+                      obsRol === ROLES_CBLS.ALIADO ||
+                      obs.brigadaUsuario === ALIADO_COMUNITARIO_LABEL;
                     return (
                       <div
                         key={obs.id}
@@ -808,8 +909,14 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                         >
                           <div className="flex flex-wrap items-center gap-1.5 text-xs">
                             <span className="max-w-[210px] truncate font-semibold text-primary">
-                              Brigadista: {obs.observer}
+                              {isAllyObs ? 'Aliado' : 'Brigadista'}: {obs.observer}
                             </span>
+                            {isAllyObs && (
+                              <span className="inline-flex items-center gap-1 rounded border border-teal-400/40 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-teal-200">
+                                <Sprout className="h-2.5 w-2.5" />
+                                {ALIADO_COMUNITARIO_LABEL}
+                              </span>
+                            )}
                             <span className="text-muted">·</span>
                             <span className="text-muted">{obs.locality}</span>
                           </div>
@@ -820,6 +927,16 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                             </span>
                           </p>
                           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                            {isVerified ? (
+                              <span className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
+                                <CheckCircle2 className="h-3 w-3 text-emerald-300" />
+                                Verificado · Curador: {obs.validadoPor || 'CBLS'}
+                              </span>
+                            ) : (
+                              <span className="rounded border border-emerald-900/70 bg-[#071711] px-1.5 py-0.5 font-mono text-[10px] text-emerald-200/70">
+                                Observación de campo
+                              </span>
+                            )}
                             <span className="rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-primary">
                               {obs.observationMethod || 'En persona'}
                             </span>
@@ -877,6 +994,11 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                           {obs.notes && (
                             <p className="mt-1 line-clamp-2 text-xs text-foreground/80">
                               Notas: {obs.notes}
+                            </p>
+                          )}
+                          {obs.notaCurador && (
+                            <p className="mt-1 line-clamp-2 text-xs italic text-emerald-300/90">
+                              Dictamen del curador: {obs.notaCurador}
                             </p>
                           )}
                         </button>

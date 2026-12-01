@@ -94,8 +94,21 @@
         },
         "brigadaUsuario": {
           "type": "string",
-          "enum": ["Tarrazú", "Dota", "León Cortés", "Coordinador General"]
+          "enum": ["Tarrazú", "Dota", "León Cortés", "Coordinador General", "Aliado Comunitario"]
         },
+        "rolObservador": {
+          "type": "string",
+          "enum": ["admin", "coordinador", "curador", "brigadista", "aliado"]
+        },
+        "estadoValidacion": {
+          "type": "string",
+          "enum": ["pendiente_revision", "verificado"]
+        },
+        "validadoPor": { "type": "string", "maxLength": 120 },
+        "rolValidador": { "type": "string", "maxLength": 64 },
+        "especialidadCurador": { "type": "string", "maxLength": 120 },
+        "fechaValidacion": { "type": "string", "maxLength": 64 },
+        "notaCurador": { "type": "string", "maxLength": 1000 },
         "gpsAccuracyM": { "type": "integer" },
         "idCertainty": {
           "type": "string",
@@ -180,12 +193,14 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "nombre": { "type": "string", "minLength": 3, "maxLength": 80 },
-        "brigada": { "type": "string", "enum": ["Tarrazú", "Dota", "León Cortés", "Coordinador General"] },
+        "brigada": { "type": "string", "enum": ["Tarrazú", "Dota", "León Cortés", "Coordinador General", "Aliado Comunitario"] },
         "pin": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
-        "rol": { "type": "string", "enum": ["admin", "coordinador", "brigadista", "Admin", "Coordinador", "Brigadista"] },
+        "rol": { "type": "string", "enum": ["admin", "coordinador", "curador", "brigadista", "aliado", "Admin", "Coordinador", "Curador Taxonómico", "Brigadista", "Aliado Comunitario"] },
         "isAdmin": { "type": "boolean" },
         "estadoAprobacion": { "type": "string", "enum": ["aprobado", "pendiente", "rechazado"] },
         "aprobadoPor": { "type": "string", "maxLength": 120 },
+        "especialidadCurador": { "type": "string", "maxLength": 120 },
+        "designadoPor": { "type": "string", "maxLength": 120 },
         "creadoEn": { "type": "string", "maxLength": 64 },
         "actualizadoEn": { "type": "string", "maxLength": 64 },
         "esBaseInicial": { "type": "boolean" }

@@ -188,6 +188,7 @@ export interface SightingShareCardParams {
   sectorLabel: string;
   rank: RangoCBLS;
   quote: string;
+  isAlly?: boolean;
 }
 
 export async function renderSightingShareCardBlob(
@@ -201,6 +202,7 @@ export async function renderSightingShareCardBlob(
     sectorLabel,
     rank,
     quote,
+    isAlly = false,
   } = params;
 
   const canvas = document.createElement('canvas');
@@ -347,6 +349,31 @@ export async function renderSightingShareCardBlob(
   ctx.font = '600 18px system-ui, -apple-system, sans-serif';
   ctx.fillText('SECTOR Y CANTÓN', 106, boxY + 40);
 
+  // Scientific Verification Seal pill (top-right inside glass metadata panel)
+  const isVerified = sighting.estadoValidacion === 'verificado';
+  const badgeText = isVerified
+    ? `✓ VERIFICADO · CURADOR: ${(sighting.validadoPor || 'CBLS').toUpperCase()}`
+    : 'OBSERVACIÓN DE CAMPO';
+  ctx.save();
+  ctx.font = '700 15px ui-monospace, SFMono-Regular, monospace';
+  const measuredPillW = Math.min(520, Math.ceil(ctx.measureText(badgeText).width) + 28);
+  const pillX = 976 - measuredPillW;
+  const pillY = boxY + 18;
+  drawRoundedRectPath(ctx, pillX, pillY, measuredPillW, 30, 15);
+  ctx.fillStyle = isVerified
+    ? 'rgba(16, 185, 129, 0.24)'
+    : 'rgba(10, 31, 23, 0.85)';
+  ctx.fill();
+  ctx.strokeStyle = isVerified
+    ? 'rgba(110, 231, 183, 0.65)'
+    : 'rgba(110, 231, 183, 0.22)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = isVerified ? '#a7f3d0' : 'rgba(167, 243, 208, 0.72)';
+  ctx.textAlign = 'center';
+  ctx.fillText(badgeText, pillX + measuredPillW / 2, pillY + 20, measuredPillW - 18);
+  ctx.restore();
+
   ctx.fillStyle = '#f0fdf4';
   ctx.font = '600 26px system-ui, -apple-system, sans-serif';
   wrapCanvasText(ctx, sectorLabel, 106, boxY + 74, 868, 32, 1);
@@ -371,28 +398,44 @@ export async function renderSightingShareCardBlob(
   );
   ctx.fillText(`${sighting.individualCount} ind.`, 760, boxY + 164);
 
-  // Brigadista & Rank Badge row
+  // Brigadista / Aliado & Rank Badge row
   const badgeRowY = boxY + boxH + 28;
-  try {
-    const badgeImg = await loadImageElement(`/img/${rank.archivo}.png`);
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(122, badgeRowY + 44, 44, 0, Math.PI * 2);
-    ctx.closePath();
-    ctx.clip();
-    ctx.drawImage(badgeImg, 72, badgeRowY - 6, 100, 100);
-    ctx.restore();
-
-    ctx.strokeStyle = '#6ee7b7';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(122, badgeRowY + 44, 44, 0, Math.PI * 2);
-    ctx.stroke();
-  } catch {
-    ctx.fillStyle = '#0d261d';
+  if (isAlly) {
+    ctx.fillStyle = 'rgba(20, 184, 166, 0.18)';
     ctx.beginPath();
     ctx.arc(122, badgeRowY + 44, 44, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = '#5eead4';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.save();
+    ctx.fillStyle = '#99f6e4';
+    ctx.font = '700 28px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('AC', 122, badgeRowY + 54);
+    ctx.restore();
+  } else {
+    try {
+      const badgeImg = await loadImageElement(`/img/${rank.archivo}.png`);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(122, badgeRowY + 44, 44, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(badgeImg, 72, badgeRowY - 6, 100, 100);
+      ctx.restore();
+
+      ctx.strokeStyle = '#6ee7b7';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(122, badgeRowY + 44, 44, 0, Math.PI * 2);
+      ctx.stroke();
+    } catch {
+      ctx.fillStyle = '#0d261d';
+      ctx.beginPath();
+      ctx.arc(122, badgeRowY + 44, 44, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   ctx.fillStyle = '#6ee7b7';
@@ -403,9 +446,15 @@ export async function renderSightingShareCardBlob(
   ctx.font = '700 29px system-ui, -apple-system, sans-serif';
   ctx.fillText(sighting.observer, 192, badgeRowY + 56);
 
-  ctx.fillStyle = '#a7f3d0';
+  ctx.fillStyle = isAlly ? '#99f6e4' : '#a7f3d0';
   ctx.font = '500 21px system-ui, -apple-system, sans-serif';
-  ctx.fillText(`Nivel ${rank.nivel} · ${rank.titulo}`, 192, badgeRowY + 86);
+  ctx.fillText(
+    isAlly
+      ? 'Aliado Comunitario · Ciencia Ciudadana'
+      : `Nivel ${rank.nivel} · ${rank.titulo}`,
+    192,
+    badgeRowY + 86,
+  );
 
   // Conservation quote footer
   if (quote) {

@@ -1,15 +1,27 @@
 import React, { useMemo, useState } from 'react';
 import {
   Check,
+  CheckCircle2,
   Copy,
   Download,
   MapPin,
   Mountain,
   Share2,
+  Sprout,
   X,
 } from 'lucide-react';
 import pumaBackdrop from '../assets/images/puma_hero_backdrop_1794610659168.jpg';
-import type { SightingEntry, SpeciesRecord } from '../types/cbls';
+import type {
+  BrigadistaProfile,
+  SightingEntry,
+  SpeciesRecord,
+} from '../types/cbls';
+import {
+  ALIADO_COMUNITARIO_LABEL,
+  esAvistamientoVerificado,
+  resolveRolForObserver,
+  ROLES_CBLS,
+} from '../utils/brigadistas';
 import { normalizarContextoGeografico } from '../utils/corredoresCr';
 import { getHoldridgeZoneInfo } from '../utils/ecology';
 import { obtenerFraseCBLS } from '../utils/frasesCbls';
@@ -26,6 +38,7 @@ interface ShareSightingModalProps {
   sighting: SightingEntry | null;
   species: SpeciesRecord | null;
   allSightings: SightingEntry[];
+  brigadistas?: BrigadistaProfile[];
   onClose: () => void;
 }
 
@@ -34,6 +47,7 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
   sighting,
   species,
   allSightings,
+  brigadistas,
   onClose,
 }) => {
   const [copied, setCopied] = useState<boolean>(false);
@@ -49,6 +63,13 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
 
   const normalizedSighting = normalizarContextoGeografico(sighting);
   const isCbls = normalizedSighting.enCbls;
+  const isVerified = esAvistamientoVerificado(sighting);
+  const observerRol =
+    sighting.rolObservador ??
+    resolveRolForObserver(sighting.observer, brigadistas);
+  const isAlly =
+    observerRol === ROLES_CBLS.ALIADO ||
+    sighting.brigadaUsuario === ALIADO_COMUNITARIO_LABEL;
   const observerTotal = countSightingsForObserver(allSightings, sighting.observer);
   const rankProgress = calcularRangoBrigadista(observerTotal);
   const zoneInfo = getHoldridgeZoneInfo(sighting.holdridgeZone);
@@ -64,15 +85,22 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
     ? 'Bitácora CBLS — Corredor Biológico Los Santos'
     : `Bitácora CBLS (Registro externo) — ${normalizedSighting.corredorNombre}`;
 
+  const validationSummaryLine = isVerified
+    ? `Validación: ✓ Verificado (Grado Científico) · Curador: ${sighting.validadoPor || 'Equipo CBLS'}`
+    : 'Validación: Observación de campo';
+
   const summaryText = [
     shareHeaderTitle,
     `Especie: ${commonName} (${scientificName})`,
+    validationSummaryLine,
     isCbls
       ? `Sector: ${sectorLabel}`
       : `Corredor / Sitio: ${normalizedSighting.corredorNombre} · ${sectorLabel}`,
     `Altitud: ${sighting.elevationM.toLocaleString('es-CR')} m s.n.m. (${zoneInfo.shortName})`,
     `Fecha: ${sighting.observedDate} · ${sighting.observedTime} · ${sighting.individualCount} ind. (${sighting.observationMethod || 'En persona'})`,
-    `Brigadista: ${sighting.observer} · ${rankProgress.actual.titulo} (N${rankProgress.actual.nivel})`,
+    isAlly
+      ? `Observador: ${sighting.observer} · ${ALIADO_COMUNITARIO_LABEL}`
+      : `Brigadista: ${sighting.observer} · ${rankProgress.actual.titulo} (N${rankProgress.actual.nivel})`,
   ].join('\n');
 
   const handleCopySummary = async () => {
@@ -101,6 +129,7 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
         sectorLabel,
         rank: rankProgress.actual,
         quote,
+        isAlly,
       });
 
       if (!blob) {
@@ -237,6 +266,18 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
                     {species?.taxon || 'Biodiversidad'} · {sighting.individualCount} ind. ·{' '}
                     {sighting.observationMethod || 'En persona'}
                   </p>
+                  <div className="mt-1.5">
+                    {isVerified ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/55 bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
+                        <CheckCircle2 className="h-3 w-3 text-emerald-300" />
+                        Verificado · Curador: {sighting.validadoPor || 'CBLS'}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full border border-emerald-800/70 bg-[#05140E]/80 px-2 py-0.5 font-mono text-[10px] text-emerald-200/75">
+                        Observación de campo
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -274,12 +315,18 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
               </div>
 
               <div className="mt-4 flex items-center gap-3 border-t border-emerald-500/20 pt-3.5">
-                <RankBadgeAvatar
-                  rango={rankProgress.actual}
-                  sizeClass="w-11 h-11"
-                  locked={observerTotal === 0}
-                  showLevelPill
-                />
+                {isAlly ? (
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-teal-400/60 bg-teal-500/15 text-teal-300">
+                    <Sprout className="h-5 w-5" />
+                  </div>
+                ) : (
+                  <RankBadgeAvatar
+                    rango={rankProgress.actual}
+                    sizeClass="w-11 h-11"
+                    locked={observerTotal === 0}
+                    showLevelPill
+                  />
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="text-[11px] text-emerald-300/80">
                     Registrado por
@@ -288,7 +335,9 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
                     {sighting.observer}
                   </p>
                   <p className="truncate text-xs text-emerald-200/85">
-                    {rankProgress.actual.titulo} (N{rankProgress.actual.nivel})
+                    {isAlly
+                      ? `${ALIADO_COMUNITARIO_LABEL} · Ciencia Ciudadana`
+                      : `${rankProgress.actual.titulo} (N${rankProgress.actual.nivel})`}
                   </p>
                 </div>
               </div>

@@ -272,9 +272,47 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
   }
   if (
     raw.brigadaUsuario &&
-    ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General'].includes(raw.brigadaUsuario)
+    [
+      'Tarrazú',
+      'Dota',
+      'León Cortés',
+      'Coordinador General',
+      'Aliado Comunitario',
+    ].includes(raw.brigadaUsuario)
   ) {
     payload.brigadaUsuario = raw.brigadaUsuario;
+  }
+  if (
+    raw.rolObservador &&
+    ['admin', 'coordinador', 'curador', 'brigadista', 'aliado'].includes(
+      raw.rolObservador,
+    )
+  ) {
+    payload.rolObservador = raw.rolObservador;
+  }
+  if (
+    raw.estadoValidacion === 'pendiente_revision' ||
+    raw.estadoValidacion === 'verificado'
+  ) {
+    payload.estadoValidacion = raw.estadoValidacion;
+  }
+  if (typeof raw.validadoPor === 'string' && raw.validadoPor.trim()) {
+    payload.validadoPor = raw.validadoPor.trim().slice(0, 120);
+  }
+  if (typeof raw.rolValidador === 'string' && raw.rolValidador.trim()) {
+    payload.rolValidador = raw.rolValidador.trim().slice(0, 64);
+  }
+  if (
+    typeof raw.especialidadCurador === 'string' &&
+    raw.especialidadCurador.trim()
+  ) {
+    payload.especialidadCurador = raw.especialidadCurador.trim().slice(0, 120);
+  }
+  if (typeof raw.fechaValidacion === 'string' && raw.fechaValidacion.trim()) {
+    payload.fechaValidacion = raw.fechaValidacion.trim().slice(0, 64);
+  }
+  if (typeof raw.notaCurador === 'string' && raw.notaCurador.trim()) {
+    payload.notaCurador = raw.notaCurador.trim().slice(0, 1000);
   }
   if (
     typeof raw.gpsAccuracyM === 'number' &&
@@ -379,12 +417,26 @@ export function toFirestoreBrigadistaPayload(
   const id = sanitizeFirestoreId(raw.id, 'usr');
   const nowIso = new Date().toISOString();
   const cleanName = String(raw.nombre || '').trim().toLowerCase();
+  const rawRol = String(raw.rol || '').trim().toLowerCase();
+  const resolvedRol =
+    cleanName === 'jorge c' || rawRol === 'admin' || Boolean(raw.isAdmin)
+      ? 'admin'
+      : cleanName === 'eriks' || rawRol === 'coordinador'
+        ? 'coordinador'
+        : rawRol === 'curador' || rawRol === 'curador taxonómico' || rawRol === 'curador taxonomico'
+          ? 'curador'
+          : rawRol === 'aliado' || rawRol === 'aliado comunitario'
+            ? 'aliado'
+            : 'brigadista';
+  const isAdmin = resolvedRol === 'admin';
   const brigada =
     cleanName === 'eriks' || raw.brigada === 'Coordinador General'
       ? 'Coordinador General'
-      : raw.brigada === 'Dota' || raw.brigada === 'León Cortés'
-        ? raw.brigada
-        : 'Tarrazú';
+      : resolvedRol === 'aliado' || raw.brigada === 'Aliado Comunitario'
+        ? 'Aliado Comunitario'
+        : raw.brigada === 'Dota' || raw.brigada === 'León Cortés'
+          ? raw.brigada
+          : 'Tarrazú';
   const estadoAprobacion =
     raw.estadoAprobacion === 'pendiente' || raw.estadoAprobacion === 'rechazado'
       ? raw.estadoAprobacion
@@ -393,14 +445,6 @@ export function toFirestoreBrigadistaPayload(
     .replace(/\D/g, '')
     .slice(0, 4)
     .padStart(4, '0');
-  const rawRol = String(raw.rol || '').trim().toLowerCase();
-  const resolvedRol =
-    cleanName === 'jorge c' || rawRol === 'admin' || Boolean(raw.isAdmin)
-      ? 'admin'
-      : cleanName === 'eriks' || rawRol === 'coordinador'
-        ? 'coordinador'
-        : 'brigadista';
-  const isAdmin = resolvedRol === 'admin';
 
   const payload: BrigadistaProfile = {
     id,
@@ -416,6 +460,20 @@ export function toFirestoreBrigadistaPayload(
 
   if (typeof raw.aprobadoPor === 'string' && raw.aprobadoPor.trim()) {
     payload.aprobadoPor = raw.aprobadoPor.trim().slice(0, 120);
+  }
+  if (
+    resolvedRol === 'curador' &&
+    typeof raw.especialidadCurador === 'string' &&
+    raw.especialidadCurador.trim()
+  ) {
+    payload.especialidadCurador = raw.especialidadCurador.trim().slice(0, 120);
+  }
+  if (
+    resolvedRol === 'curador' &&
+    typeof raw.designadoPor === 'string' &&
+    raw.designadoPor.trim()
+  ) {
+    payload.designadoPor = raw.designadoPor.trim().slice(0, 120);
   }
   if (raw.esBaseInicial !== undefined) {
     payload.esBaseInicial = Boolean(raw.esBaseInicial);

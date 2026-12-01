@@ -39,11 +39,15 @@ import type {
 import {
   actualizarAprobacionUsuarioCBLS,
   actualizarRolUsuarioCBLS,
+  ALIADO_COMUNITARIO_LABEL,
   aplicarPermisosEnInterfazCBLS,
+  asignarRolCuradorCBLS,
   autenticarBrigadistaCBLS,
   COORDINADOR_GENERAL_LABEL,
   crearNuevoBrigadistaCBLS,
+  esAvistamientoVerificado,
   ESTADOS_APROBACION_CBLS,
+  ESTADOS_VALIDACION_CBLS,
   formatBrigadaLabel,
   getInitialBaseBrigadistas,
   mergeBrigadistasWithBase,
@@ -51,8 +55,10 @@ import {
   normalizeRolCBLS,
   obtenerPermisosUsuarioCBLS,
   resolveBrigadaForObserver,
+  resolveRolForObserver,
   restablecerPinUsuarioCBLS,
   ROLES_CBLS,
+  validarAvistamientoCBLS,
   verificarPermisoAccionCBLS,
   verificarPinAutorizadoEspeciesCBLS,
 } from '../utils/brigadistas';
@@ -246,18 +252,24 @@ export function useCblsStore() {
             const resolvedBrigada =
               normalizeBrigadistaKey(resolvedName) === 'eriks'
                 ? COORDINADOR_GENERAL_LABEL
-                : parsed.brigada || 'Tarrazú';
+                : resolvedRol === ROLES_CBLS.ALIADO
+                  ? ALIADO_COMUNITARIO_LABEL
+                  : parsed.brigada || 'Tarrazú';
             return {
               userId: parsed.userId,
               observerName: resolvedName,
               observerCode: check.normalized,
               brigada: resolvedBrigada,
               rol: resolvedRol,
+              especialidadCurador:
+                resolvedRol === ROLES_CBLS.CURADOR
+                  ? parsed.especialidadCurador || 'General'
+                  : null,
               isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
               estadoAprobacion: ESTADOS_APROBACION_CBLS.APROBADO,
             };
           }
-          // Preserve newly created approved brigadista & coordinator sessions across reloads
+          // Preserve newly created approved brigadista, curator, coordinator & ally sessions across reloads
           if (
             /^\d{4}$/.test(String(parsed.observerCode).trim()) &&
             parsed.estadoAprobacion !== ESTADOS_APROBACION_CBLS.PENDIENTE &&
@@ -268,13 +280,19 @@ export function useCblsStore() {
             const resolvedBrigada =
               normalizeBrigadistaKey(resolvedName) === 'eriks'
                 ? COORDINADOR_GENERAL_LABEL
-                : parsed.brigada || 'Tarrazú';
+                : resolvedRol === ROLES_CBLS.ALIADO
+                  ? ALIADO_COMUNITARIO_LABEL
+                  : parsed.brigada || 'Tarrazú';
             return {
               userId: parsed.userId,
               observerName: resolvedName,
               observerCode: String(parsed.observerCode).trim(),
               brigada: resolvedBrigada,
               rol: resolvedRol,
+              especialidadCurador:
+                resolvedRol === ROLES_CBLS.CURADOR
+                  ? parsed.especialidadCurador || 'General'
+                  : null,
               isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
               estadoAprobacion: ESTADOS_APROBACION_CBLS.APROBADO,
             };
@@ -686,7 +704,13 @@ export function useCblsStore() {
     );
     const brigadistasQuery = query(
       collection(db, 'brigadistas'),
-      where('brigada', 'in', ['Tarrazú', 'Dota', 'León Cortés', COORDINADOR_GENERAL_LABEL]),
+      where('brigada', 'in', [
+        'Tarrazú',
+        'Dota',
+        'León Cortés',
+        COORDINADOR_GENERAL_LABEL,
+        ALIADO_COMUNITARIO_LABEL,
+      ]),
     );
 
     const pendingCounts = { sp: 0, si: 0 };
@@ -969,6 +993,7 @@ export function useCblsStore() {
         prev.userId === matched.id &&
         prev.brigada === matched.brigada &&
         prev.rol === matched.rol &&
+        (prev.especialidadCurador ?? null) === (matched.especialidadCurador ?? null) &&
         prev.isAdmin === matched.isAdmin &&
         prev.estadoAprobacion === matched.estadoAprobacion &&
         prev.observerName === matched.nombre
@@ -982,6 +1007,10 @@ export function useCblsStore() {
         observerCode: matched.pin || prev.observerCode,
         brigada: matched.brigada,
         rol: matched.rol,
+        especialidadCurador:
+          matched.rol === ROLES_CBLS.CURADOR
+            ? matched.especialidadCurador || 'General'
+            : null,
         isAdmin: matched.isAdmin,
         estadoAprobacion: matched.estadoAprobacion,
       };
@@ -1130,13 +1159,19 @@ export function useCblsStore() {
       const resolvedBrigada =
         normalizeBrigadistaKey(matched.nombre) === 'eriks'
           ? COORDINADOR_GENERAL_LABEL
-          : matched.brigada || 'Tarrazú';
+          : resolvedRol === ROLES_CBLS.ALIADO
+            ? ALIADO_COMUNITARIO_LABEL
+            : matched.brigada || 'Tarrazú';
       const session: UserSession = {
         userId: matched.id,
         observerName: matched.nombre,
         observerCode: matched.pin || cleanPin,
         brigada: resolvedBrigada,
         rol: resolvedRol,
+        especialidadCurador:
+          resolvedRol === ROLES_CBLS.CURADOR
+            ? matched.especialidadCurador || 'General'
+            : null,
         isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
         estadoAprobacion: matched.estadoAprobacion,
       };
@@ -1152,7 +1187,9 @@ export function useCblsStore() {
           : resolvedRol === ROLES_CBLS.COORDINADOR &&
               resolvedBrigada !== COORDINADOR_GENERAL_LABEL
             ? ' · Coordinador'
-            : '';
+            : resolvedRol === ROLES_CBLS.CURADOR
+              ? ` · Curador Taxonómico${session.especialidadCurador ? ` (${session.especialidadCurador})` : ''}`
+              : '';
       setStatusMessage(
         `Sesión activa: ${session.observerName} · ${formatBrigadaLabel(session.brigada)}${roleSuffix}`,
       );
@@ -1164,15 +1201,18 @@ export function useCblsStore() {
   const registerNewBrigadista = useCallback(
     async (input: {
       nombre: string;
-      brigada: BrigadaCanton;
+      brigada?: BrigadaCanton;
       pin: string;
       confirmarPin: string;
+      tipoCuenta?: 'brigadista' | 'aliado';
     }): Promise<{ ok: boolean; error?: string; profile?: BrigadistaProfile }> => {
       try {
         const nuevo = crearNuevoBrigadistaCBLS(input, brigadistasRef.current);
         await persistBrigadistaProfile(nuevo);
         setStatusMessage(
-          `Solicitud enviada para ${nuevo.nombre} (Brigada ${nuevo.brigada}). Pendiente de aprobación por el Administrador.`,
+          nuevo.rol === ROLES_CBLS.ALIADO
+            ? `Perfil creado para ${nuevo.nombre} (Aliado Comunitario). Ya puedes iniciar sesión y aportar avistamientos ciudadanos.`
+            : `Solicitud enviada para ${nuevo.nombre} (${formatBrigadaLabel(nuevo.brigada)}). Pendiente de aprobación por el Administrador o Coordinador.`,
         );
         return { ok: true, profile: nuevo };
       } catch (err) {
@@ -1181,7 +1221,7 @@ export function useCblsStore() {
           error:
             err instanceof Error
               ? err.message
-              : 'No se pudo registrar la solicitud de usuario.',
+              : 'No se pudo registrar el usuario.',
         };
       }
     },
@@ -1333,6 +1373,54 @@ export function useCblsStore() {
     [persistBrigadistaProfile, appendCloudChangeLog],
   );
 
+  const assignCuratorRole = useCallback(
+    async (
+      usuarioId: string,
+      esCurador: boolean,
+      especialidad = 'General',
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const session = userSessionRef.current;
+      try {
+        const updatedList = asignarRolCuradorCBLS(
+          brigadistasRef.current,
+          session,
+          usuarioId,
+          esCurador,
+          especialidad,
+        );
+        const target = updatedList.find((u) => u.id === usuarioId);
+        if (!target) {
+          return { ok: false, error: 'No se encontró el integrante seleccionado.' };
+        }
+
+        await persistBrigadistaProfile(target);
+        await appendCloudChangeLog(
+          'Gestionó brigadista',
+          `${target.nombre} (${formatBrigadaLabel(target.brigada)})`,
+          esCurador
+            ? `Designado Curador Taxonómico (${target.especialidadCurador || 'General'}) por ${session?.observerName || 'Jorge C'}`
+            : `Rol de Curador Taxonómico revocado por ${session?.observerName || 'Jorge C'}`,
+          session?.observerName,
+        );
+        setStatusMessage(
+          esCurador
+            ? `${target.nombre} fue designado como Curador Taxonómico (${target.especialidadCurador || 'General'}).`
+            : `${target.nombre} regresó al rol de Brigadista.`,
+        );
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'No se pudo actualizar la designación de Curador Taxonómico.',
+        };
+      }
+    },
+    [persistBrigadistaProfile, appendCloudChangeLog],
+  );
+
   const saveUserSession = useCallback(
     (name: string, code: string): { ok: boolean; error?: string; isAdmin?: boolean } => {
       return loginBrigadista(name, code);
@@ -1346,6 +1434,11 @@ export function useCblsStore() {
         (u) => u.estadoAprobacion === ESTADOS_APROBACION_CBLS.PENDIENTE,
       ).length,
     [brigadistas],
+  );
+
+  const pendingValidationCount = useMemo(
+    () => sightings.filter((s) => !esAvistamientoVerificado(s)).length,
+    [sightings],
   );
 
   const pendingSyncCount = useMemo(() => {
@@ -1689,14 +1782,29 @@ export function useCblsStore() {
         return;
       }
 
+      const resolvedRolObservador =
+        cleanEntry.rolObservador ||
+        (activeSession &&
+        normalizeBrigadistaKey(activeSession.observerName) ===
+          normalizeBrigadistaKey(cleanEntry.observer)
+          ? activeSession.rol
+          : undefined) ||
+        resolveRolForObserver(cleanEntry.observer, brigadistasRef.current);
+
       const resolvedBrigada =
-        cleanEntry.brigadaUsuario ||
-        activeSession?.brigada ||
-        resolveBrigadaForObserver(cleanEntry.observer, brigadistasRef.current);
+        resolvedRolObservador === ROLES_CBLS.ALIADO
+          ? ALIADO_COMUNITARIO_LABEL
+          : cleanEntry.brigadaUsuario ||
+            activeSession?.brigada ||
+            resolveBrigadaForObserver(cleanEntry.observer, brigadistasRef.current);
 
       const basePayload = toFirestoreSightingPayload({
         ...cleanEntry,
         brigadaUsuario: resolvedBrigada,
+        rolObservador: resolvedRolObservador,
+        estadoValidacion:
+          cleanEntry.estadoValidacion ||
+          ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION,
         id: sightingId,
         occurrenceId: `urn:catalog:CBLS:${year}:OBS-${Date.now().toString().slice(-4)}`,
         localPhotoId,
@@ -1959,6 +2067,7 @@ export function useCblsStore() {
       void refreshMediaStats();
 
       const basePayload = toFirestoreSightingPayload({
+        ...existing,
         ...cleanUpdates,
         id: existing.id,
         occurrenceId: existing.occurrenceId,
@@ -2381,6 +2490,110 @@ export function useCblsStore() {
     [checksum, species, sightings, syncLogs, changeLogs],
   );
 
+  const validateSighting = useCallback(
+    async (
+      sightingId: string,
+      input: {
+        especieIdConfirmada?: string | null;
+        notaCurador?: string;
+      },
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const session = userSessionRef.current;
+      const existing = sightings.find((s) => s.id === sightingId);
+      if (!existing) {
+        return { ok: false, error: 'No se encontró el avistamiento a validar.' };
+      }
+
+      let validated: SightingEntry;
+      try {
+        validated = validarAvistamientoCBLS(existing, session, input);
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'No tienes permisos para validar avistamientos.',
+        };
+      }
+
+      const payload = toFirestoreSightingPayload(validated);
+      const sp = species.find((s) => s.id === payload.speciesId);
+      const isOfflineNow = effectiveOffline || !navigator.onLine;
+      const localEntry: SightingEntry = {
+        ...payload,
+        synced: !isOfflineNow,
+      };
+
+      await idbSaveSighting(localEntry).catch(() => undefined);
+      setSightings((prev) =>
+        prev.map((item) => (item.id === sightingId ? localEntry : item)),
+      );
+      const nowIso = new Date().toISOString();
+      setLastSavedIso(nowIso);
+      setStorageError(null);
+
+      const speciesChanged = payload.speciesId !== existing.speciesId;
+      const detailParts = [
+        speciesChanged
+          ? `Especie corregida a ${sp?.commonName || payload.speciesId}`
+          : 'Especie confirmada',
+        payload.especialidadCurador ? `Esp.: ${payload.especialidadCurador}` : '',
+        payload.notaCurador ? `Nota: ${payload.notaCurador}` : '',
+      ].filter(Boolean);
+
+      if (isOfflineNow) {
+        await enqueueOutbox({
+          id: `outbox-si-val-${localEntry.id}`,
+          kind: 'sighting_update',
+          entityId: localEntry.id,
+          payload: localEntry,
+          createdAt: nowIso,
+          retries: 0,
+        });
+        await appendCloudChangeLog(
+          'Validó avistamiento',
+          sp ? `${sp.commonName} (${sp.catalogCode})` : 'Avistamiento CBLS',
+          detailParts.join(' · '),
+          payload.validadoPor,
+        );
+        setStatusMessage(
+          `Validación guardada offline (${sp?.commonName || 'avistamiento'}). Se sincronizará al volver la señal.`,
+        );
+        return { ok: true };
+      }
+
+      try {
+        await setDoc(doc(db, 'sightings', payload.id), payload, { merge: true });
+        await appendCloudChangeLog(
+          'Validó avistamiento',
+          sp ? `${sp.commonName} (${sp.catalogCode})` : 'Avistamiento CBLS',
+          detailParts.join(' · '),
+          payload.validadoPor,
+        );
+        setStatusMessage(
+          `✓ Avistamiento sellado como Verificado (${sp?.commonName || 'Especie'}) por ${payload.validadoPor}.`,
+        );
+        return { ok: true };
+      } catch (err) {
+        await enqueueOutbox({
+          id: `outbox-si-val-${localEntry.id}`,
+          kind: 'sighting_update',
+          entityId: localEntry.id,
+          payload: localEntry,
+          createdAt: nowIso,
+          retries: 0,
+        });
+        setStatusMessage(
+          'Validación guardada localmente y encolada para sincronizar con Firebase.',
+        );
+        console.warn('Validación encolada offline:', err);
+        return { ok: true };
+      }
+    },
+    [sightings, species, effectiveOffline, enqueueOutbox, appendCloudChangeLog],
+  );
+
   const userPermissions = useMemo(
     () => obtenerPermisosUsuarioCBLS(userSession),
     [userSession],
@@ -2393,6 +2606,7 @@ export function useCblsStore() {
     changeLogs,
     brigadistas,
     pendingBrigadistasCount,
+    pendingValidationCount,
     outboxCount: outboxItems.length,
     localMediaStats,
     isAutoSyncing,
@@ -2404,6 +2618,8 @@ export function useCblsStore() {
     approveOrRejectBrigadista,
     resetBrigadistaPin,
     updateBrigadistaRole,
+    assignCuratorRole,
+    validateSighting,
     offlineAutonomousMode,
     effectiveOffline,
     wsConnected,

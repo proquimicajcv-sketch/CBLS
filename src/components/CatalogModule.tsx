@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -14,6 +15,7 @@ import {
   Plus,
   Search,
   Share2,
+  Sprout,
   Square,
   Trash2,
   Volume2,
@@ -44,8 +46,11 @@ import {
   TAXON_GROUPS,
 } from '../utils/ecology';
 import {
+  ALIADO_COMUNITARIO_LABEL,
   aplicarPermisosEnInterfazCBLS,
+  esAvistamientoVerificado,
   obtenerPermisosUsuarioCBLS,
+  resolveRolForObserver,
   ROLES_CBLS,
 } from '../utils/brigadistas';
 import type { BrigadistaProfile } from '../types/cbls';
@@ -1201,6 +1206,13 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
 
                 <div className="divide-y divide-border">
                   {speciesSightings.map((si) => {
+                    const isVerified = esAvistamientoVerificado(si);
+                    const obsRol =
+                      si.rolObservador ??
+                      resolveRolForObserver(si.observer, brigadistas);
+                    const isAllyObs =
+                      obsRol === ROLES_CBLS.ALIADO ||
+                      si.brigadaUsuario === ALIADO_COMUNITARIO_LABEL;
                     return (
                       <div
                         key={si.id}
@@ -1211,6 +1223,22 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                             <span className="font-semibold text-primary">
                               {si.observer}
                             </span>
+                            {isAllyObs && (
+                              <span className="inline-flex items-center gap-1 rounded border border-teal-400/40 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-teal-200">
+                                <Sprout className="h-2.5 w-2.5" />
+                                {ALIADO_COMUNITARIO_LABEL}
+                              </span>
+                            )}
+                            {isVerified ? (
+                              <span className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
+                                <CheckCircle2 className="h-3 w-3 text-emerald-300" />
+                                Verificado · Curador: {si.validadoPor || 'CBLS'}
+                              </span>
+                            ) : (
+                              <span className="rounded border border-emerald-900/70 bg-[#071711] px-1.5 py-0.5 font-mono text-[10px] text-emerald-200/70">
+                                Observación de campo
+                              </span>
+                            )}
                             <span className="rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-primary">
                               {si.observationMethod || 'En persona'}
                             </span>
@@ -1241,6 +1269,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                           )}
                           {si.notes && (
                             <p className="text-foreground/85">Notas: {si.notes}</p>
+                          )}
+                          {si.notaCurador && (
+                            <p className="italic text-emerald-300/90">
+                              Dictamen del curador: {si.notaCurador}
+                            </p>
                           )}
                           {si.id !== speciesSightings[0]?.id && (
                             <LocalSightingMediaPreview sighting={si} />

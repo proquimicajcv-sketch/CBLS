@@ -3,30 +3,53 @@ import type {
   BrigadaCanton,
   BrigadistaProfile,
   EstadoAprobacionBrigadista,
+  EstadoValidacionAvistamiento,
   RolBrigadista,
+  SightingEntry,
   UserSession,
 } from '../types/cbls';
 import { ASSIGNED_USER_CODES, isPersonalAdminCode } from './ecology';
 
 // =========================================================================
-// ROLES, JERARQUÍA Y PERMISOS — BITÁCORA CBLS (ADMIN / COORDINADOR / BRIGADISTA)
+// JERARQUÍA DE ROLES, CURADOR TAXONÓMICO Y VALIDACIÓN CIENTÍFICA — CBLS
 // =========================================================================
 
 export const ROLES_CBLS = {
   ADMIN: 'admin',
   COORDINADOR: 'coordinador',
+  CURADOR: 'curador',
   BRIGADISTA: 'brigadista',
+  ALIADO: 'aliado',
 } as const satisfies Record<string, RolBrigadista>;
 
+export const ESTADOS_VALIDACION_CBLS = {
+  PENDIENTE_REVISION: 'pendiente_revision',
+  VERIFICADO: 'verificado',
+} as const satisfies Record<string, EstadoValidacionAvistamiento>;
+
+export const ESPECIALIDADES_CURADOR_CBLS = [
+  'General',
+  'Aves',
+  'Herpetofauna',
+  'Mamíferos',
+  'Botánica / Hongos',
+  'Insectos / Arácnidos',
+] as const;
+
 export interface PermisosRolCBLS {
+  nivel: number;
   nivelJerarquia: number;
+  etiqueta: string;
   etiquetaRol: string;
   puedeAprobarUsuarios: boolean;
+  puedeAsignarCurador: boolean;
   puedeGestionarRoles: boolean;
   puedeAgregarEspecies: boolean;
   puedeEditarEspecies: boolean;
   puedeBorrarEspecies: boolean;
+  puedeValidarAvistamientos: boolean;
   puedeVerPanelAdmin: boolean;
+  participaEnRanking: boolean;
 }
 
 export interface PermisosUsuarioCBLS extends PermisosRolCBLS {
@@ -35,43 +58,92 @@ export interface PermisosUsuarioCBLS extends PermisosRolCBLS {
 
 export type AccionPermisoCBLS =
   | 'aprobar_usuario'
+  | 'asignar_curador'
+  | 'validar_avistamiento'
   | 'agregar_especie'
   | 'editar_especie'
   | 'borrar_especie'
   | 'gestionar_roles';
 
-export const PERMISOS_POR_ROL: Record<RolBrigadista, PermisosRolCBLS> = {
+export const PERMISOS_CBLS: Record<RolBrigadista, PermisosRolCBLS> = {
   [ROLES_CBLS.ADMIN]: {
+    nivel: 100,
     nivelJerarquia: 100,
+    etiqueta: 'Administrador',
     etiquetaRol: 'Administrador',
     puedeAprobarUsuarios: true,
+    puedeAsignarCurador: true,
     puedeGestionarRoles: true,
     puedeAgregarEspecies: true,
     puedeEditarEspecies: true,
     puedeBorrarEspecies: true,
+    puedeValidarAvistamientos: true,
     puedeVerPanelAdmin: true,
+    participaEnRanking: true,
   },
   [ROLES_CBLS.COORDINADOR]: {
-    nivelJerarquia: 50,
+    nivel: 80,
+    nivelJerarquia: 80,
+    etiqueta: 'Coordinador General',
     etiquetaRol: 'Coordinador General',
     puedeAprobarUsuarios: true,
+    puedeAsignarCurador: true, // ErikS y Admin son los únicos que pueden designar Curadores
     puedeGestionarRoles: false, // Solo el Admin está por encima del Coordinador
     puedeAgregarEspecies: true,
     puedeEditarEspecies: true,
     puedeBorrarEspecies: true,
+    puedeValidarAvistamientos: true,
     puedeVerPanelAdmin: true,
+    participaEnRanking: true,
   },
-  [ROLES_CBLS.BRIGADISTA]: {
-    nivelJerarquia: 10,
-    etiquetaRol: 'Brigadista',
+  [ROLES_CBLS.CURADOR]: {
+    nivel: 50,
+    nivelJerarquia: 50,
+    etiqueta: 'Curador Taxonómico',
+    etiquetaRol: 'Curador Taxonómico',
     puedeAprobarUsuarios: false,
+    puedeAsignarCurador: false,
     puedeGestionarRoles: false,
-    puedeAgregarEspecies: false, // Solo Admin y Coordinador pueden agregar especies
+    puedeAgregarEspecies: false,
     puedeEditarEspecies: false,
     puedeBorrarEspecies: false,
+    puedeValidarAvistamientos: true, // Puede confirmar/corregir especies y dar sello Verificado
     puedeVerPanelAdmin: false,
+    participaEnRanking: true,
+  },
+  [ROLES_CBLS.BRIGADISTA]: {
+    nivel: 20,
+    nivelJerarquia: 20,
+    etiqueta: 'Brigadista',
+    etiquetaRol: 'Brigadista',
+    puedeAprobarUsuarios: false,
+    puedeAsignarCurador: false,
+    puedeGestionarRoles: false,
+    puedeAgregarEspecies: false,
+    puedeEditarEspecies: false,
+    puedeBorrarEspecies: false,
+    puedeValidarAvistamientos: false,
+    puedeVerPanelAdmin: false,
+    participaEnRanking: true,
+  },
+  [ROLES_CBLS.ALIADO]: {
+    nivel: 10,
+    nivelJerarquia: 10,
+    etiqueta: 'Aliado Comunitario',
+    etiquetaRol: 'Aliado Comunitario',
+    puedeAprobarUsuarios: false,
+    puedeAsignarCurador: false,
+    puedeGestionarRoles: false,
+    puedeAgregarEspecies: false,
+    puedeEditarEspecies: false,
+    puedeBorrarEspecies: false,
+    puedeValidarAvistamientos: false,
+    puedeVerPanelAdmin: false,
+    participaEnRanking: false, // Aporta registros ciudadanos sin alterar el ranking oficial
   },
 };
+
+export const PERMISOS_POR_ROL = PERMISOS_CBLS;
 
 // =========================================================================
 // GESTIÓN DE USUARIOS, BRIGADAS (TARRAZÚ / DOTA / LEÓN CORTÉS) Y PIN 4 DÍGITOS
@@ -84,6 +156,7 @@ export const BRIGADAS_CBLS: readonly BrigadaCanton[] = [
 ] as const;
 
 export const COORDINADOR_GENERAL_LABEL = 'Coordinador General' as const;
+export const ALIADO_COMUNITARIO_LABEL = 'Aliado Comunitario' as const;
 
 export const ESTADOS_APROBACION_CBLS = {
   APROBADO: 'aprobado',
@@ -125,7 +198,11 @@ export function isValidBrigada(value: unknown): value is BrigadaCanton {
 export function isValidBrigadaAsignacion(
   value: unknown,
 ): value is BrigadaAsignacion {
-  return value === COORDINADOR_GENERAL_LABEL || isValidBrigada(value);
+  return (
+    value === COORDINADOR_GENERAL_LABEL ||
+    value === ALIADO_COMUNITARIO_LABEL ||
+    isValidBrigada(value)
+  );
 }
 
 export function formatBrigadaLabel(
@@ -133,6 +210,9 @@ export function formatBrigadaLabel(
 ): string {
   if (brigada === COORDINADOR_GENERAL_LABEL) {
     return COORDINADOR_GENERAL_LABEL;
+  }
+  if (brigada === ALIADO_COMUNITARIO_LABEL) {
+    return ALIADO_COMUNITARIO_LABEL;
   }
   if (isValidBrigada(brigada)) {
     return `Brigada ${brigada}`;
@@ -158,7 +238,33 @@ export function normalizeRolCBLS(
   if (cleanName === 'eriks' || cleanRol === ROLES_CBLS.COORDINADOR) {
     return ROLES_CBLS.COORDINADOR;
   }
+  if (cleanRol === ROLES_CBLS.CURADOR || cleanRol === 'curador taxonómico' || cleanRol === 'curador taxonomico') {
+    return ROLES_CBLS.CURADOR;
+  }
+  if (cleanRol === ROLES_CBLS.ALIADO || cleanRol === 'aliado comunitario') {
+    return ROLES_CBLS.ALIADO;
+  }
   return ROLES_CBLS.BRIGADISTA;
+}
+
+/**
+ * Compatibilidad hacia atrás para avistamientos previos sin campo de validación.
+ */
+export function obtenerEstadoValidacionAvistamiento(
+  avistamiento: Partial<SightingEntry> | null | undefined,
+): EstadoValidacionAvistamiento {
+  return avistamiento?.estadoValidacion === ESTADOS_VALIDACION_CBLS.VERIFICADO
+    ? ESTADOS_VALIDACION_CBLS.VERIFICADO
+    : ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION;
+}
+
+export function esAvistamientoVerificado(
+  avistamiento: Partial<SightingEntry> | null | undefined,
+): boolean {
+  return (
+    obtenerEstadoValidacionAvistamiento(avistamiento) ===
+    ESTADOS_VALIDACION_CBLS.VERIFICADO
+  );
 }
 
 /**
@@ -178,22 +284,28 @@ function buildBaseUserId(nombre: string): string {
 
 /**
  * Normaliza un usuario para garantizar que los usuarios previos queden aprobados
- * con brigada "Tarrazú" si no tenían brigada, y los nuevos queden pendientes.
+ * con brigada "Tarrazú" si no tenían brigada, ErikS quede como "Coordinador General",
+ * y los Aliados Comunitarios queden etiquetados correctamente.
  */
 export function normalizarUsuarioBrigadaCBLS(
   usuario: Partial<BrigadistaProfile> & { codigo?: string | null; rol?: string },
   esUsuarioNuevo = false,
 ): BrigadistaProfile {
-  const estadoPorDefecto: EstadoAprobacionBrigadista = esUsuarioNuevo
-    ? ESTADOS_APROBACION_CBLS.PENDIENTE
-    : ESTADOS_APROBACION_CBLS.APROBADO;
-
   const nombre = String(usuario.nombre || 'Brigadista CBLS').trim();
   const resolvedPin = String(usuario.pin ?? usuario.codigo ?? '').trim();
-  const rol = esUsuarioNuevo
-    ? ROLES_CBLS.BRIGADISTA
-    : normalizeRolCBLS(usuario.rol, nombre, usuario.isAdmin);
+  const requestedRol = normalizeRolCBLS(usuario.rol, nombre, usuario.isAdmin);
+  const rol: RolBrigadista = esUsuarioNuevo
+    ? requestedRol === ROLES_CBLS.ALIADO
+      ? ROLES_CBLS.ALIADO
+      : ROLES_CBLS.BRIGADISTA
+    : requestedRol;
   const isAdmin = rol === ROLES_CBLS.ADMIN;
+
+  const estadoPorDefecto: EstadoAprobacionBrigadista = esUsuarioNuevo
+    ? rol === ROLES_CBLS.ALIADO
+      ? ESTADOS_APROBACION_CBLS.APROBADO
+      : ESTADOS_APROBACION_CBLS.PENDIENTE
+    : ESTADOS_APROBACION_CBLS.APROBADO;
 
   const estadoAprobacion: EstadoAprobacionBrigadista =
     usuario.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO ||
@@ -207,9 +319,17 @@ export function normalizarUsuarioBrigadaCBLS(
   const isErikS = normalizeBrigadistaKey(nombre) === 'eriks';
   const resolvedBrigada: BrigadaAsignacion = isErikS
     ? COORDINADOR_GENERAL_LABEL
-    : isValidBrigadaAsignacion(usuario.brigada)
-      ? usuario.brigada
-      : 'Tarrazú';
+    : rol === ROLES_CBLS.ALIADO
+      ? ALIADO_COMUNITARIO_LABEL
+      : isValidBrigadaAsignacion(usuario.brigada) &&
+          usuario.brigada !== ALIADO_COMUNITARIO_LABEL
+        ? usuario.brigada
+        : 'Tarrazú';
+
+  const especialidadCurador =
+    rol === ROLES_CBLS.CURADOR
+      ? String(usuario.especialidadCurador || 'General').trim().slice(0, 120) || 'General'
+      : null;
 
   return {
     id:
@@ -231,8 +351,15 @@ export function normalizarUsuarioBrigadaCBLS(
       usuario.aprobadoPor !== undefined
         ? usuario.aprobadoPor
         : estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO || isAdmin
-          ? 'Sistema / Base inicial'
+          ? rol === ROLES_CBLS.ALIADO
+            ? 'Registro comunitario'
+            : 'Sistema / Base inicial'
           : null,
+    especialidadCurador,
+    designadoPor:
+      rol === ROLES_CBLS.CURADOR && typeof usuario.designadoPor === 'string' && usuario.designadoPor.trim()
+        ? usuario.designadoPor.trim().slice(0, 120)
+        : null,
     creadoEn: usuario.creadoEn || nowIso,
     actualizadoEn: usuario.actualizadoEn || nowIso,
     esBaseInicial: Boolean(usuario.esBaseInicial),
@@ -268,7 +395,7 @@ export function migrarUsuariosExistentesATarrazu(
 }
 
 /**
- * Asegura que el usuario ErikS exista como Coordinador con PIN 7725
+ * Asegura que el usuario ErikS exista como Coordinador General con PIN 7725
  * y que los usuarios previos conserven su integridad sin sobrescribir cambios manuales.
  */
 export function inicializarUsuariosConCoordinadorCBLS(
@@ -298,6 +425,8 @@ export function inicializarUsuariosConCoordinadorCBLS(
     pin: resolvedErikPin,
     estadoAprobacion: ESTADOS_APROBACION_CBLS.APROBADO,
     aprobadoPor: existingErik?.aprobadoPor || 'Jorge C (Admin)',
+    especialidadCurador: null,
+    designadoPor: null,
     creadoEn: existingErik?.creadoEn || baselineIso,
     actualizadoEn: existingErik?.actualizadoEn || baselineIso,
     esBaseInicial: true,
@@ -316,9 +445,8 @@ export function inicializarUsuariosConCoordinadorCBLS(
 }
 
 /**
- * Base inicial de brigadistas preexistentes (Jorge C Admin, ErikS Coordinador,
+ * Base inicial de brigadistas preexistentes (Jorge C Admin, ErikS Coordinador General,
  * Keylor A, CaroQM, Diego CM, Paula P, Mario M, Nelson A, etc.).
- * Todos reciben silenciosamente brigada: "Tarrazú" y estadoAprobacion: "aprobado".
  */
 export function getInitialBaseBrigadistas(): BrigadistaProfile[] {
   const baselineIso = '2026-01-01T00:00:00.000Z';
@@ -332,6 +460,8 @@ export function getInitialBaseBrigadistas(): BrigadistaProfile[] {
       isAdmin: entry.isAdmin,
       estadoAprobacion: ESTADOS_APROBACION_CBLS.APROBADO,
       aprobadoPor: 'Sistema / Base inicial',
+      especialidadCurador: null,
+      designadoPor: null,
       creadoEn: baselineIso,
       actualizadoEn: baselineIso,
       esBaseInicial: true,
@@ -344,7 +474,7 @@ export function getInitialBaseBrigadistas(): BrigadistaProfile[] {
 /**
  * Combina la lista de usuarios persistidos (Firestore / IndexedDB) con la base inicial,
  * asegurando que ningún usuario preexistente (Jorge C, ErikS, Keylor A, CaroQM, etc.)
- * se pierda y que los cambios realizados por el Admin prevalezcan.
+ * se pierda y que los cambios realizados por el Admin/Coordinador prevalezcan.
  */
 export function mergeBrigadistasWithBase(
   storedUsers: BrigadistaProfile[],
@@ -369,7 +499,12 @@ export function mergeBrigadistasWithBase(
         ...existingBase,
         ...raw,
         id: existingBase.id,
-        brigada: key === 'eriks' ? COORDINADOR_GENERAL_LABEL : raw.brigada || existingBase.brigada,
+        brigada:
+          key === 'eriks'
+            ? COORDINADOR_GENERAL_LABEL
+            : resolvedRol === ROLES_CBLS.ALIADO
+              ? ALIADO_COMUNITARIO_LABEL
+              : raw.brigada || existingBase.brigada,
         rol: resolvedRol,
         isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
         estadoAprobacion:
@@ -377,6 +512,12 @@ export function mergeBrigadistasWithBase(
             ? ESTADOS_APROBACION_CBLS.APROBADO
             : raw.estadoAprobacion || ESTADOS_APROBACION_CBLS.APROBADO,
         pin: isValidPin4(raw.pin) ? raw.pin : existingBase.pin,
+        especialidadCurador:
+          resolvedRol === ROLES_CBLS.CURADOR
+            ? raw.especialidadCurador || 'General'
+            : null,
+        designadoPor:
+          resolvedRol === ROLES_CBLS.CURADOR ? raw.designadoPor || null : null,
         esBaseInicial: true,
       });
     } else {
@@ -387,8 +528,8 @@ export function mergeBrigadistasWithBase(
   const withCoord = inicializarUsuariosConCoordinadorCBLS(Array.from(byKey.values()));
 
   return withCoord.sort((a, b) => {
-    const rankA = PERMISOS_POR_ROL[a.rol]?.nivelJerarquia ?? 10;
-    const rankB = PERMISOS_POR_ROL[b.rol]?.nivelJerarquia ?? 10;
+    const rankA = PERMISOS_CBLS[a.rol]?.nivel ?? 10;
+    const rankB = PERMISOS_CBLS[b.rol]?.nivel ?? 10;
     if (rankA !== rankB) return rankB - rankA;
     return a.nombre.localeCompare(b.nombre, 'es');
   });
@@ -408,8 +549,8 @@ export function obtenerPermisosUsuarioCBLS(
 ): PermisosUsuarioCBLS {
   if (!usuario) {
     return {
-      rol: ROLES_CBLS.BRIGADISTA,
-      ...PERMISOS_POR_ROL[ROLES_CBLS.BRIGADISTA],
+      rol: ROLES_CBLS.ALIADO,
+      ...PERMISOS_CBLS[ROLES_CBLS.ALIADO],
     };
   }
 
@@ -422,27 +563,27 @@ export function obtenerPermisosUsuarioCBLS(
 
   const rolEfectivo = normalizeRolCBLS(usuario.rol, nombre, usuario.isAdmin);
 
-  // Si un usuario no aprobado intenta actuar, se degradan permisos a Brigadista sin privilegios
+  // Si un usuario no aprobado intenta actuar, se degradan permisos a Aliado Comunitario sin privilegios
   if (
     usuario.estadoAprobacion &&
     usuario.estadoAprobacion !== ESTADOS_APROBACION_CBLS.APROBADO &&
     rolEfectivo !== ROLES_CBLS.ADMIN
   ) {
     return {
-      rol: ROLES_CBLS.BRIGADISTA,
-      ...PERMISOS_POR_ROL[ROLES_CBLS.BRIGADISTA],
+      rol: ROLES_CBLS.ALIADO,
+      ...PERMISOS_CBLS[ROLES_CBLS.ALIADO],
     };
   }
 
   return {
     rol: rolEfectivo,
-    ...(PERMISOS_POR_ROL[rolEfectivo] || PERMISOS_POR_ROL[ROLES_CBLS.BRIGADISTA]),
+    ...(PERMISOS_CBLS[rolEfectivo] || PERMISOS_CBLS[ROLES_CBLS.BRIGADISTA]),
   };
 }
 
 /**
  * Guardias de acción (llámalos antes de ejecutar agregar/editar/borrar especies,
- * aprobar usuarios o gestionar roles).
+ * aprobar usuarios, asignar curadores, validar avistamientos o gestionar roles).
  */
 export function verificarPermisoAccionCBLS(
   usuarioActivo: UsuarioPermisoInput,
@@ -452,6 +593,8 @@ export function verificarPermisoAccionCBLS(
 
   const mapaAcciones: Record<AccionPermisoCBLS, boolean> = {
     aprobar_usuario: permisos.puedeAprobarUsuarios,
+    asignar_curador: permisos.puedeAsignarCurador,
+    validar_avistamiento: permisos.puedeValidarAvistamientos,
     agregar_especie: permisos.puedeAgregarEspecies,
     editar_especie: permisos.puedeEditarEspecies,
     borrar_especie: permisos.puedeBorrarEspecies,
@@ -461,7 +604,7 @@ export function verificarPermisoAccionCBLS(
   const permitido = Boolean(mapaAcciones[accion]);
   if (!permitido) {
     throw new Error(
-      `Acceso restringido: el rol "${permisos.etiquetaRol}" no tiene permiso para "${accion}".`,
+      `Acceso restringido: el rol "${permisos.etiqueta}" no tiene permiso para "${accion}".`,
     );
   }
   return true;
@@ -469,8 +612,8 @@ export function verificarPermisoAccionCBLS(
 
 /**
  * Aplica cambios visibles en la interfaz según el rol del usuario activo
- * (oculta o bloquea "+ Nueva especie", editar y borrar especies para brigadistas normales,
- * pero los habilita para Jorge C como Admin y ErikS como Coordinador).
+ * (oculta o bloquea "+ Nueva especie", editar y borrar especies para roles sin permiso,
+ * habilita la bandeja de curaduría para Curador, Coordinador y Admin).
  */
 export function aplicarPermisosEnInterfazCBLS(
   usuarioActivo: UsuarioPermisoInput,
@@ -498,6 +641,12 @@ export function aplicarPermisosEnInterfazCBLS(
     .querySelectorAll('[data-seccion="aprobacion-usuarios"]')
     .forEach((el) => {
       el.classList.toggle('hidden', !permisos.puedeAprobarUsuarios);
+    });
+
+  document
+    .querySelectorAll('[data-seccion="curaduria-avistamientos"]')
+    .forEach((el) => {
+      el.classList.toggle('hidden', !permisos.puedeValidarAvistamientos);
     });
 }
 
@@ -537,8 +686,125 @@ export function verificarPinAutorizadoEspeciesCBLS(
 }
 
 /**
- * Crea un nuevo usuario validando nombre único, brigada válida y PIN de 4 dígitos.
- * Por regla de aprobación, queda inicialmente en estado "pendiente" y rol "brigadista".
+ * Permite ÚNICAMENTE a Jorge C (Admin) o ErikS (Coordinador) designar o revocar
+ * el rol de Curador Taxonómico a un integrante aprobado.
+ */
+export function asignarRolCuradorCBLS(
+  listaUsuarios: BrigadistaProfile[] = [],
+  usuarioActor: UsuarioPermisoInput,
+  usuarioObjetivoId: string,
+  esCurador: boolean,
+  especialidad = 'General',
+): BrigadistaProfile[] {
+  const permisosActor = obtenerPermisosUsuarioCBLS(usuarioActor);
+  if (!permisosActor.puedeAsignarCurador) {
+    throw new Error(
+      'Solo el Administrador (Jorge C) o el Coordinador (ErikS) pueden asignar Curadores Taxonómicos.',
+    );
+  }
+
+  const target = listaUsuarios.find((u) => u.id === usuarioObjetivoId);
+  if (!target) {
+    throw new Error('No se encontró el integrante seleccionado.');
+  }
+
+  const nombreObj = normalizeBrigadistaKey(target.nombre);
+  if (
+    nombreObj === 'jorge c' ||
+    nombreObj === 'eriks' ||
+    target.isAdmin ||
+    target.rol === ROLES_CBLS.ADMIN ||
+    target.rol === ROLES_CBLS.COORDINADOR
+  ) {
+    throw new Error(
+      'No se puede modificar el rol de Administrador ni de Coordinador desde esta acción.',
+    );
+  }
+
+  if (target.estadoAprobacion !== ESTADOS_APROBACION_CBLS.APROBADO) {
+    throw new Error(
+      'Solo un integrante aprobado puede ser designado como Curador Taxonómico.',
+    );
+  }
+
+  const actorNombre =
+    usuarioActor && 'nombre' in usuarioActor && usuarioActor.nombre
+      ? usuarioActor.nombre
+      : usuarioActor && 'observerName' in usuarioActor && usuarioActor.observerName
+        ? usuarioActor.observerName
+        : 'Jorge C';
+
+  const especialidadLimpia =
+    String(especialidad || 'General').trim().slice(0, 120) || 'General';
+  const nowIso = new Date().toISOString();
+
+  return listaUsuarios.map((u) => {
+    if (u.id !== usuarioObjetivoId) return u;
+    return {
+      ...u,
+      rol: esCurador ? ROLES_CBLS.CURADOR : ROLES_CBLS.BRIGADISTA,
+      especialidadCurador: esCurador ? especialidadLimpia : null,
+      designadoPor: esCurador ? actorNombre : null,
+      actualizadoEn: nowIso,
+    };
+  });
+}
+
+/**
+ * Valida o corrige taxonómicamente un avistamiento (solo Curador, Coordinador o Admin).
+ */
+export function validarAvistamientoCBLS(
+  avistamiento: SightingEntry,
+  usuarioValidador: UsuarioPermisoInput,
+  {
+    especieIdConfirmada = null,
+    notaCurador = '',
+  }: {
+    especieIdConfirmada?: string | null;
+    notaCurador?: string;
+  } = {},
+): SightingEntry {
+  const permisos = obtenerPermisosUsuarioCBLS(usuarioValidador);
+  if (!permisos.puedeValidarAvistamientos) {
+    throw new Error(
+      'Solo un Curador Taxonómico, Coordinador o Administrador puede validar avistamientos.',
+    );
+  }
+
+  const nombreValidador =
+    usuarioValidador && 'nombre' in usuarioValidador && usuarioValidador.nombre
+      ? usuarioValidador.nombre
+      : usuarioValidador && 'observerName' in usuarioValidador && usuarioValidador.observerName
+        ? usuarioValidador.observerName
+        : 'Curador CBLS';
+
+  const especialidadRaw =
+    usuarioValidador && 'especialidadCurador' in usuarioValidador
+      ? usuarioValidador.especialidadCurador
+      : null;
+
+  const notaLimpia = String(notaCurador || '').trim().slice(0, 1000);
+  const nextSpeciesId = especieIdConfirmada?.trim() || avistamiento.speciesId;
+
+  return {
+    ...avistamiento,
+    speciesId: nextSpeciesId,
+    idCertainty: 'Confirmada en campo',
+    estadoValidacion: ESTADOS_VALIDACION_CBLS.VERIFICADO,
+    validadoPor: nombreValidador.trim().slice(0, 120),
+    rolValidador: permisos.etiqueta,
+    especialidadCurador:
+      typeof especialidadRaw === 'string' && especialidadRaw.trim()
+        ? especialidadRaw.trim().slice(0, 120)
+        : undefined,
+    notaCurador: notaLimpia || undefined,
+    fechaValidacion: new Date().toISOString(),
+  };
+}
+
+/**
+ * Crea un nuevo usuario validando nombre único, tipo de cuenta (Brigadista CBLS o Aliado Comunitario),
+ * brigada válida (para Brigadista CBLS) y PIN de 4 dígitos.
  */
 export function crearNuevoBrigadistaCBLS(
   {
@@ -546,16 +812,19 @@ export function crearNuevoBrigadistaCBLS(
     brigada,
     pin,
     confirmarPin,
+    tipoCuenta = 'brigadista',
   }: {
     nombre: string;
-    brigada: BrigadaCanton;
+    brigada?: BrigadaCanton;
     pin: string;
     confirmarPin?: string;
+    tipoCuenta?: 'brigadista' | 'aliado';
   },
   usuariosActuales: BrigadistaProfile[] = [],
 ): BrigadistaProfile {
   const nombreLimpio = String(nombre || '').trim().replace(/\s+/g, ' ');
   const pinLimpio = String(pin || '').trim();
+  const esAliado = tipoCuenta === 'aliado';
 
   if (nombreLimpio.length < 3) {
     throw new Error('Escribe un nombre o alias de al menos 3 caracteres.');
@@ -563,7 +832,7 @@ export function crearNuevoBrigadistaCBLS(
   if (nombreLimpio.length > 80) {
     throw new Error('El nombre o alias no puede superar los 80 caracteres.');
   }
-  if (!isValidBrigada(brigada)) {
+  if (!esAliado && !isValidBrigada(brigada)) {
     throw new Error(
       'Selecciona una brigada válida: Tarrazú, Dota o León Cortés.',
     );
@@ -582,7 +851,7 @@ export function crearNuevoBrigadistaCBLS(
   );
   if (yaExiste) {
     throw new Error(
-      'Ya existe un brigadista registrado con ese nombre. Usa otro alias o inicia sesión.',
+      'Ya existe una persona registrada con ese nombre. Usa otro alias o inicia sesión.',
     );
   }
 
@@ -591,12 +860,16 @@ export function crearNuevoBrigadistaCBLS(
     {
       id: `usr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       nombre: nombreLimpio,
-      brigada,
+      brigada: esAliado ? ALIADO_COMUNITARIO_LABEL : (brigada as BrigadaCanton),
       pin: pinLimpio,
-      rol: ROLES_CBLS.BRIGADISTA,
+      rol: esAliado ? ROLES_CBLS.ALIADO : ROLES_CBLS.BRIGADISTA,
       isAdmin: false,
-      estadoAprobacion: ESTADOS_APROBACION_CBLS.PENDIENTE,
-      aprobadoPor: null,
+      estadoAprobacion: esAliado
+        ? ESTADOS_APROBACION_CBLS.APROBADO
+        : ESTADOS_APROBACION_CBLS.PENDIENTE,
+      aprobadoPor: esAliado ? 'Registro comunitario' : null,
+      especialidadCurador: null,
+      designadoPor: null,
       creadoEn: nowIso,
       actualizadoEn: nowIso,
       esBaseInicial: false,
@@ -620,7 +893,7 @@ export function autenticarBrigadistaCBLS(
     return {
       ok: false,
       reason: 'missing',
-      error: 'Selecciona tu perfil de brigadista para iniciar sesión.',
+      error: 'Selecciona tu perfil registrado para iniciar sesión.',
     };
   }
 
@@ -704,7 +977,7 @@ export function actualizarAprobacionUsuarioCBLS(
 
 /**
  * Permite al Administrador (Jorge C) ascender o degradar entre Brigadista y Coordinador.
- * Nadie más puede gestionar roles ni modificar el rol de ErikS o del Administrador.
+ * Nadie más puede gestionar el rol de Coordinador ni modificar el rol del Administrador.
  */
 export function actualizarRolUsuarioCBLS(
   listaUsuarios: BrigadistaProfile[] = [],
@@ -725,6 +998,9 @@ export function actualizarRolUsuarioCBLS(
   if (target.isAdmin || target.rol === ROLES_CBLS.ADMIN) {
     throw new Error('El rol del Administrador principal no puede modificarse.');
   }
+  if (normalizeBrigadistaKey(target.nombre) === 'eriks') {
+    throw new Error('El rol de ErikS (Coordinador General) está protegido.');
+  }
 
   const nowIso = new Date().toISOString();
   return listaUsuarios.map((u) => {
@@ -733,6 +1009,8 @@ export function actualizarRolUsuarioCBLS(
       ...u,
       rol: nuevoRol,
       isAdmin: false,
+      especialidadCurador: null,
+      designadoPor: null,
       actualizadoEn: nowIso,
     };
   });
@@ -790,7 +1068,7 @@ export function restablecerPinUsuarioCBLS(
 }
 
 /**
- * Resuelve la brigada cantonal de un observador a partir del padrón de brigadistas
+ * Resuelve la brigada/asignación de un observador a partir del padrón de brigadistas
  * (respaldo seguro a "Tarrazú" para registros históricos).
  */
 export function resolveBrigadaForObserver(
@@ -803,8 +1081,29 @@ export function resolveBrigadaForObserver(
   const match = brigadistas.find(
     (u) => normalizeBrigadistaKey(u.nombre) === target,
   );
-  if (match && isValidBrigadaAsignacion(match.brigada)) {
-    return match.brigada;
+  if (match) {
+    if (match.rol === ROLES_CBLS.ALIADO) return ALIADO_COMUNITARIO_LABEL;
+    if (isValidBrigadaAsignacion(match.brigada)) {
+      return match.brigada;
+    }
   }
   return 'Tarrazú';
+}
+
+export function resolveRolForObserver(
+  observerName: string | null | undefined,
+  brigadistas: BrigadistaProfile[] = [],
+  fallbackRol?: RolBrigadista,
+): RolBrigadista {
+  if (!observerName) return fallbackRol || ROLES_CBLS.BRIGADISTA;
+  const target = normalizeBrigadistaKey(observerName);
+  if (target === 'jorge c') return ROLES_CBLS.ADMIN;
+  if (target === 'eriks') return ROLES_CBLS.COORDINADOR;
+  const match = brigadistas.find(
+    (u) => normalizeBrigadistaKey(u.nombre) === target,
+  );
+  if (match) {
+    return normalizeRolCBLS(match.rol, match.nombre, match.isAdmin);
+  }
+  return fallbackRol || ROLES_CBLS.BRIGADISTA;
 }

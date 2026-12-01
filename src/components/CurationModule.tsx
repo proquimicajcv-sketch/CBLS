@@ -1,0 +1,766 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Award,
+  CheckCircle2,
+  Clock,
+  FileCheck2,
+  MapPin,
+  Microscope,
+  Mountain,
+  RefreshCw,
+  Search,
+  Sparkles,
+  UserCheck,
+  X,
+} from 'lucide-react';
+import type {
+  BrigadistaProfile,
+  SightingEntry,
+  SpeciesRecord,
+  UserSession,
+} from '../types/cbls';
+import {
+  ALIADO_COMUNITARIO_LABEL,
+  esAvistamientoVerificado,
+  formatBrigadaLabel,
+  obtenerPermisosUsuarioCBLS,
+  resolveRolForObserver,
+  ROLES_CBLS,
+} from '../utils/brigadistas';
+import { idbGetMediaCapture } from '../utils/indexedDb';
+import { Button, inputClassName, SpecimenImage, Surface } from './ui';
+
+type CurationQueueFilter = 'pendientes' | 'dudosos' | 'verificados';
+
+interface CurationModuleProps {
+  species: SpeciesRecord[];
+  sightings: SightingEntry[];
+  brigadistas: BrigadistaProfile[];
+  currentUser: UserSession | null;
+  onValidateSighting: (
+    sightingId: string,
+    input: { especieIdConfirmada?: string | null; notaCurador?: string },
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onOpenSpeciesDetail: (speciesId: string) => void;
+}
+
+const SightingEvidenceThumb: React.FC<{
+  sighting: SightingEntry;
+  species?: SpeciesRecord;
+}> = ({ sighting, species }) => {
+  const [localUrl, setLocalUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let createdUrl: string | null = null;
+    if (!sighting.photoUrl && sighting.localPhotoId) {
+      void idbGetMediaCapture(sighting.localPhotoId)
+        .then((cap) => {
+          if (!active || !cap?.blob) return;
+          createdUrl = URL.createObjectURL(cap.blob);
+          setLocalUrl(createdUrl);
+        })
+        .catch(() => undefined);
+    } else {
+      setLocalUrl(null);
+    }
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [sighting.photoUrl, sighting.localPhotoId]);
+
+  const src = sighting.photoUrl || localUrl || species?.photoUrl || '';
+  if (!src) {
+    return (
+      <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-xl border border-emerald-900/70 bg-[#05100c] text-[10px] text-emerald-300/60">
+        Sin foto
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-emerald-700/50 bg-[#05100c]">
+      <SpecimenImage
+        src={src}
+        alt={species?.commonName || 'Avistamiento en revisión'}
+        scientificName={species?.scientificName || ''}
+        title={species?.commonName || 'Avistamiento en revisión'}
+        subtitle={`${sighting.locality} · ${sighting.observedDate}`}
+        className="h-full w-full"
+      />
+    </div>
+  );
+};
+
+function isPriorityUncertain(sighting: SightingEntry, sp?: SpeciesRecord): boolean {
+  if (
+    sighting.idCertainty === 'Requiere revisión curatorial' ||
+    sighting.idCertainty === 'Solo género / familia'
+  ) {
+    return true;
+  }
+  const common = (sp?.commonName || '').toLowerCase();
+  const sci = (sp?.scientificName || '').toLowerCase();
+  return (
+    !sp ||
+    common.includes('por identificar') ||
+    common.includes('indeterminad') ||
+    sci.includes('sp.')
+  );
+}
+
+export const CurationModule: React.FC<CurationModuleProps> = ({
+  species,
+  sightings,
+  brigadistas,
+  currentUser,
+  onValidateSighting,
+  onOpenSpeciesDetail,
+}) => {
+  const permisos = useMemo(
+    () => obtenerPermisosUsuarioCBLS(currentUser),
+    [currentUser],
+  );
+
+  const [queueFilter, setQueueFilter] = useState<CurationQueueFilter>('pendientes');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selectedSpeciesBySighting, setSelectedSpeciesBySighting] = useState<
+    Record<string, string>
+  >({});
+  const [speciesPickerQuery, setSpeciesPickerQuery] = useState<string>('');
+  const [noteBySighting, setNoteBySighting] = useState<Record<string, string>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    tone: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+
+  const speciesMap = useMemo(
+    () => new Map(species.map((s) => [s.id, s])),
+    [species],
+  );
+
+  const stats = useMemo(() => {
+    const total = sightings.length;
+    const verified = sightings.filter((s) => esAvistamientoVerificado(s)).length;
+    const pending = total - verified;
+    const uncertainPending = sightings.filter(
+      (s) => !esAvistamientoVerificado(s) && isPriorityUncertain(s, speciesMap.get(s.speciesId)),
+    ).length;
+    const pctVerified = total > 0 ? Math.round((verified / total) * 100) : 0;
+    return { total, verified, pending, uncertainPending, pctVerified };
+  }, [sightings, speciesMap]);
+
+  const filteredSightings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return sightings
+      .filter((s) => {
+        const verified = esAvistamientoVerificado(s);
+        const sp = speciesMap.get(s.speciesId);
+        if (queueFilter === 'pendientes' && verified) return false;
+        if (queueFilter === 'verificados' && !verified) return false;
+        if (
+          queueFilter === 'dudosos' &&
+          (verified || !isPriorityUncertain(s, sp))
+        ) {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          (sp?.commonName || '').toLowerCase().includes(q) ||
+          (sp?.scientificName || '').toLowerCase().includes(q) ||
+          (sp?.taxon || '').toLowerCase().includes(q) ||
+          (s.observer || '').toLowerCase().includes(q) ||
+          (s.locality || '').toLowerCase().includes(q) ||
+          (s.notes || '').toLowerCase().includes(q) ||
+          (s.notaCurador || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        // Prioritize "Por identificar" / uncertain records first in pending queues
+        if (queueFilter !== 'verificados') {
+          const prioA = isPriorityUncertain(a, speciesMap.get(a.speciesId)) ? 1 : 0;
+          const prioB = isPriorityUncertain(b, speciesMap.get(b.speciesId)) ? 1 : 0;
+          if (prioA !== prioB) return prioB - prioA;
+        }
+        return (b.createdAt || b.observedDate).localeCompare(
+          a.createdAt || a.observedDate,
+        );
+      });
+  }, [sightings, speciesMap, queueFilter, searchQuery]);
+
+  const pickerSpeciesResults = useMemo(() => {
+    const q = speciesPickerQuery.trim().toLowerCase();
+    const list = !q
+      ? species.slice(0, 30)
+      : species
+          .filter(
+            (sp) =>
+              sp.commonName.toLowerCase().includes(q) ||
+              sp.scientificName.toLowerCase().includes(q) ||
+              sp.taxon.toLowerCase().includes(q) ||
+              sp.catalogCode.toLowerCase().includes(q),
+          )
+          .slice(0, 40);
+    return list;
+  }, [species, speciesPickerQuery]);
+
+  const handleOpenPanel = (sighting: SightingEntry) => {
+    if (expandedId === sighting.id) {
+      setExpandedId(null);
+      return;
+    }
+    setExpandedId(sighting.id);
+    setSpeciesPickerQuery('');
+    setSelectedSpeciesBySighting((prev) => ({
+      ...prev,
+      [sighting.id]: prev[sighting.id] || sighting.speciesId,
+    }));
+    setNoteBySighting((prev) => ({
+      ...prev,
+      [sighting.id]: prev[sighting.id] ?? sighting.notaCurador ?? '',
+    }));
+  };
+
+  const handleValidateAction = async (
+    sighting: SightingEntry,
+    overrideSpeciesId?: string,
+  ) => {
+    setSavingId(sighting.id);
+    setFeedback(null);
+    const chosenSpeciesId =
+      overrideSpeciesId ||
+      selectedSpeciesBySighting[sighting.id] ||
+      sighting.speciesId;
+    const note = noteBySighting[sighting.id] ?? sighting.notaCurador ?? '';
+
+    const res = await onValidateSighting(sighting.id, {
+      especieIdConfirmada: chosenSpeciesId,
+      notaCurador: note,
+    });
+
+    setSavingId(null);
+    if (!res.ok) {
+      setFeedback({
+        tone: 'err',
+        text: res.error || 'No se pudo completar la validación.',
+      });
+      return;
+    }
+
+    const sp = speciesMap.get(chosenSpeciesId);
+    const corrected = chosenSpeciesId !== sighting.speciesId;
+    setFeedback({
+      tone: 'ok',
+      text: corrected
+        ? `✓ Especie corregida a ${sp?.commonName || 'nueva especie'} y sellada como Verificado (Grado Científico).`
+        : `✓ ${sp?.commonName || 'Avistamiento'} confirmado y sellado como Verificado (Grado Científico).`,
+    });
+    setExpandedId(null);
+  };
+
+  if (!permisos.puedeValidarAvistamientos) {
+    return (
+      <Surface className="p-8 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/35 bg-emerald-500/10 text-emerald-300">
+          <Microscope className="h-6 w-6" />
+        </div>
+        <h2 className="mt-3 text-lg font-bold text-white">
+          Bandeja reservada para Curaduría Taxonómica
+        </h2>
+        <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-emerald-200/80">
+          Solo un Curador Taxonómico designado, el Coordinador General (ErikS) o el Administrador (Jorge C) pueden validar o corregir taxonómicamente avistamientos.
+        </p>
+      </Surface>
+    );
+  }
+
+  return (
+    <div data-seccion="curaduria-avistamientos" className="space-y-6">
+      {/* KPI Summary Strip */}
+      <Surface className="divide-y divide-border md:grid md:grid-cols-3 md:divide-x md:divide-y-0">
+        <div className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-muted">
+              Pendientes de revisión
+            </p>
+            <Clock className="h-4 w-4 text-amber-300" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-display text-3xl font-bold tabular-nums text-white">
+              {stats.pending}
+            </span>
+            <span className="font-mono text-xs text-amber-300/90">
+              {stats.uncertainPending > 0
+                ? `${stats.uncertainPending} prioritario${stats.uncertainPending === 1 ? '' : 's'}`
+                : 'observaciones de campo'}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-muted">
+            Los reportes marcados “Por identificar” o con duda curatorial aparecen primero
+          </p>
+        </div>
+
+        <div className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-muted">
+              Grado Científico (Verificados)
+            </p>
+            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-display text-3xl font-bold tabular-nums text-emerald-300">
+              {stats.verified}
+            </span>
+            <span className="font-mono text-xs text-emerald-200/80">
+              {stats.pctVerified}% del total ({stats.total})
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-muted">
+            Avalados con sello curatorial y disponibles en el filtro científico de Estadística
+          </p>
+        </div>
+
+        <div className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-muted">
+              Credencial curatorial activa
+            </p>
+            <Award className="h-4 w-4 text-cyan-300" />
+          </div>
+          <p className="mt-2 truncate text-base font-bold text-white">
+            {currentUser?.observerName || 'Curador CBLS'}
+          </p>
+          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-emerald-200/85">
+            <span className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
+              {permisos.etiqueta}
+            </span>
+            {currentUser?.especialidadCurador && (
+              <span className="rounded-md border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
+                Esp.: {currentUser.especialidadCurador}
+              </span>
+            )}
+          </p>
+        </div>
+      </Surface>
+
+      {/* Queue Controls */}
+      <Surface className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="tablist"
+            aria-label="Filtros de bandeja de curaduría"
+            className="flex flex-wrap items-center gap-2"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={queueFilter === 'pendientes'}
+              onClick={() => setQueueFilter('pendientes')}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                queueFilter === 'pendientes'
+                  ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                  : 'border-emerald-900/80 bg-[#0b1f18] text-emerald-200/80 hover:border-emerald-600/60'
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5 text-amber-300" />
+              Pendientes ({stats.pending})
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={queueFilter === 'dudosos'}
+              onClick={() => setQueueFilter('dudosos')}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                queueFilter === 'dudosos'
+                  ? 'border-amber-400 bg-amber-500/20 text-amber-100'
+                  : 'border-emerald-900/80 bg-[#0b1f18] text-emerald-200/80 hover:border-amber-500/50'
+              }`}
+            >
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-300" />
+              Por identificar / Dudosos ({stats.uncertainPending})
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={queueFilter === 'verificados'}
+              onClick={() => setQueueFilter('verificados')}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                queueFilter === 'verificados'
+                  ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                  : 'border-emerald-900/80 bg-[#0b1f18] text-emerald-200/80 hover:border-emerald-600/60'
+              }`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+              Verificados ({stats.verified})
+            </button>
+          </div>
+
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-400/70" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar especie, observador o localidad..."
+              className={`${inputClassName} pl-9 pr-8`}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Limpiar búsqueda"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-300/70 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {feedback && (
+          <div
+            role="status"
+            className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+              feedback.tone === 'ok'
+                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
+                : 'border-coral/50 bg-coral/10 text-coral'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+      </Surface>
+
+      {/* Queue List */}
+      {filteredSightings.length === 0 ? (
+        <Surface className="p-8 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
+            <FileCheck2 className="h-6 w-6" />
+          </div>
+          <h3 className="mt-3 text-base font-bold text-white">
+            {queueFilter === 'pendientes'
+              ? '¡Bandeja al día!'
+              : queueFilter === 'dudosos'
+                ? 'No hay avistamientos dudosos pendientes'
+                : 'Aún no hay avistamientos verificados con este filtro'}
+          </h3>
+          <p className="mt-1 text-xs text-emerald-200/75">
+            {queueFilter === 'pendientes'
+              ? 'Todos los avistamientos registrados ya cuentan con validación científica.'
+              : 'Cuando ingresen nuevos reportes de campo, aparecerán aquí en tiempo real.'}
+          </p>
+        </Surface>
+      ) : (
+        <div className="space-y-3.5">
+          {filteredSightings.map((sighting) => {
+            const sp = speciesMap.get(sighting.speciesId);
+            const verified = esAvistamientoVerificado(sighting);
+            const uncertain = isPriorityUncertain(sighting, sp);
+            const isExpanded = expandedId === sighting.id;
+            const chosenSpeciesId =
+              selectedSpeciesBySighting[sighting.id] || sighting.speciesId;
+            const chosenSpecies = speciesMap.get(chosenSpeciesId);
+            const speciesWasChanged = chosenSpeciesId !== sighting.speciesId;
+            const busy = savingId === sighting.id;
+            const observerRole = resolveRolForObserver(
+              sighting.observer,
+              brigadistas,
+              sighting.rolObservador,
+            );
+            const isAliado =
+              observerRole === ROLES_CBLS.ALIADO ||
+              sighting.brigadaUsuario === ALIADO_COMUNITARIO_LABEL;
+
+            return (
+              <Surface
+                key={sighting.id}
+                className={`overflow-hidden border transition ${
+                  verified
+                    ? 'border-emerald-500/40 bg-[#091a14]'
+                    : uncertain
+                      ? 'border-amber-400/45 bg-[#0b1f18]'
+                      : 'border-emerald-800/75 bg-[#091a14]'
+                }`}
+              >
+                <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start">
+                  <SightingEvidenceThumb sighting={sighting} species={sp} />
+
+                  <div className="min-w-0 flex-1 space-y-2">
+                    {/* Top badges row */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {verified ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-100">
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
+                          Verificado · Curador: {sighting.validadoPor || 'Curador CBLS'}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-800/80 bg-[#071711] px-2.5 py-0.5 text-[11px] font-medium text-emerald-200/80">
+                          Observación de campo
+                        </span>
+                      )}
+
+                      {!verified && uncertain && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                          <AlertTriangle className="h-3 w-3" />
+                          {sighting.idCertainty || 'Por identificar'}
+                        </span>
+                      )}
+
+                      {isAliado && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-teal-400/45 bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-200">
+                          Aliado Comunitario
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Species heading */}
+                    <div>
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <button
+                          type="button"
+                          onClick={() => sp && onOpenSpeciesDetail(sp.id)}
+                          className="text-left text-base font-bold text-white hover:text-emerald-300"
+                        >
+                          {sp?.commonName || 'Especie por determinar'}
+                        </button>
+                        <span className="text-sm italic text-emerald-200/85">
+                          {sp?.scientificName || 'Pendiente de determinación'}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-emerald-300/80">
+                        {sp?.taxon || 'Biodiversidad'} · {sighting.individualCount} ind. ·{' '}
+                        {sighting.observationMethod || 'En persona'}
+                      </p>
+                    </div>
+
+                    {/* Metadata */}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-emerald-100/80">
+                      <span className="inline-flex items-center gap-1">
+                        <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
+                        <strong className="text-white">{sighting.observer}</strong>
+                        {sighting.brigadaUsuario && !isAliado && (
+                          <span className="text-emerald-300/75">
+                            ({formatBrigadaLabel(sighting.brigadaUsuario)})
+                          </span>
+                        )}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5 text-emerald-400" />
+                        {sighting.locality}
+                        {sighting.canton ? ` · ${sighting.canton}` : ''}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono text-[11px]">
+                        <Mountain className="h-3.5 w-3.5 text-emerald-400" />
+                        {sighting.elevationM.toLocaleString('es-CR')} m s.n.m.
+                      </span>
+                      <span className="font-mono text-[11px] text-emerald-300/75">
+                        {sighting.observedDate} · {sighting.observedTime}
+                      </span>
+                    </div>
+
+                    {sighting.notes && (
+                      <p className="rounded-xl border border-emerald-900/70 bg-[#071711] px-3 py-2 text-xs text-emerald-100/85">
+                        <span className="font-semibold text-emerald-300">Nota de campo:</span>{' '}
+                        {sighting.notes}
+                      </p>
+                    )}
+
+                    {verified && sighting.notaCurador && (
+                      <p className="rounded-xl border border-emerald-500/35 bg-emerald-950/50 px-3 py-2 text-xs text-emerald-100">
+                        <span className="font-semibold text-emerald-300">
+                          Nota diagnóstica ({sighting.validadoPor}
+                          {sighting.especialidadCurador
+                            ? ` · ${sighting.especialidadCurador}`
+                            : ''}
+                          ):
+                        </span>{' '}
+                        {sighting.notaCurador}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Quick Actions */}
+                  <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-stretch">
+                    {!verified && (
+                      <Button
+                        tone="primary"
+                        disabled={busy}
+                        onClick={() => void handleValidateAction(sighting)}
+                        className="min-h-9 text-xs"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {busy ? 'Sellando...' : 'Confirmar especie'}
+                      </Button>
+                    )}
+                    <Button
+                      tone="secondary"
+                      disabled={busy}
+                      onClick={() => handleOpenPanel(sighting)}
+                      className="min-h-9 text-xs"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      {isExpanded
+                        ? 'Cerrar panel'
+                        : verified
+                          ? 'Revisar / Editar nota'
+                          : 'Corregir / Agregar nota'}
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Expanded Curation Workbench */}
+                {isExpanded && (
+                  <div className="space-y-4 border-t border-emerald-800/70 bg-[#071711] p-4">
+                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                      {/* Species Catalog Selector (370+ species) */}
+                      <div className="space-y-2">
+                        <label className="block text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                          Confirmar o corregir especie del catálogo ({species.length} especies)
+                        </label>
+                        <div className="relative">
+                          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-emerald-400/70" />
+                          <input
+                            type="text"
+                            value={speciesPickerQuery}
+                            onChange={(e) => setSpeciesPickerQuery(e.target.value)}
+                            placeholder="Buscar nombre común, científico, grupo o código..."
+                            className={`${inputClassName} pl-9 text-xs`}
+                          />
+                        </div>
+
+                        <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border border-emerald-900/80 bg-[#05100c] p-1.5">
+                          {pickerSpeciesResults.length === 0 ? (
+                            <p className="py-4 text-center text-xs text-emerald-300/70">
+                              Sin coincidencias en el catálogo.
+                            </p>
+                          ) : (
+                            pickerSpeciesResults.map((candidate) => {
+                              const isPicked = chosenSpeciesId === candidate.id;
+                              return (
+                                <button
+                                  key={candidate.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedSpeciesBySighting((prev) => ({
+                                      ...prev,
+                                      [sighting.id]: candidate.id,
+                                    }))
+                                  }
+                                  className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
+                                    isPicked
+                                      ? 'border-emerald-400/70 bg-emerald-500/20 text-white'
+                                      : 'border-transparent bg-[#091a14]/70 text-emerald-100/85 hover:border-emerald-800 hover:bg-[#0b1f18]'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <span className="block truncate font-semibold">
+                                      {candidate.commonName}
+                                    </span>
+                                    <span className="block truncate text-[11px] italic text-emerald-300/80">
+                                      {candidate.scientificName} · {candidate.taxon}
+                                    </span>
+                                  </div>
+                                  <span className="shrink-0 font-mono text-[10px] text-emerald-300/70">
+                                    {candidate.catalogCode}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+
+                        {chosenSpecies && (
+                          <p className="text-[11px] text-emerald-200/85">
+                            Selección actual:{' '}
+                            <strong className="text-white">
+                              {chosenSpecies.commonName}
+                            </strong>{' '}
+                            <span className="italic text-emerald-300">
+                              ({chosenSpecies.scientificName})
+                            </span>
+                            {speciesWasChanged && (
+                              <span className="ml-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                                Corrección taxonómica
+                              </span>
+                            )}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Diagnostic Curator Note */}
+                      <div className="flex flex-col justify-between space-y-3">
+                        <div className="space-y-2">
+                          <label
+                            htmlFor={`nota-curador-${sighting.id}`}
+                            className="block text-xs font-semibold uppercase tracking-wider text-emerald-300"
+                          >
+                            Nota diagnóstica del curador
+                          </label>
+                          <textarea
+                            id={`nota-curador-${sighting.id}`}
+                            rows={5}
+                            maxLength={1000}
+                            value={noteBySighting[sighting.id] ?? ''}
+                            onChange={(e) =>
+                              setNoteBySighting((prev) => ({
+                                ...prev,
+                                [sighting.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Ej. Confirmado por patrón dorsal, escamas supraoculares, coloración del pico o hábitat ripario."
+                            className={`${inputClassName} min-h-[120px] resize-y text-xs`}
+                          />
+                          <p className="text-[11px] text-emerald-300/70">
+                            Se registrará automáticamente a nombre de{' '}
+                            <strong className="text-emerald-100">
+                              {currentUser?.observerName}
+                            </strong>
+                            {currentUser?.especialidadCurador
+                              ? ` (${currentUser.especialidadCurador})`
+                              : ''}{' '}
+                            con fecha y hora de validación.
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                          <Button
+                            tone="quiet"
+                            onClick={() => setExpandedId(null)}
+                            className="min-h-9 text-xs"
+                          >
+                            Cancelar
+                          </Button>
+                          <Button
+                            tone="primary"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleValidateAction(sighting, chosenSpeciesId)
+                            }
+                            className="min-h-9 text-xs"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            {busy
+                              ? 'Guardando...'
+                              : speciesWasChanged
+                                ? 'Corregir especie y sellar Verificado'
+                                : 'Confirmar y sellar Verificado'}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </Surface>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
