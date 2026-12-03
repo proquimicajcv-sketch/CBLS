@@ -36,6 +36,9 @@ interface StatsModuleProps {
   currentUser?: UserSession | null;
   communityMode?: boolean;
   onOpenExpress?: () => void;
+  onDeleteBrigadista?: (
+    usuarioIdOrName: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
 }
 
 function computeDiversityMetrics(sightings: SightingEntry[]): {
@@ -84,6 +87,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
   currentUser,
   communityMode = false,
   onOpenExpress,
+  onDeleteBrigadista,
 }) => {
   const [copiedCsv, setCopiedCsv] = useState<boolean>(false);
   const [validationFilter, setValidationFilter] = useState<
@@ -400,6 +404,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
         sightings={sightings}
         brigadistas={brigadistas}
         currentUser={currentUser}
+        onDeleteBrigadista={onDeleteBrigadista}
       />
 
       {/* Charts */}

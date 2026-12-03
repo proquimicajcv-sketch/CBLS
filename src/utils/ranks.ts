@@ -233,6 +233,7 @@ export function countSightingsForObserver(
 
 export interface BrigadistaLeaderboardEntry {
   key: string;
+  userId?: string;
   name: string;
   brigada: BrigadaAsignacion;
   rol: RolBrigadista;
@@ -279,6 +280,7 @@ export function buildBrigadistaLeaderboard(
   const map = new Map<
     string,
     {
+      userId?: string;
       name: string;
       brigada: BrigadaAsignacion;
       rol: RolBrigadista;
@@ -304,6 +306,7 @@ export function buildBrigadistaLeaderboard(
           !map.has(key)
         ) {
           map.set(key, {
+            userId: profile.id,
             name: profile.nombre,
             brigada:
               key === 'eriks'
@@ -395,6 +398,7 @@ export function buildBrigadistaLeaderboard(
         spSet.add(s.speciesId);
       }
       map.set(key, {
+        userId: registeredProfile?.id,
         name: registeredProfile?.nombre ?? matchingLegacy?.assignedName ?? rawName,
         brigada: resolvedBrigada,
         rol: resolvedRol,
@@ -414,6 +418,7 @@ export function buildBrigadistaLeaderboard(
   return Array.from(map.entries())
     .map(([key, item]) => ({
       key,
+      userId: item.userId,
       name: item.name,
       brigada: item.brigada,
       rol: item.rol,

@@ -316,7 +316,7 @@ service cloud.firestore {
         && data.pin is string && data.pin.size() == 4 && data.pin.matches('^[0-9]{4}$')
         && data.rol in ['admin', 'coordinador', 'curador', 'brigadista', 'aliado', 'Admin', 'Coordinador', 'Curador Taxonómico', 'Brigadista', 'Aliado Comunitario']
         && data.isAdmin is bool
-        && data.estadoAprobacion in ['aprobado', 'pendiente', 'rechazado']
+        && data.estadoAprobacion in ['aprobado', 'pendiente', 'rechazado', 'eliminado']
         && (!('aprobadoPor' in data) || (data.aprobadoPor is string && data.aprobadoPor.size() <= 120))
         && (!('especialidadCurador' in data) || (data.especialidadCurador is string && data.especialidadCurador.size() <= 120))
         && (!('designadoPor' in data) || (data.designadoPor is string && data.designadoPor.size() <= 120))
@@ -474,6 +474,8 @@ service cloud.firestore {
         && incoming().isAdmin == existing().isAdmin
         && ((existing().isAdmin == true && incoming().rol == existing().rol)
           || (existing().isAdmin == false && incoming().rol in ['brigadista', 'curador', 'coordinador', 'aliado']))
+        && (incoming().estadoAprobacion != 'eliminado'
+          || (existing().isAdmin == false && !(existing().rol in ['admin', 'coordinador', 'Admin', 'Coordinador'])))
         && isValidBrigadista(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'nombre',
@@ -486,6 +488,9 @@ service cloud.firestore {
           'designadoPor',
           'actualizadoEn'
         ]);
+      allow delete: if isValidId(brigadistaId)
+        && existing().isAdmin == false
+        && !(existing().rol in ['admin', 'coordinador', 'Admin', 'Coordinador']);
     }
   }
 }

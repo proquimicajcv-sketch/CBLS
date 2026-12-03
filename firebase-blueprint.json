@@ -212,7 +212,7 @@
         "pin": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
         "rol": { "type": "string", "enum": ["admin", "coordinador", "curador", "brigadista", "aliado", "Admin", "Coordinador", "Curador Taxonómico", "Brigadista", "Aliado Comunitario"] },
         "isAdmin": { "type": "boolean" },
-        "estadoAprobacion": { "type": "string", "enum": ["aprobado", "pendiente", "rechazado"] },
+        "estadoAprobacion": { "type": "string", "enum": ["aprobado", "pendiente", "rechazado", "eliminado"] },
         "aprobadoPor": { "type": "string", "maxLength": 120 },
         "especialidadCurador": { "type": "string", "maxLength": 120 },
         "designadoPor": { "type": "string", "maxLength": 120 },

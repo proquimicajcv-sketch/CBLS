@@ -487,6 +487,7 @@ export default function App() {
           onUpdateRole={store.updateBrigadistaRole}
           onAssignCurator={store.assignCuratorRole}
           onUpdateProfile={store.updateBrigadistaProfile}
+          onDeleteBrigadista={store.deleteBrigadista}
           onClose={() => setUserSessionModalOpen(false)}
           canCancel={Boolean(store.userSession)}
         />
@@ -863,6 +864,7 @@ export default function App() {
               currentUser={store.userSession}
               communityMode={viewMode === 'comunidad'}
               onOpenExpress={() => handleOpenExpressSighting()}
+              onDeleteBrigadista={store.deleteBrigadista}
             />
           )}
 

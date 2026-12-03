@@ -145,7 +145,11 @@ export type BrigadaAsignacion =
   | 'Coordinador General'
   | 'Aliado Comunitario';
 
-export type EstadoAprobacionBrigadista = 'aprobado' | 'pendiente' | 'rechazado';
+export type EstadoAprobacionBrigadista =
+  | 'aprobado'
+  | 'pendiente'
+  | 'rechazado'
+  | 'eliminado';
 
 export type RolBrigadista =
   | 'admin'
@@ -294,7 +298,8 @@ export type ChangeLogAction =
   | 'Importó respaldo'
   | 'Reinició base'
   | 'Gestionó brigadista'
-  | 'Editó perfil';
+  | 'Editó perfil'
+  | 'Eliminó brigadista';
 
 export interface ChangeLogEntry {
   id: string;

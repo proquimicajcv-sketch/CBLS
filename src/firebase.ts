@@ -562,9 +562,13 @@ export function toFirestoreBrigadistaPayload(
           ? raw.brigada
           : 'Tarrazú';
   const estadoAprobacion =
-    raw.estadoAprobacion === 'pendiente' || raw.estadoAprobacion === 'rechazado'
-      ? raw.estadoAprobacion
-      : 'aprobado';
+    resolvedRol === 'admin' || resolvedRol === 'coordinador'
+      ? 'aprobado'
+      : raw.estadoAprobacion === 'pendiente' ||
+          raw.estadoAprobacion === 'rechazado' ||
+          raw.estadoAprobacion === 'eliminado'
+        ? raw.estadoAprobacion
+        : 'aprobado';
   const cleanPin = String(raw.pin || '')
     .replace(/\D/g, '')
     .slice(0, 4)

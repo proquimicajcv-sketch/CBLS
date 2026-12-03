@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
   ChevronDown,
   ChevronUp,
@@ -9,6 +10,7 @@ import {
   MapPin,
   Microscope,
   Sparkles,
+  Trash2,
   Trophy,
   UserCheck,
   Users,
@@ -26,6 +28,7 @@ import {
   BRIGADAS_CBLS,
   COORDINADOR_GENERAL_LABEL,
   formatBrigadaLabel,
+  puedeEliminarUsuarioCBLS,
   ROLES_CBLS,
 } from '../utils/brigadistas';
 import { computeBrigadeChallenge } from '../utils/fieldGuide';
@@ -37,7 +40,7 @@ import {
   type BrigadistaLeaderboardEntry,
   type RangoCBLS,
 } from '../utils/ranks';
-import { ImageLightbox, Surface } from './ui';
+import { Button, ImageLightbox, Surface } from './ui';
 
 const IMAGE_EXTENSIONS = ['png', 'webp', 'jpg', 'jpeg'] as const;
 
@@ -519,6 +522,9 @@ interface BrigadistaLeaderboardProps {
   sightings: SightingEntry[];
   brigadistas?: BrigadistaProfile[];
   currentUser?: UserSession | null;
+  onDeleteBrigadista?: (
+    usuarioIdOrName: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
@@ -526,10 +532,18 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
   sightings,
   brigadistas,
   currentUser,
+  onDeleteBrigadista,
 }) => {
   const [showFullTeam, setShowFullTeam] = useState<boolean>(true);
   const [brigadaFilter, setBrigadaFilter] = useState<'Todas' | BrigadaCanton>('Todas');
   const [inspectedKey, setInspectedKey] = useState<string | null>(null);
+  const [confirmDeleteEntry, setConfirmDeleteEntry] =
+    useState<BrigadistaLeaderboardEntry | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState<boolean>(false);
+  const [deleteFeedback, setDeleteFeedback] = useState<{
+    tone: 'ok' | 'error';
+    text: string;
+  } | null>(null);
 
   const currentUserKey = currentUser?.observerName
     ? normalizeObserverName(currentUser.observerName)
@@ -660,6 +674,19 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
               );
             })}
           </div>
+
+          {deleteFeedback && (
+            <div
+              role="status"
+              className={`rounded-xl border px-3.5 py-2 text-xs font-medium ${
+                deleteFeedback.tone === 'ok'
+                  ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-100'
+                  : 'border-coral/45 bg-coral/10 text-coral'
+              }`}
+            >
+              {deleteFeedback.text}
+            </div>
+          )}
         </div>
 
         {leaderboard.length === 0 ? (
@@ -672,6 +699,15 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
               const rankPos = idx + 1;
               const isSelf = currentUserKey === entry.key;
               const isSelected = inspectedEntry?.key === entry.key;
+              const canDeleteEntry =
+                Boolean(onDeleteBrigadista) &&
+                puedeEliminarUsuarioCBLS(currentUser, {
+                  id: entry.userId,
+                  nombre: entry.name,
+                  rol: entry.rol,
+                  brigada: entry.brigada,
+                  isAdmin: entry.isAdmin,
+                });
               const relativeWidth =
                 entry.sightingsCount > 0
                   ? Math.max(8, Math.round((entry.sightingsCount / maxSightings) * 100))
@@ -687,11 +723,18 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
                       : 'border-emerald-800/70 bg-[#071711] text-emerald-300/80';
 
               return (
-                <button
+                <div
                   key={entry.key}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setInspectedKey(entry.key)}
-                  className={`flex w-full flex-col gap-3 px-4 py-3.5 text-left transition sm:flex-row sm:items-center sm:px-5 ${
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setInspectedKey(entry.key);
+                    }
+                  }}
+                  className={`flex w-full cursor-pointer flex-col gap-3 px-4 py-3.5 text-left transition sm:flex-row sm:items-center sm:px-5 ${
                     isSelected
                       ? 'bg-emerald-950/55 ring-1 ring-inset ring-emerald-500/40'
                       : 'hover:bg-foreground/5'
@@ -781,45 +824,147 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
                     </div>
                   </div>
 
-                  {/* Real-time Counters */}
+                  {/* Real-time Counters + Admin/Coordinator Delete Action */}
                   <div className="flex shrink-0 items-center justify-between gap-4 border-t border-emerald-900/40 pt-2.5 sm:justify-end sm:border-t-0 sm:pt-0">
-                    <div className="text-left sm:text-right">
-                      <p className="font-display text-xl font-bold tabular-nums text-emerald-200 leading-none">
-                        {entry.sightingsCount}
-                      </p>
-                      <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wide text-muted">
-                        avist.
-                      </p>
+                    <div className="flex items-center gap-4">
+                      <div className="text-left sm:text-right">
+                        <p className="font-display text-xl font-bold tabular-nums text-emerald-200 leading-none">
+                          {entry.sightingsCount}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wide text-muted">
+                          avist.
+                        </p>
+                      </div>
+
+                      <div className="h-7 w-px bg-border/60" />
+
+                      <div className="text-left sm:text-right">
+                        <p className="font-mono text-sm font-semibold tabular-nums text-foreground leading-none">
+                          {entry.individualsCount}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wide text-muted">
+                          ind.
+                        </p>
+                      </div>
+
+                      <div className="h-7 w-px bg-border/60" />
+
+                      <div className="text-left sm:text-right">
+                        <p className="font-mono text-sm font-semibold tabular-nums text-secondary leading-none">
+                          {entry.distinctSpeciesCount}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wide text-muted">
+                          esp.
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="h-7 w-px bg-border/60" />
-
-                    <div className="text-left sm:text-right">
-                      <p className="font-mono text-sm font-semibold tabular-nums text-foreground leading-none">
-                        {entry.individualsCount}
-                      </p>
-                      <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wide text-muted">
-                        ind.
-                      </p>
-                    </div>
-
-                    <div className="h-7 w-px bg-border/60" />
-
-                    <div className="text-left sm:text-right">
-                      <p className="font-mono text-sm font-semibold tabular-nums text-secondary leading-none">
-                        {entry.distinctSpeciesCount}
-                      </p>
-                      <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wide text-muted">
-                        esp.
-                      </p>
-                    </div>
+                    {canDeleteEntry && (
+                      <button
+                        type="button"
+                        title={`Eliminar a ${entry.name} del equipo y ranking`}
+                        aria-label={`Eliminar a ${entry.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteFeedback(null);
+                          setConfirmDeleteEntry(entry);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl border border-coral/40 bg-coral/10 px-2.5 py-1.5 text-[11px] font-semibold text-coral transition hover:border-coral/70 hover:bg-coral/20"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Eliminar</span>
+                      </button>
+                    )}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
         )}
       </Surface>
+
+      {/* Confirmation Modal for Deleting a Person from Ranking / Team */}
+      {confirmDeleteEntry && onDeleteBrigadista && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delete-person-title"
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-[#020805]/85 p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deletingBusy) {
+              setConfirmDeleteEntry(null);
+            }
+          }}
+        >
+          <div className="w-full max-w-md space-y-4 rounded-3xl border border-coral/45 bg-[#071711] p-5 text-emerald-50 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-coral/45 bg-coral/15 text-coral">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h3
+                  id="confirm-delete-person-title"
+                  className="text-base font-bold text-white"
+                >
+                  ¿Eliminar a {confirmDeleteEntry.name}?
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-emerald-200/85">
+                  <strong className="text-white">{confirmDeleteEntry.name}</strong> (
+                  {formatBrigadaLabel(confirmDeleteEntry.brigada)}) saldrá inmediatamente del Ranking y del equipo activo CBLS en todos los dispositivos.
+                </p>
+                <p className="mt-1.5 text-[11px] text-emerald-300/75">
+                  Los avistamientos científicos que ya estén registrados se conservan intactos en la bitácora.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-emerald-900/70 pt-3">
+              <Button
+                tone="quiet"
+                disabled={deletingBusy}
+                onClick={() => setConfirmDeleteEntry(null)}
+                className="min-h-9 text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                tone="coral"
+                disabled={deletingBusy}
+                onClick={async () => {
+                  setDeletingBusy(true);
+                  try {
+                    const res = await onDeleteBrigadista(
+                      confirmDeleteEntry.userId || confirmDeleteEntry.name,
+                    );
+                    if (res.ok) {
+                      if (inspectedKey === confirmDeleteEntry.key) {
+                        setInspectedKey(null);
+                      }
+                      setDeleteFeedback({
+                        tone: 'ok',
+                        text: `${confirmDeleteEntry.name} fue eliminado del equipo y del ranking en tiempo real.`,
+                      });
+                      setConfirmDeleteEntry(null);
+                    } else {
+                      setDeleteFeedback({
+                        tone: 'error',
+                        text: res.error || 'No se pudo eliminar a la persona.',
+                      });
+                      setConfirmDeleteEntry(null);
+                    }
+                  } finally {
+                    setDeletingBusy(false);
+                  }
+                }}
+                className="min-h-9 text-xs"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deletingBusy ? 'Eliminando...' : 'Sí, eliminar persona'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

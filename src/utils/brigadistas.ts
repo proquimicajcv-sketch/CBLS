@@ -162,6 +162,7 @@ export const ESTADOS_APROBACION_CBLS = {
   APROBADO: 'aprobado',
   PENDIENTE: 'pendiente',
   RECHAZADO: 'rechazado',
+  ELIMINADO: 'eliminado',
 } as const satisfies Record<string, EstadoAprobacionBrigadista>;
 
 export const PIN_REGEX = /^\d{4}$/;
@@ -310,7 +311,8 @@ export function normalizarUsuarioBrigadaCBLS(
   const estadoAprobacion: EstadoAprobacionBrigadista =
     usuario.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO ||
     usuario.estadoAprobacion === ESTADOS_APROBACION_CBLS.PENDIENTE ||
-    usuario.estadoAprobacion === ESTADOS_APROBACION_CBLS.RECHAZADO
+    usuario.estadoAprobacion === ESTADOS_APROBACION_CBLS.RECHAZADO ||
+    usuario.estadoAprobacion === ESTADOS_APROBACION_CBLS.ELIMINADO
       ? usuario.estadoAprobacion
       : estadoPorDefecto;
 
@@ -1071,7 +1073,9 @@ export function crearNuevoBrigadistaCBLS(
   }
 
   const yaExiste = usuariosActuales.some(
-    (u) => normalizeBrigadistaKey(u.nombre) === normalizeBrigadistaKey(nombreLimpio),
+    (u) =>
+      u.estadoAprobacion !== ESTADOS_APROBACION_CBLS.ELIMINADO &&
+      normalizeBrigadistaKey(u.nombre) === normalizeBrigadistaKey(nombreLimpio),
   );
   if (yaExiste) {
     throw new Error(
@@ -1136,6 +1140,15 @@ export function autenticarBrigadistaCBLS(
       reason: 'rejected',
       error:
         'Tu solicitud no fue autorizada. Contacta a Jorge C (Admin) o ErikS (Coordinador) si necesitas revisión.',
+    };
+  }
+
+  if (usuario.estadoAprobacion === ESTADOS_APROBACION_CBLS.ELIMINADO) {
+    return {
+      ok: false,
+      reason: 'rejected',
+      error:
+        'Esta cuenta fue eliminada del equipo CBLS. Contacta a Jorge C (Admin) o a un Coordinador si necesitas volver a registrarte.',
     };
   }
 
@@ -1414,7 +1427,10 @@ export function editarPerfilUsuarioCBLS(
         throw new Error('Ese nombre está reservado para el Administrador o Coordinador.');
       }
       const duplicado = listaUsuarios.some(
-        (u) => u.id !== target.id && normalizeBrigadistaKey(u.nombre) === nuevoKey,
+        (u) =>
+          u.id !== target.id &&
+          u.estadoAprobacion !== ESTADOS_APROBACION_CBLS.ELIMINADO &&
+          normalizeBrigadistaKey(u.nombre) === nuevoKey,
       );
       if (duplicado) {
         throw new Error(
@@ -1584,6 +1600,106 @@ export function editarPerfilUsuarioCBLS(
     anterior: target,
     actualizado,
     camposModificados,
+  };
+}
+
+/**
+ * Determina si el actor (Jorge C Admin, ErikS o cualquier Coordinador) puede eliminar
+ * a un integrante del equipo/ranking. Nunca permite eliminar al Admin ni a ningún Coordinador.
+ */
+export function puedeEliminarUsuarioCBLS(
+  actorUsuario: UsuarioPermisoInput,
+  objetivo:
+    | Partial<BrigadistaProfile>
+    | {
+        id?: string;
+        nombre?: string;
+        rol?: RolBrigadista;
+        brigada?: BrigadaAsignacion;
+        isAdmin?: boolean;
+        estadoAprobacion?: EstadoAprobacionBrigadista;
+      }
+    | null
+    | undefined,
+): boolean {
+  if (!actorUsuario || !objetivo) return false;
+  const permisosActor = obtenerPermisosUsuarioCBLS(actorUsuario);
+  const actorAutorizado =
+    permisosActor.rol === ROLES_CBLS.ADMIN ||
+    permisosActor.rol === ROLES_CBLS.COORDINADOR;
+  if (!actorAutorizado) return false;
+
+  if (objetivo.estadoAprobacion === ESTADOS_APROBACION_CBLS.ELIMINADO) {
+    return false;
+  }
+
+  const targetKey = normalizeBrigadistaKey(objetivo.nombre || '');
+  const targetRol = normalizeRolCBLS(objetivo.rol, objetivo.nombre, objetivo.isAdmin);
+  const targetEsAdmin =
+    Boolean(objetivo.isAdmin) ||
+    targetRol === ROLES_CBLS.ADMIN ||
+    targetKey === 'jorge c';
+  const targetEsCoordinador =
+    targetRol === ROLES_CBLS.COORDINADOR ||
+    targetKey === 'eriks' ||
+    objetivo.brigada === COORDINADOR_GENERAL_LABEL;
+
+  if (targetEsAdmin || targetEsCoordinador) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Elimina a una persona (brigadista, curador o aliado) del padrón activo y del ranking CBLS.
+ * Solo autorizado para el Administrador (Jorge C) o cualquier Coordinador (incluido ErikS).
+ * Protege estrictamente al Administrador y a todos los Coordinadores.
+ */
+export function eliminarUsuarioCBLS(
+  listaUsuarios: BrigadistaProfile[] = [],
+  usuarioObjetivoId: string,
+  actorUsuario: UsuarioPermisoInput,
+): {
+  listaActualizada: BrigadistaProfile[];
+  eliminado: BrigadistaProfile;
+} {
+  const permisosActor = obtenerPermisosUsuarioCBLS(actorUsuario);
+  if (
+    permisosActor.rol !== ROLES_CBLS.ADMIN &&
+    permisosActor.rol !== ROLES_CBLS.COORDINADOR
+  ) {
+    throw new Error(
+      'Solo el Administrador (Jorge C) o un Coordinador puede eliminar personas del equipo.',
+    );
+  }
+
+  const target = listaUsuarios.find((u) => u.id === usuarioObjetivoId);
+  if (!target) {
+    throw new Error('No se encontró la persona seleccionada en el padrón.');
+  }
+
+  if (!puedeEliminarUsuarioCBLS(actorUsuario, target)) {
+    throw new Error(
+      'No está permitido eliminar al Administrador ni a ningún Coordinador.',
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  const eliminado: BrigadistaProfile = {
+    ...target,
+    estadoAprobacion: ESTADOS_APROBACION_CBLS.ELIMINADO,
+    aprobadoPor: null,
+    especialidadCurador: null,
+    designadoPor: null,
+    actualizadoEn: nowIso,
+  };
+
+  return {
+    listaActualizada: listaUsuarios.map((u) =>
+      u.id === target.id ? eliminado : u,
+    ),
+    eliminado,
   };
 }
 

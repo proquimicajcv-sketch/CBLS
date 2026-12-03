@@ -50,6 +50,7 @@ import {
   crearNuevoBrigadistaCBLS,
   editarPerfilUsuarioCBLS,
   type EditarPerfilUsuarioInput,
+  eliminarUsuarioCBLS,
   esAvistamientoVerificado,
   ESTADOS_APROBACION_CBLS,
   ESTADOS_VALIDACION_CBLS,
@@ -1655,6 +1656,94 @@ export function useCblsStore() {
       }
     },
     [persistBrigadistaProfile, enqueueOutbox, appendCloudChangeLog],
+  );
+
+  const deleteBrigadista = useCallback(
+    async (
+      usuarioIdOrName: string,
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const session = userSessionRef.current;
+      const permisosActor = obtenerPermisosUsuarioCBLS(session);
+      if (
+        permisosActor.rol !== ROLES_CBLS.ADMIN &&
+        permisosActor.rol !== ROLES_CBLS.COORDINADOR
+      ) {
+        return {
+          ok: false,
+          error:
+            'Solo el Administrador (Jorge C) o un Coordinador puede eliminar personas.',
+        };
+      }
+
+      const queryStr = String(usuarioIdOrName || '').trim();
+      const targetKey = normalizeBrigadistaKey(queryStr);
+      const existing = brigadistasRef.current.find(
+        (u) => u.id === queryStr || normalizeBrigadistaKey(u.nombre) === targetKey,
+      );
+
+      try {
+        if (existing) {
+          const { eliminado } = eliminarUsuarioCBLS(
+            brigadistasRef.current,
+            existing.id,
+            session,
+          );
+          await persistBrigadistaProfile(eliminado);
+          await appendCloudChangeLog(
+            'Eliminó brigadista',
+            `${eliminado.nombre} (${formatBrigadaLabel(eliminado.brigada)})`,
+            `Retirado del equipo y ranking por ${session?.observerName || 'Admin'} (${permisosActor.etiquetaRol})`,
+            session?.observerName,
+          );
+          setStatusMessage(
+            `${eliminado.nombre} fue eliminado del equipo y del ranking CBLS.`,
+          );
+          return { ok: true };
+        }
+
+        // Handle legacy observer who appears in ranking solely via historical sightings
+        if (!queryStr || targetKey === 'jorge c' || targetKey === 'eriks') {
+          return {
+            ok: false,
+            error: 'No está permitido eliminar al Administrador ni a un Coordinador.',
+          };
+        }
+        const nowIso = new Date().toISOString();
+        const tombstone: BrigadistaProfile = {
+          id: sanitizeFirestoreId(`removed_${targetKey.replace(/[^a-z0-9]+/g, '_')}`, 'usr'),
+          nombre: queryStr.slice(0, 80),
+          brigada: 'Tarrazú',
+          pin: '0000',
+          rol: ROLES_CBLS.BRIGADISTA,
+          isAdmin: false,
+          estadoAprobacion: ESTADOS_APROBACION_CBLS.ELIMINADO,
+          aprobadoPor: null,
+          especialidadCurador: null,
+          designadoPor: null,
+          creadoEn: nowIso,
+          actualizadoEn: nowIso,
+          esBaseInicial: false,
+        };
+        await persistBrigadistaProfile(tombstone);
+        await appendCloudChangeLog(
+          'Eliminó brigadista',
+          tombstone.nombre,
+          `Retirado del ranking por ${session?.observerName || 'Admin'} (${permisosActor.etiquetaRol})`,
+          session?.observerName,
+        );
+        setStatusMessage(`${tombstone.nombre} fue eliminado del ranking CBLS.`);
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'No se pudo eliminar a la persona seleccionada.',
+        };
+      }
+    },
+    [persistBrigadistaProfile, appendCloudChangeLog],
   );
 
   const saveUserSession = useCallback(
@@ -3307,6 +3396,7 @@ export function useCblsStore() {
     updateBrigadistaRole,
     assignCuratorRole,
     updateBrigadistaProfile,
+    deleteBrigadista,
     validateSighting,
     updateSightingCoordinates,
     toggleSightingLocationPrivacy,

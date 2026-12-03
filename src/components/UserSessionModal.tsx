@@ -16,6 +16,7 @@ import {
   Shield,
   ShieldCheck,
   Sprout,
+  Trash2,
   UserCheck,
   UserCog,
   UserPlus,
@@ -44,6 +45,7 @@ import {
   isValidPin4,
   normalizeBrigadistaKey,
   obtenerPermisosUsuarioCBLS,
+  puedeEliminarUsuarioCBLS,
   ROLES_CBLS,
 } from '../utils/brigadistas';
 import { Button, Field, inputClassName } from './ui';
@@ -87,6 +89,9 @@ interface UserSessionModalProps {
     cambios: EditarPerfilUsuarioInput,
     opciones?: { pinActualVerificacion?: string },
   ) => Promise<{ ok: boolean; error?: string; profile?: BrigadistaProfile }>;
+  onDeleteBrigadista?: (
+    usuarioIdOrName: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
   onClose?: () => void;
   canCancel?: boolean;
 }
@@ -108,6 +113,7 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
   onUpdateRole,
   onAssignCurator,
   onUpdateProfile,
+  onDeleteBrigadista,
   onClose,
   canCancel = false,
 }) => {
@@ -186,16 +192,21 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
     ESTADOS_APROBACION_CBLS.APROBADO,
   );
   const [adminEditPin, setAdminEditPin] = useState('');
+  const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
   const [adminActionBusyId, setAdminActionBusyId] = useState<string | null>(null);
   const [adminFeedback, setAdminFeedback] = useState<{
     tone: 'ok' | 'error';
     text: string;
   } | null>(null);
 
-  // Visible named brigadistas (hide generic legacy placeholders from selector & admin list)
+  // Visible named brigadistas (hide generic legacy placeholders and deleted users)
   const namedBrigadistas = useMemo(
     () =>
-      brigadistas.filter((u) => !isGenericPlaceholderBrigadista(u.nombre)),
+      brigadistas.filter(
+        (u) =>
+          !isGenericPlaceholderBrigadista(u.nombre) &&
+          u.estadoAprobacion !== ESTADOS_APROBACION_CBLS.ELIMINADO,
+      ),
     [brigadistas],
   );
 
@@ -337,6 +348,7 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
     setCuratorSpecialty('General');
     setCuratorCustomSpecialty('');
     setEditingProfileUserId(null);
+    setConfirmDeleteUserId(null);
     setAdminFeedback(null);
   }, [open, currentSession, currentProfile, approvedBrigadistas]);
 
@@ -762,6 +774,32 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
         setAdminFeedback({
           tone: 'error',
           text: res.error || 'No se pudo actualizar el perfil.',
+        });
+      }
+    } finally {
+      setAdminActionBusyId(null);
+    }
+  };
+
+  const handleAdminDeleteUser = async (user: BrigadistaProfile) => {
+    if (!onDeleteBrigadista) return;
+    setAdminActionBusyId(user.id);
+    setAdminFeedback(null);
+    try {
+      const res = await onDeleteBrigadista(user.id);
+      if (res.ok) {
+        setConfirmDeleteUserId(null);
+        setEditingProfileUserId(null);
+        setEditingPinUserId(null);
+        setCuratorPickerUserId(null);
+        setAdminFeedback({
+          tone: 'ok',
+          text: `${user.nombre} fue eliminado del equipo y del ranking en tiempo real.`,
+        });
+      } else {
+        setAdminFeedback({
+          tone: 'error',
+          text: res.error || 'No se pudo eliminar a la persona seleccionada.',
         });
       }
     } finally {
@@ -2361,6 +2399,7 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                                     setEditingPinUserId(user.id);
                                     setCuratorPickerUserId(null);
                                     setEditingProfileUserId(null);
+                                    setConfirmDeleteUserId(null);
                                     setNewAdminPin('');
                                     setAdminFeedback(null);
                                   }
@@ -2376,8 +2415,59 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                                 Protegido · Solo Admin
                               </span>
                             )}
+
+                            {onDeleteBrigadista &&
+                              puedeEliminarUsuarioCBLS(currentSession, user) && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setConfirmDeleteUserId((prev) =>
+                                      prev === user.id ? null : user.id,
+                                    );
+                                    setEditingPinUserId(null);
+                                    setCuratorPickerUserId(null);
+                                    setEditingProfileUserId(null);
+                                    setAdminFeedback(null);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-coral/40 bg-coral/10 px-2.5 py-1.5 text-[11px] font-medium text-coral transition hover:border-coral/70 hover:bg-coral/20 disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  Eliminar
+                                </button>
+                              )}
                           </div>
                         </div>
+
+                        {/* Inline Delete Confirmation */}
+                        {confirmDeleteUserId === user.id &&
+                          onDeleteBrigadista &&
+                          puedeEliminarUsuarioCBLS(currentSession, user) && (
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-coral/45 bg-coral/10 px-3 py-2.5 text-xs text-emerald-50">
+                              <span>
+                                ¿Eliminar a <strong className="text-white">{user.nombre}</strong> del equipo y del ranking? Sus avistamientos previos se conservarán.
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  tone="quiet"
+                                  disabled={busy}
+                                  onClick={() => setConfirmDeleteUserId(null)}
+                                  className="min-h-8 text-xs"
+                                >
+                                  Cancelar
+                                </Button>
+                                <Button
+                                  tone="coral"
+                                  disabled={busy}
+                                  onClick={() => void handleAdminDeleteUser(user)}
+                                  className="min-h-8 text-xs"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  {busy ? 'Eliminando...' : 'Confirmar'}
+                                </Button>
+                              </div>
+                            </div>
+                          )}
 
                         {/* Inline Full Profile Editor (Admin / Coordinator) */}
                         {isEditingProfile &&
@@ -2568,6 +2658,18 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                               >
                                 Reautorizar ingreso
                               </button>
+                              {onDeleteBrigadista &&
+                                puedeEliminarUsuarioCBLS(currentSession, user) && (
+                                  <button
+                                    type="button"
+                                    disabled={adminActionBusyId === user.id}
+                                    onClick={() => void handleAdminDeleteUser(user)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-coral/40 bg-coral/10 px-2 py-1 text-[11px] font-medium text-coral hover:bg-coral/20"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                    Eliminar
+                                  </button>
+                                )}
                             </div>
                           </div>
                           {isEditingProfile &&
