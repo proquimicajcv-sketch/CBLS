@@ -52,6 +52,11 @@ import {
   subscribePuntoMapaActualCBLS,
 } from '../utils/mapPointSync';
 import {
+  obtenerGeolocalizacionForzadaCBLS,
+  procesarArchivoMultimediaCBLS,
+  validarPesoMultimediaCBLS,
+} from '../utils/platformCore';
+import {
   Button,
   Field,
   inputClassName,
@@ -211,6 +216,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   const [photoUrl, setPhotoUrl] = useState<string>('');
   const [videoUrl, setVideoUrl] = useState<string>('');
   const [audioUrl, setAudioUrl] = useState<string>('');
+  const [mediaError, setMediaError] = useState<string | null>(null);
 
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
 
@@ -303,6 +309,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     setCompressingPhoto(false);
     setSaving(false);
     setSpeciesSearch('');
+    setMediaError(null);
     setGpsStatus(null);
     setElevationError(null);
     setFetchingElevation(false);
@@ -622,6 +629,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   const handlePhotoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setMediaError(null);
     if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
     setPhotoFile(file);
     setPhotoPreviewUrl(URL.createObjectURL(file));
@@ -633,9 +641,20 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       ),
     );
     setCompressingPhoto(true);
-    void comprimirFotoTemporalCBLS(file, 1280, 0.78)
-      .then((compressed) => {
-        setFotoTemporal(compressed);
+    void procesarArchivoMultimediaCBLS(file)
+      .then(async (processed) => {
+        const compressedFile = processed?.archivoProcesado || file;
+        setPhotoFile(compressedFile);
+        const compressedTemp = await comprimirFotoTemporalCBLS(
+          compressedFile,
+          1280,
+          0.8,
+        );
+        setFotoTemporal(compressedTemp);
+      })
+      .catch(async () => {
+        const compressedTemp = await comprimirFotoTemporalCBLS(file, 1280, 0.8);
+        setFotoTemporal(compressedTemp);
       })
       .finally(() => {
         setCompressingPhoto(false);
@@ -646,9 +665,40 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   const handleVideoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const sizeCheck = validarPesoMultimediaCBLS(file, 'video');
+    if (!sizeCheck.ok) {
+      setMediaError(sizeCheck.error);
+      e.target.value = '';
+      return;
+    }
+    setMediaError(null);
     if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
     setVideoFile(file);
     setVideoPreviewUrl(URL.createObjectURL(file));
+    e.target.value = '';
+  };
+
+  const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const sizeCheck = validarPesoMultimediaCBLS(file, 'audio');
+    if (!sizeCheck.ok) {
+      setMediaError(sizeCheck.error);
+      e.target.value = '';
+      return;
+    }
+    setMediaError(null);
+    if (isRecordingAudio) {
+      stopActiveAudioRecording(true);
+    }
+    setRemoveExistingAudio(false);
+    setAudioBlob(file);
+    setAudioMimeType(file.type || 'audio/mpeg');
+    setAudioPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
+    });
+    setAudioRecorderStatus(`Audio adjuntado: ${file.name} (${formatSize(file.size)})`);
     e.target.value = '';
   };
 
@@ -688,14 +738,21 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         }
         const mime = recorder.mimeType || preferredMime || 'audio/webm';
         const blob = new Blob(audioChunksRef.current, { type: mime });
-        setAudioBlob(blob);
-        setAudioMimeType(mime);
-        setRemoveExistingAudio(false);
-        setAudioPreviewUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return URL.createObjectURL(blob);
-        });
-        setAudioRecorderStatus(`Audio capturado listo para guardar (${formatSize(blob.size)})`);
+        const sizeCheck = validarPesoMultimediaCBLS(blob, 'audio');
+        if (!sizeCheck.ok) {
+          setMediaError(sizeCheck.error);
+          setAudioRecorderStatus('Grabación excedió el peso máximo (10 MB)');
+        } else {
+          setMediaError(null);
+          setAudioBlob(blob);
+          setAudioMimeType(mime);
+          setRemoveExistingAudio(false);
+          setAudioPreviewUrl((prev) => {
+            if (prev) URL.revokeObjectURL(prev);
+            return URL.createObjectURL(blob);
+          });
+          setAudioRecorderStatus(`Audio capturado listo para guardar (${formatSize(blob.size)})`);
+        }
         setIsRecordingAudio(false);
         stream.getTracks().forEach((t) => t.stop());
         audioStreamRef.current = null;
@@ -728,105 +785,101 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   };
 
   const handleCaptureGps = () => {
-    setGpsStatus('Consultando satélites WGS84 (funciona sin señal celular)...');
-    if ('geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const lat = Number(pos.coords.latitude.toFixed(6));
-          const lon = Number(pos.coords.longitude.toFixed(6));
-          const gpsAlt = normalizarAltitudCBLS(pos.coords.altitude);
-          const initialAlt =
-            gpsAlt !== null
-              ? gpsAlt
-              : (normalizarAltitudCBLS(estimateCblsElevationFromCoords(lat, lon)) ??
-                1500);
-          const acc =
-            typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
-              ? Math.max(1, Math.min(5000, Math.round(pos.coords.accuracy)))
-              : null;
-          const zone = estimarHoldridgeIdPorAltitudCBLS(initialAlt);
-          const inferredCanton = inferirCantonPorCoordsCBLS(lat, lon);
-          userEditedElevationRef.current = false;
-          userEditedZoneRef.current = false;
-          setLatitude(lat);
-          setLongitude(lon);
-          setElevationM(initialAlt);
-          setElevationInput(String(initialAlt));
-          setElevationError(null);
-          setHoldridgeZone(zone);
-          setCanton(inferredCanton);
-          if (acc !== null) {
-            setGpsAccuracyM(String(acc));
-          }
-          setGpsStatus(
-            `Posición exacta: ${lat.toFixed(6)}° N, ${lon.toFixed(6)}° W · ${initialAlt} m s.n.m.${
-              acc !== null ? ` (±${acc} m)` : ''
-            }`,
-          );
-          aplicarDatosPuntoAFormularioCBLS({
-            lat,
-            lng: lon,
-            altitud: initialAlt,
-            zonaVida: zone,
-            canton: inferredCanton,
-            fuenteElevacion: gpsAlt !== null ? 'gps' : 'modelo',
-            root: dialogRef.current,
-          });
+    setGpsStatus('Forzando lectura satelital WGS84 de alta precisión…');
+    void obtenerGeolocalizacionForzadaCBLS()
+      .then((ubic) => {
+        const lat = ubic.lat;
+        const lon = ubic.lng;
+        const gpsAlt = ubic.altitud > 0 ? normalizarAltitudCBLS(ubic.altitud) : null;
+        const initialAlt =
+          gpsAlt !== null
+            ? gpsAlt
+            : (normalizarAltitudCBLS(estimateCblsElevationFromCoords(lat, lon)) ??
+              1500);
+        const acc =
+          ubic.precisionMetros > 0
+            ? Math.max(1, Math.min(5000, ubic.precisionMetros))
+            : null;
+        const zone = estimarHoldridgeIdPorAltitudCBLS(initialAlt);
+        const inferredCanton = inferirCantonPorCoordsCBLS(lat, lon);
+        userEditedElevationRef.current = false;
+        userEditedZoneRef.current = false;
+        setLatitude(lat);
+        setLongitude(lon);
+        setElevationM(initialAlt);
+        setElevationInput(String(initialAlt));
+        setElevationError(null);
+        setHoldridgeZone(zone);
+        setCanton(inferredCanton);
+        if (acc !== null) {
+          setGpsAccuracyM(String(acc));
+        }
+        setGpsStatus(
+          `GPS exacto: ${lat.toFixed(6)}° N, ${lon.toFixed(6)}° W · ${initialAlt} m s.n.m.${
+            acc !== null ? ` (±${acc} m)` : ''
+          }`,
+        );
+        aplicarDatosPuntoAFormularioCBLS({
+          lat,
+          lng: lon,
+          altitud: initialAlt,
+          zonaVida: zone,
+          canton: inferredCanton,
+          fuenteElevacion: gpsAlt !== null ? 'gps' : 'modelo',
+          root: dialogRef.current,
+        });
 
-          if (gpsAlt === null) {
-            setFetchingElevation(true);
-            void obtenerAltitudRespaldoPorCoordsCBLS(lat, lon)
-              .then((resolved) => {
-                setFetchingElevation(false);
-                if (!resolved || userEditedElevationRef.current) return;
-                const resolvedZone = estimarHoldridgeIdPorAltitudCBLS(resolved.altitud);
-                setElevationM(resolved.altitud);
-                setElevationInput(String(resolved.altitud));
-                setElevationError(null);
-                if (!userEditedZoneRef.current) {
-                  setHoldridgeZone(resolvedZone);
-                }
-                setGpsStatus(
-                  `Posición exacta: ${lat.toFixed(6)}° N, ${lon.toFixed(6)}° W · ${resolved.altitud} m s.n.m.${
-                    acc !== null ? ` (±${acc} m)` : ''
-                  }`,
-                );
-                aplicarDatosPuntoAFormularioCBLS({
-                  lat,
-                  lng: lon,
-                  altitud: resolved.altitud,
-                  zonaVida: userEditedZoneRef.current ? undefined : resolvedZone,
-                  canton: inferredCanton,
-                  fuenteElevacion: resolved.fuente,
-                  root: dialogRef.current,
-                });
-              })
-              .catch(() => {
-                setFetchingElevation(false);
+        if (gpsAlt === null) {
+          setFetchingElevation(true);
+          void obtenerAltitudRespaldoPorCoordsCBLS(lat, lon)
+            .then((resolved) => {
+              setFetchingElevation(false);
+              if (!resolved || userEditedElevationRef.current) return;
+              const resolvedZone = estimarHoldridgeIdPorAltitudCBLS(resolved.altitud);
+              setElevationM(resolved.altitud);
+              setElevationInput(String(resolved.altitud));
+              setElevationError(null);
+              if (!userEditedZoneRef.current) {
+                setHoldridgeZone(resolvedZone);
+              }
+              setGpsStatus(
+                `GPS exacto: ${lat.toFixed(6)}° N, ${lon.toFixed(6)}° W · ${resolved.altitud} m s.n.m.${
+                  acc !== null ? ` (±${acc} m)` : ''
+                }`,
+              );
+              aplicarDatosPuntoAFormularioCBLS({
+                lat,
+                lng: lon,
+                altitud: resolved.altitud,
+                zonaVida: userEditedZoneRef.current ? undefined : resolvedZone,
+                canton: inferredCanton,
+                fuenteElevacion: resolved.fuente,
+                root: dialogRef.current,
               });
-          }
-        },
-        () => {
-          const lat = 9.5512;
-          const lon = -83.8074;
-          const alt = 2240;
-          const zone = detectHoldridgeZoneByElevation(alt);
-          setLatitude(lat);
-          setLongitude(lon);
-          setElevationM(alt);
-          setElevationInput(String(alt));
-          setElevationError(null);
-          setHoldridgeZone(zone);
-          if (!locality.trim()) {
-            setLocality('Estación Biológica Río Savegre, Dota');
-          }
-          setGpsStatus(
-            'Referencia estación CBLS (9.5512° N, -83.8074° W · 2 240 m s.n.m.).',
-          );
-        },
-        { enableHighAccuracy: true, timeout: 5000 },
-      );
-    }
+            })
+            .catch(() => {
+              setFetchingElevation(false);
+            });
+        }
+      })
+      .catch(() => {
+        const lat = 9.5512;
+        const lon = -83.8074;
+        const alt = 2240;
+        const zone = detectHoldridgeZoneByElevation(alt);
+        setLatitude(lat);
+        setLongitude(lon);
+        setElevationM(alt);
+        setElevationInput(String(alt));
+        setElevationError(null);
+        setHoldridgeZone(zone);
+        if (!locality.trim()) {
+          setLocality('Estación Biológica Río Savegre, Dota');
+        }
+        setGpsStatus(
+          'Sin señal GPS: usando referencia estación CBLS (9.5512° N, -83.8074° W · 2 240 m s.n.m.).',
+        );
+      });
   };
 
   const handleElevationInputChange = (raw: string, isUserAction = true) => {
@@ -912,7 +965,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         : fotoTemporal || undefined;
       if (photoFile && !resolvedFotoTemporal) {
         resolvedFotoTemporal =
-          (await comprimirFotoTemporalCBLS(photoFile, 1280, 0.78)) || undefined;
+          (await comprimirFotoTemporalCBLS(photoFile, 1280, 0.8)) || undefined;
       }
       const resolvedFotoNombreArchivo = resolvedFotoTemporal
         ? fotoNombreArchivo ||
@@ -1661,16 +1714,25 @@ export const SightingModal: React.FC<SightingModalProps> = ({
             )}
           </div>
 
-          {/* Local Offline Camera / Video Capture + Optional URLs */}
+          {/* Local Offline Camera / Video / Audio Capture + Optional URLs */}
           <div className="space-y-3 border-t border-border pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-semibold text-foreground">
-                Captura de Fotos y Videos (100% offline en IndexedDB)
+                Foto, Video y Audio (cámara, grabadora o galería · offline)
               </span>
               <span className="font-mono text-[11px] text-secondary">
-                Guardado local sin señal
+                Fotos 1280 px · Video ≤25 MB · Audio ≤10 MB
               </span>
             </div>
+
+            {mediaError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-coral/50 bg-coral/10 px-3 py-2 text-xs text-coral"
+              >
+                {mediaError}
+              </p>
+            )}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {/* Local Photo Capture / Picker */}
@@ -1896,20 +1958,30 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                   type="button"
                   onClick={() => void handleStartAudioRecording()}
                   disabled={isRecordingAudio}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/30 disabled:opacity-40"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/30 disabled:opacity-40"
                 >
-                  <span className="h-2 w-2 rounded-full bg-emerald-300" />
-                  Grabar canto / llamado
+                  <Mic className="h-3.5 w-3.5 text-emerald-300" />
+                  Grabar canto
                 </button>
                 <button
                   type="button"
                   onClick={handleStopAudioRecording}
                   disabled={!isRecordingAudio}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-40"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/20 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-40"
                 >
                   <Square className="h-3 w-3 fill-current" />
                   Detener
                 </button>
+                <label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-800/80 bg-[#0b1f18] px-3 py-2 text-xs font-medium text-emerald-100 transition hover:border-emerald-500/60">
+                  <Headphones className="h-3.5 w-3.5 text-emerald-300" />
+                  Subir archivo
+                  <input
+                    type="file"
+                    accept="audio/*"
+                    onChange={handleAudioFileChange}
+                    className="sr-only"
+                  />
+                </label>
                 {(audioPreviewUrl || (existingLocalAudioPreview && !removeExistingAudio)) && (
                   <audio
                     src={audioPreviewUrl || existingLocalAudioPreview || undefined}

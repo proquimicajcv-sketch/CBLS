@@ -71,7 +71,7 @@ import {
 } from './utils/platformCore';
 import {
   calcularRangoBrigadista,
-  countSightingsForObserver,
+  countVerifiedSightingsForObserver,
   type RangoCBLS,
 } from './utils/ranks';
 
@@ -355,25 +355,53 @@ export default function App() {
       entry: Omit<SightingEntry, 'id' | 'occurrenceId' | 'synced' | 'createdAt'>,
       mediaInput?: SightingMediaInput,
     ) => {
-      const observerName = entry.observer || store.userSession?.observerName || '';
-      const beforeCount = countSightingsForObserver(store.sightings, observerName);
+      // Regla estricta CBLS: los registros nuevos entran pendientes de curaduría
+      // y solo suman al rango cuando son validados a estado "verificado".
+      await store.addSighting(entry, mediaInput);
+    },
+    [store],
+  );
+
+  const handleValidateSightingWithRankCheck = useCallback(
+    async (
+      sightingId: string,
+      input: {
+        especieIdConfirmada?: string | null;
+        notaCurador?: string;
+        ocultarUbicacion?: boolean;
+        radioProteccionKm?: number;
+      },
+    ) => {
+      const target = store.sightings.find((s) => s.id === sightingId);
+      const wasAlreadyVerified = target?.estadoValidacion === 'verificado';
+      const observerName = target?.observer || '';
+      const beforeCount = observerName
+        ? countVerifiedSightingsForObserver(store.sightings, observerName)
+        : 0;
       const beforeProgress = calcularRangoBrigadista(beforeCount);
 
-      await store.addSighting(entry, mediaInput);
-
-      const afterCount = beforeCount + 1;
-      const afterProgress = calcularRangoBrigadista(afterCount);
-      if (
-        observerName &&
-        store.userPermissions.participaEnRanking &&
-        (beforeCount === 0 || afterProgress.actual.nivel > beforeProgress.actual.nivel)
-      ) {
-        setRankUpCelebration({
-          memberName: observerName,
-          newRank: afterProgress.actual,
-          totalSightings: afterCount,
-        });
+      const res = await store.validateSighting(sightingId, input);
+      if (res.ok && observerName && !wasAlreadyVerified) {
+        const afterCount = beforeCount + 1;
+        const afterProgress = calcularRangoBrigadista(afterCount);
+        const isCurrentObserver =
+          store.userSession?.observerName &&
+          store.userSession.observerName.trim().toLowerCase() ===
+            observerName.trim().toLowerCase();
+        if (
+          isCurrentObserver &&
+          store.userPermissions.participaEnRanking &&
+          (beforeCount === 0 ||
+            afterProgress.actual.nivel > beforeProgress.actual.nivel)
+        ) {
+          setRankUpCelebration({
+            memberName: observerName,
+            newRank: afterProgress.actual,
+            totalSightings: afterCount,
+          });
+        }
       }
+      return res;
     },
     [store],
   );
@@ -937,7 +965,7 @@ export default function App() {
                 sightings={store.sightings}
                 brigadistas={store.brigadistas}
                 currentUser={store.userSession}
-                onValidateSighting={store.validateSighting}
+                onValidateSighting={handleValidateSightingWithRankCheck}
                 onOpenSpeciesDetail={handleOpenSpeciesDetail}
                 onEditCoordinates={handleEditSightingCoordinates}
                 onDeleteSighting={requestDeleteSighting}

@@ -2122,7 +2122,7 @@ export function useCblsStore() {
 
         if (!resolvedFotoTemporal) {
           resolvedFotoTemporal =
-            (await comprimirFotoTemporalCBLS(mediaInput.photoFile, 1280, 0.78)) ||
+            (await comprimirFotoTemporalCBLS(mediaInput.photoFile, 1280, 0.8)) ||
             undefined;
         }
         if (resolvedFotoTemporal && !resolvedFotoNombreArchivo) {
@@ -2438,7 +2438,7 @@ export function useCblsStore() {
 
         if (!cleanUpdates.fotoTemporal) {
           nextFotoTemporal =
-            (await comprimirFotoTemporalCBLS(mediaInput.photoFile, 1280, 0.78)) ||
+            (await comprimirFotoTemporalCBLS(mediaInput.photoFile, 1280, 0.8)) ||
             undefined;
         }
         if (nextFotoTemporal && !nextFotoNombreArchivo) {

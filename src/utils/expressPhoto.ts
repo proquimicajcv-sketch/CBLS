@@ -73,7 +73,7 @@ function loadBitmapOrImage(
 export async function comprimirFotoTemporalCBLS(
   file: File | Blob | null | undefined,
   maxLado = 1280,
-  calidad = 0.78,
+  calidad = 0.8,
 ): Promise<string | null> {
   if (!file) return null;
 
@@ -267,8 +267,8 @@ type UsuarioDescargaInput =
   | undefined;
 
 /**
- * Solo Curadores Taxonómicos, ErikS (Coordinador) o Jorge C (Admin)
- * pueden descargar la fotografía temporal capturada en campo.
+ * Curadores Taxonómicos, Delegados de Sector, ErikS (Coordinador) o Jorge C (Admin)
+ * pueden descargar la fotografía temporal capturada en campo durante la curaduría.
  */
 export function puedeDescargarFotoTemporalCBLS(
   usuarioActivo: UsuarioDescargaInput,
@@ -278,13 +278,14 @@ export function puedeDescargarFotoTemporalCBLS(
   return (
     permisos.rol === ROLES_CBLS.ADMIN ||
     permisos.rol === ROLES_CBLS.COORDINADOR ||
+    permisos.rol === ROLES_CBLS.DELEGADO_SECTOR ||
     permisos.rol === ROLES_CBLS.CURADOR
   );
 }
 
 /**
  * Descarga al dispositivo la fotografía de campo de un avistamiento.
- * Bloqueado estrictamente si el usuario activo no es Admin, Coordinador o Curador Taxonómico.
+ * Bloqueado estrictamente si el usuario activo no es Admin, Coordinador, Delegado de Sector o Curador Taxonómico.
  */
 export async function descargarFotoTemporalCBLS(
   avistamiento: SightingEntry | null | undefined,
@@ -295,7 +296,7 @@ export async function descargarFotoTemporalCBLS(
     return {
       ok: false,
       error:
-        'Solo un Curador Taxonómico, Coordinador (ErikS) o Administrador (Jorge C) puede descargar esta fotografía.',
+        'Solo un Curador Taxonómico, Delegado de Sector, Coordinador (ErikS) o Administrador (Jorge C) puede descargar esta fotografía.',
     };
   }
 

@@ -23,9 +23,8 @@ import type {
 import { formatBrigadaLabel } from '../utils/brigadistas';
 import {
   contarImagenesEnCacheCBLS,
+  descargarPaqueteEspeciesOfflineCBLS,
   obtenerGeolocalizacionForzadaCBLS,
-  precargarImagenesCBLS,
-  type ResultadoPrecargaImagenesCBLS,
   type UbicacionForzadaCBLS,
 } from '../utils/platformCore';
 import { Button } from './ui';
@@ -583,64 +582,133 @@ export const NotificationsModal: React.FC<{
   );
 };
 
+const AUTO_PRELOAD_STORAGE_KEY = 'cbls_auto_preload_species_v1';
+
 export const OfflineSpeciesCacheBar: React.FC<{
   species: SpeciesRecord[];
 }> = ({ species }) => {
   const [cachedCount, setCachedCount] = useState<number>(0);
   const [running, setRunning] = useState<boolean>(false);
-  const [progress, setProgress] = useState<ResultadoPrecargaImagenesCBLS | null>(
-    null,
-  );
+  const [autoPreloadEnabled, setAutoPreloadEnabled] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(AUTO_PRELOAD_STORAGE_KEY);
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [progress, setProgress] = useState<{
+    procesadas: number;
+    total: number;
+    exitosas: number;
+    fallidas: number;
+  } | null>(null);
+  const autoTriggeredRef = React.useRef<boolean>(false);
 
-  useEffect(() => {
-    void contarImagenesEnCacheCBLS().then(setCachedCount);
-  }, []);
-
-  const handlePreload = async () => {
-    if (running) return;
+  const runPreload = React.useCallback(async () => {
+    if (running || species.length === 0) return;
     setRunning(true);
     try {
-      const res = await precargarImagenesCBLS(species, (state) => {
+      const res = await descargarPaqueteEspeciesOfflineCBLS(species, (state) => {
         setProgress(state);
       });
-      setProgress(res);
+      setProgress({
+        procesadas: res.total,
+        total: res.total,
+        exitosas: res.exitosas,
+        fallidas: res.fallidas,
+      });
       const totalNow = await contarImagenesEnCacheCBLS();
       setCachedCount(totalNow);
+    } catch {
+      // Ignore cache API errors in restricted environments
     } finally {
       setRunning(false);
     }
+  }, [running, species]);
+
+  useEffect(() => {
+    let active = true;
+    void contarImagenesEnCacheCBLS().then((count) => {
+      if (!active) return;
+      setCachedCount(count);
+      const navConn = (
+        navigator as Navigator & { connection?: { saveData?: boolean } }
+      ).connection;
+      const shouldAutoPreload =
+        autoPreloadEnabled &&
+        !autoTriggeredRef.current &&
+        typeof navigator !== 'undefined' &&
+        navigator.onLine &&
+        !navConn?.saveData &&
+        species.length > 0 &&
+        count < Math.floor(species.length * 0.85);
+
+      if (shouldAutoPreload) {
+        autoTriggeredRef.current = true;
+        window.setTimeout(() => {
+          if (active && navigator.onLine) {
+            void runPreload();
+          }
+        }, 3000);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [autoPreloadEnabled, species.length, runPreload]);
+
+  const toggleAutoPreload = () => {
+    setAutoPreloadEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(AUTO_PRELOAD_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
   };
 
   const pct =
-    progress && progress.totales > 0
-      ? Math.round((progress.procesadas / progress.totales) * 100)
+    progress && progress.total > 0
+      ? Math.round((progress.procesadas / progress.total) * 100)
       : 0;
 
   return (
     <div className="rounded-2xl border border-emerald-800/70 bg-[#091a14] p-4 text-emerald-50">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-2.5 min-w-0">
+        <div className="flex min-w-0 items-start gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/15 text-emerald-300">
             <HardDrive className="h-4 w-4" />
           </span>
           <div className="min-w-0">
             <p className="text-xs font-semibold text-white">
-              Caché offline de fotografías de especies
+              Caché offline de fotografías ({species.length} especies · ~55 MB aprox.)
             </p>
             <p className="mt-0.5 text-[11px] text-emerald-300/75">
               {running && progress
-                ? `Descargando ${progress.procesadas}/${progress.totales} imágenes (${progress.exitosas} guardadas)...`
+                ? `Descargando ${progress.procesadas}/${progress.total} imágenes (${progress.exitosas} guardadas en caché local)...`
                 : cachedCount > 0
-                  ? `${cachedCount} fotografías almacenadas en el dispositivo para uso sin señal en montaña.`
-                  : `Guarda las fotos del catálogo (${species.length} especies) antes de salir a campo sin internet.`}
+                  ? `${cachedCount} fotografías almacenadas localmente con lectura prioritaria sin internet.`
+                  : `Descarga las imágenes del catálogo para consultar especies sin señal en el corredor.`}
             </p>
+            <label className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-emerald-200/80">
+              <input
+                type="checkbox"
+                checked={autoPreloadEnabled}
+                onChange={toggleAutoPreload}
+                className="h-3.5 w-3.5 rounded border-emerald-700 bg-[#071711] accent-emerald-400"
+              />
+              Precarga automática en segundo plano al tener señal
+            </label>
           </div>
         </div>
 
         <button
           type="button"
           disabled={running || species.length === 0}
-          onClick={() => void handlePreload()}
+          onClick={() => void runPreload()}
           className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-60"
         >
           {running ? (
@@ -652,11 +720,11 @@ export const OfflineSpeciesCacheBar: React.FC<{
             ? `${pct}%`
             : cachedCount > 0
               ? 'Actualizar caché offline'
-              : 'Precargar fotos offline'}
+              : 'Descargar paquete offline'}
         </button>
       </div>
 
-      {running && progress && progress.totales > 0 && (
+      {running && progress && progress.total > 0 && (
         <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#05100c]">
           <div
             className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-green-300 transition-all duration-300"

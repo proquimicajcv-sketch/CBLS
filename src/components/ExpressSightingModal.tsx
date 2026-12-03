@@ -3,13 +3,16 @@ import {
   Camera,
   Check,
   Compass,
+  Headphones,
   HelpCircle,
+  ImagePlus,
   MapPin,
   Mic,
   Search,
   Square,
   Trash2,
   UserCheck,
+  Video,
   X,
   Zap,
 } from 'lucide-react';
@@ -34,6 +37,11 @@ import {
   comprimirFotoTemporalCBLS,
   generarNombreFotoTemporalCBLS,
 } from '../utils/expressPhoto';
+import {
+  obtenerGeolocalizacionForzadaCBLS,
+  procesarArchivoMultimediaCBLS,
+  validarPesoMultimediaCBLS,
+} from '../utils/platformCore';
 import { Button, inputClassName } from './ui';
 
 interface ExpressSightingModalProps {
@@ -95,7 +103,11 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const [fotoNombreArchivo, setFotoNombreArchivo] = useState<string | null>(null);
   const [compressingPhoto, setCompressingPhoto] = useState<boolean>(false);
 
-  // Quick audio recorder
+  // Quick video (max 25 MB)
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null);
+
+  // Quick audio recorder or uploaded file (max 10 MB)
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordSeconds, setRecordSeconds] = useState<number>(0);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
@@ -108,6 +120,9 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const photoGalleryInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
+  const audioFileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchAutoGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -115,18 +130,15 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
       return;
     }
     setLocating(true);
-    setGpsStatus('Capturando señal GPS de campo…');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        const acc =
-          typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
-            ? Math.round(pos.coords.accuracy)
-            : undefined;
+    setGpsStatus('Forzando GPS de alta precisión…');
+    void obtenerGeolocalizacionForzadaCBLS()
+      .then((ubic) => {
+        const lat = ubic.lat;
+        const lng = ubic.lng;
+        const acc = ubic.precisionMetros > 0 ? ubic.precisionMetros : undefined;
         const elev =
-          typeof pos.coords.altitude === 'number' && Number.isFinite(pos.coords.altitude)
-            ? Math.round(pos.coords.altitude)
+          ubic.altitud > 0
+            ? ubic.altitud
             : estimateCblsElevationFromCoords(lat, lng);
 
         setLatitude(lat);
@@ -136,18 +148,17 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
         setCanton(inferCantonFromCoords(lat, lng));
         setGpsAccuracyM(acc);
         setGpsStatus(
-          acc !== undefined
-            ? `GPS listo · ${elev.toLocaleString('es-CR')} m s.n.m. (±${acc} m)`
-            : `GPS listo · ${elev.toLocaleString('es-CR')} m s.n.m.`,
+          `${lat.toFixed(5)}, ${lng.toFixed(5)} · ${elev.toLocaleString('es-CR')} m${
+            acc !== undefined ? ` (±${acc} m)` : ''
+          }`,
         );
-        setLocating(false);
-      },
-      () => {
+      })
+      .catch(() => {
         setGpsStatus('Sin señal GPS ahora · Usando coordenada CBLS (editable luego)');
+      })
+      .finally(() => {
         setLocating(false);
-      },
-      { enableHighAccuracy: true, timeout: 7000, maximumAge: 15000 },
-    );
+      });
   };
 
   useEffect(() => {
@@ -165,6 +176,8 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     setFotoTemporal(null);
     setFotoNombreArchivo(null);
     setCompressingPhoto(false);
+    setVideoFile(null);
+    setVideoPreviewUrl(null);
     setAudioBlob(null);
     setAudioPreviewUrl(null);
     setAudioError(null);
@@ -178,6 +191,12 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
       if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
     };
   }, [photoPreviewUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
+    };
+  }, [videoPreviewUrl]);
 
   useEffect(() => {
     return () => {
@@ -217,6 +236,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setAudioError(null);
     if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
     setPhotoFile(file);
     setPhotoPreviewUrl(URL.createObjectURL(file));
@@ -228,13 +248,53 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
       ),
     );
     setCompressingPhoto(true);
-    void comprimirFotoTemporalCBLS(file, 1280, 0.78)
-      .then((compressed) => {
+    void procesarArchivoMultimediaCBLS(file)
+      .then(async (processed) => {
+        const compressedFile = processed?.archivoProcesado || file;
+        setPhotoFile(compressedFile);
+        const compressed = await comprimirFotoTemporalCBLS(compressedFile, 1280, 0.8);
+        setFotoTemporal(compressed);
+      })
+      .catch(async () => {
+        const compressed = await comprimirFotoTemporalCBLS(file, 1280, 0.8);
         setFotoTemporal(compressed);
       })
       .finally(() => {
         setCompressingPhoto(false);
       });
+    e.target.value = '';
+  };
+
+  const handleVideoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const sizeCheck = validarPesoMultimediaCBLS(file, 'video');
+    if (!sizeCheck.ok) {
+      setAudioError(sizeCheck.error);
+      e.target.value = '';
+      return;
+    }
+    setAudioError(null);
+    if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
+    setVideoFile(file);
+    setVideoPreviewUrl(URL.createObjectURL(file));
+    e.target.value = '';
+  };
+
+  const handleAudioFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const sizeCheck = validarPesoMultimediaCBLS(file, 'audio');
+    if (!sizeCheck.ok) {
+      setAudioError(sizeCheck.error);
+      e.target.value = '';
+      return;
+    }
+    setAudioError(null);
+    if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
+    setAudioBlob(file);
+    setAudioPreviewUrl(URL.createObjectURL(file));
+    e.target.value = '';
   };
 
   const toggleRecording = async () => {
@@ -271,6 +331,11 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
         const blob = new Blob(audioChunksRef.current, {
           type: recorder.mimeType || 'audio/webm',
         });
+        const sizeCheck = validarPesoMultimediaCBLS(blob, 'audio');
+        if (!sizeCheck.ok) {
+          setAudioError(sizeCheck.error);
+          return;
+        }
         if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
         setAudioBlob(blob);
         setAudioPreviewUrl(URL.createObjectURL(blob));
@@ -314,7 +379,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
 
       let resolvedFotoTemporal = fotoTemporal;
       if (photoFile && !resolvedFotoTemporal) {
-        resolvedFotoTemporal = await comprimirFotoTemporalCBLS(photoFile, 1280, 0.78);
+        resolvedFotoTemporal = await comprimirFotoTemporalCBLS(photoFile, 1280, 0.8);
       }
       const resolvedFotoNombre = resolvedFotoTemporal
         ? fotoNombreArchivo ||
@@ -343,14 +408,15 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
         noteParts.push(quickNotes.trim());
       }
 
-      const observationMethod = audioBlob && !photoFile
+      const observationMethod = audioBlob && !photoFile && !videoFile
         ? 'Bioacústica / Canto'
         : 'En persona';
 
       const mediaInput: SightingMediaInput | undefined =
-        photoFile || audioBlob
+        photoFile || videoFile || audioBlob
           ? {
               photoFile: photoFile ?? undefined,
+              videoFile: videoFile ?? undefined,
               audioBlob: audioBlob ?? undefined,
               audioMimeType: audioBlob ? audioBlob.type || 'audio/webm' : undefined,
             }
@@ -578,37 +644,91 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
               )}
             </div>
 
-            {/* Quick Media Capture: Camera / Photo + Fast Audio */}
+            {/* Quick Media Capture: Photo (Camera/Gallery), Video (<=25MB), Audio (Record/File <=10MB) */}
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-emerald-100">
-                1. Evidencia rápida (foto o canto)
-              </p>
-              <div className="grid grid-cols-2 gap-2.5">
-                <input
-                  ref={photoInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handlePhotoChange}
-                  className="hidden"
-                />
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <p className="text-xs font-semibold text-emerald-100">
+                  1. Evidencia rápida (foto, video o audio)
+                </p>
+                <span className="font-mono text-[10px] text-emerald-300/70">
+                  1280 px · Vid ≤25 MB · Aud ≤10 MB
+                </span>
+              </div>
+
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handlePhotoChange}
+                className="hidden"
+              />
+              <input
+                ref={photoGalleryInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoChange}
+                className="hidden"
+              />
+              <input
+                ref={videoInputRef}
+                type="file"
+                accept="video/*"
+                onChange={handleVideoChange}
+                className="hidden"
+              />
+              <input
+                ref={audioFileInputRef}
+                type="file"
+                accept="audio/*"
+                onChange={handleAudioFileChange}
+                className="hidden"
+              />
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 <button
                   type="button"
                   onClick={() => photoInputRef.current?.click()}
-                  className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
+                  className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
                     photoFile
                       ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
                       : 'border-emerald-800/80 bg-[#0b1f18] text-emerald-100 hover:border-emerald-500/60'
                   }`}
                 >
-                  <Camera className="h-4 w-4 text-emerald-300" />
-                  {photoFile ? 'Cambiar foto' : 'Tomar / subir foto'}
+                  <Camera className="h-3.5 w-3.5 text-emerald-300" />
+                  Cámara
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => photoGalleryInputRef.current?.click()}
+                  className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
+                    photoFile
+                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                      : 'border-emerald-800/80 bg-[#0b1f18] text-emerald-100 hover:border-emerald-500/60'
+                  }`}
+                >
+                  <ImagePlus className="h-3.5 w-3.5 text-emerald-300" />
+                  Foto galería
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => videoInputRef.current?.click()}
+                  className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
+                    videoFile
+                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                      : 'border-emerald-800/80 bg-[#0b1f18] text-emerald-100 hover:border-emerald-500/60'
+                  }`}
+                >
+                  <Video className="h-3.5 w-3.5 text-emerald-300" />
+                  {videoFile ? 'Cambiar video' : 'Subir video'}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => void toggleRecording()}
-                  className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
+                  className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
                     isRecording
                       ? 'border-rose-400 bg-rose-500/20 text-rose-100'
                       : audioBlob
@@ -619,23 +739,38 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                   {isRecording ? (
                     <>
                       <Square className="h-3.5 w-3.5 fill-current text-rose-300" />
-                      Detener ({recordSeconds}s)
+                      Parar ({recordSeconds}s)
                     </>
                   ) : (
                     <>
-                      <Mic className="h-4 w-4 text-emerald-300" />
-                      {audioBlob ? 'Grabar otro audio' : 'Grabar canto'}
+                      <Mic className="h-3.5 w-3.5 text-emerald-300" />
+                      Grabar canto
                     </>
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => audioFileInputRef.current?.click()}
+                  className={`col-span-2 flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition sm:col-span-2 ${
+                    audioBlob
+                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                      : 'border-emerald-800/80 bg-[#0b1f18] text-emerald-100 hover:border-emerald-500/60'
+                  }`}
+                >
+                  <Headphones className="h-3.5 w-3.5 text-emerald-300" />
+                  Subir audio desde archivos
                 </button>
               </div>
 
               {audioError && (
-                <p className="text-xs text-rose-300">{audioError}</p>
+                <p role="alert" className="text-xs text-rose-300">
+                  {audioError}
+                </p>
               )}
 
-              {(photoPreviewUrl || audioPreviewUrl) && (
-                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-800/60 bg-[#091a14] p-2.5">
+              {(photoPreviewUrl || videoPreviewUrl || audioPreviewUrl) && (
+                <div className="space-y-2.5 rounded-xl border border-emerald-800/60 bg-[#091a14] p-2.5">
                   {photoPreviewUrl && (
                     <div className="flex items-center gap-2.5">
                       <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-emerald-500/40">
@@ -653,9 +788,6 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                             setFotoTemporal(null);
                             setFotoNombreArchivo(null);
                             setCompressingPhoto(false);
-                            if (photoInputRef.current) {
-                              photoInputRef.current.value = '';
-                            }
                           }}
                           className="absolute right-0.5 top-0.5 rounded-full bg-black/75 p-0.5 text-white"
                         >
@@ -665,8 +797,8 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                       <div className="min-w-0 text-[11px]">
                         <p className="font-semibold text-emerald-200">
                           {compressingPhoto
-                            ? 'Optimizando fotografía…'
-                            : 'Foto lista para Curaduría'}
+                            ? 'Comprimiendo fotografía (1280 px)…'
+                            : 'Foto comprimida lista para Curaduría'}
                         </p>
                         <p className="truncate text-emerald-300/70">
                           {fotoNombreArchivo || photoFile?.name || 'Evidencia de campo'}
@@ -674,6 +806,36 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                       </div>
                     </div>
                   )}
+
+                  {videoPreviewUrl && videoFile && (
+                    <div className="flex items-center gap-2.5">
+                      <video
+                        src={videoPreviewUrl}
+                        controls
+                        className="h-16 w-24 shrink-0 rounded-lg border border-emerald-500/40 bg-black object-cover"
+                      />
+                      <div className="min-w-0 flex-1 text-[11px]">
+                        <p className="truncate font-semibold text-emerald-200">
+                          {videoFile.name}
+                        </p>
+                        <p className="font-mono text-emerald-300/70">
+                          {(videoFile.size / (1024 * 1024)).toFixed(1)} MB
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Eliminar video"
+                        onClick={() => {
+                          setVideoFile(null);
+                          setVideoPreviewUrl(null);
+                        }}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/15 text-rose-200"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
                   {audioPreviewUrl && (
                     <div className="flex min-w-0 flex-1 items-center gap-2">
                       <audio

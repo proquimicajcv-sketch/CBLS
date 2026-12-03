@@ -60,6 +60,7 @@ export function puedeEditarCoordenadasAvistamientoCBLS(
   if (
     permisos.rol === ROLES_CBLS.ADMIN ||
     permisos.rol === ROLES_CBLS.COORDINADOR ||
+    permisos.rol === ROLES_CBLS.DELEGADO_SECTOR ||
     permisos.rol === ROLES_CBLS.CURADOR
   ) {
     return true;
@@ -72,7 +73,7 @@ export function puedeEditarCoordenadasAvistamientoCBLS(
 
 /**
  * Permite activar o desactivar el ocultamiento de ubicación exacta (radio ~1 km)
- * exclusivamente a Jorge C (Admin), ErikS (Coordinador) y Curadores Taxonómicos.
+ * a Jorge C (Admin), ErikS (Coordinador), Delegados de Sector y Curadores Taxonómicos.
  */
 export function puedeOcultarUbicacionCBLS(
   usuarioActivo: UsuarioUbicacionInput,
@@ -83,6 +84,7 @@ export function puedeOcultarUbicacionCBLS(
   return (
     permisos.rol === ROLES_CBLS.ADMIN ||
     permisos.rol === ROLES_CBLS.COORDINADOR ||
+    permisos.rol === ROLES_CBLS.DELEGADO_SECTOR ||
     permisos.rol === ROLES_CBLS.CURADOR
   );
 }

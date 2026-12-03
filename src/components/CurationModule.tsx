@@ -440,7 +440,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
           Bandeja reservada para Curaduría Taxonómica
         </h2>
         <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-emerald-200/80">
-          Solo un Curador Taxonómico designado, el Coordinador General (ErikS) o el Administrador (Jorge C) pueden validar o corregir taxonómicamente avistamientos.
+          Solo un Curador Taxonómico, Delegado de Sector, el Coordinador General (ErikS) o el Administrador (Jorge C) pueden validar o corregir taxonómicamente avistamientos.
         </p>
       </Surface>
     );

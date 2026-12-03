@@ -19,18 +19,53 @@ import {
 
 export const SPECIES_IMAGE_CACHE_NAME = 'cbls-especies-v1';
 export const MAX_NOTIFICACIONES_USUARIO = 20;
+export const MAX_IMAGE_SIDE_PX = 1280;
+export const IMAGE_JPEG_QUALITY = 0.8;
+export const MAX_VIDEO_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
+export const MAX_AUDIO_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export interface ResultadoMultimediaCBLS {
-  tipo: 'imagen' | 'video';
+  tipo: 'imagen' | 'video' | 'audio';
   dataUrl: string;
   nombreArchivo: string;
+  tamanoBytes: number;
   comprimida?: boolean;
+  archivoProcesado?: File;
+}
+
+export function validarPesoMultimediaCBLS(
+  fileOrBlob: File | Blob,
+  tipo: 'video' | 'audio',
+): { ok: true } | { ok: false; error: string } {
+  const maxBytes = tipo === 'video' ? MAX_VIDEO_SIZE_BYTES : MAX_AUDIO_SIZE_BYTES;
+  const maxMb = Math.round(maxBytes / (1024 * 1024));
+  if (fileOrBlob.size > maxBytes) {
+    const actualMb = (fileOrBlob.size / (1024 * 1024)).toFixed(1);
+    return {
+      ok: false,
+      error: `El ${tipo === 'video' ? 'video' : 'audio'} pesa ${actualMb} MB y supera el límite de ${maxMb} MB para no saturar la sincronización.`,
+    };
+  }
+  return { ok: true };
+}
+
+function dataUrlToJpegFile(dataUrl: string, originalName: string): File {
+  const parts = dataUrl.split(',');
+  const mime = parts[0]?.match(/:(.*?);/)?.[1] || 'image/jpeg';
+  const binary = atob(parts[1] || '');
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const baseName = originalName.replace(/\.[^.]+$/, '') || 'captura_cbls';
+  return new File([bytes], `${baseName}.jpg`, { type: mime });
 }
 
 /**
- * Procesa un archivo multimedia seleccionado en campo:
- * - Si es video, crea Object URL listo para reproducción local.
- * - Si es imagen, redimensiona a máx. 1280px y comprime a JPEG calidad 0.8 vía Canvas.
+ * Procesa un archivo multimedia seleccionado desde galería/carrete o cámara/grabadora:
+ * - Imagen: redimensiona a máx. 1280px y comprime a JPEG calidad 0.8 vía Canvas.
+ * - Video: valida peso máximo (25 MB) y genera Object URL listo para reproducción local.
+ * - Audio: valida peso máximo (10 MB) y genera Object URL listo para reproducción local.
  */
 export async function procesarArchivoMultimediaCBLS(
   fileOrEvent: File | { target?: { files?: FileList | null } | null },
@@ -42,10 +77,30 @@ export async function procesarArchivoMultimediaCBLS(
   if (!file) return null;
 
   if (file.type.startsWith('video/')) {
+    const check = validarPesoMultimediaCBLS(file, 'video');
+    if (!check.ok) {
+      throw new Error(check.error);
+    }
     return {
       tipo: 'video',
       dataUrl: URL.createObjectURL(file),
       nombreArchivo: file.name,
+      tamanoBytes: file.size,
+      archivoProcesado: file,
+    };
+  }
+
+  if (file.type.startsWith('audio/')) {
+    const check = validarPesoMultimediaCBLS(file, 'audio');
+    if (!check.ok) {
+      throw new Error(check.error);
+    }
+    return {
+      tipo: 'audio',
+      dataUrl: URL.createObjectURL(file),
+      nombreArchivo: file.name,
+      tamanoBytes: file.size,
+      archivoProcesado: file,
     };
   }
 
@@ -64,7 +119,7 @@ export async function procesarArchivoMultimediaCBLS(
         const canvas = document.createElement('canvas');
         let width = img.width;
         let height = img.height;
-        const maxSide = 1280;
+        const maxSide = MAX_IMAGE_SIDE_PX;
 
         if (width > maxSide || height > maxSide) {
           if (width >= height) {
@@ -85,11 +140,16 @@ export async function procesarArchivoMultimediaCBLS(
         }
         ctx.drawImage(img, 0, 0, width, height);
 
+        const dataUrl = canvas.toDataURL('image/jpeg', IMAGE_JPEG_QUALITY);
+        const compressedFile = dataUrlToJpegFile(dataUrl, file.name);
+
         resolve({
           tipo: 'imagen',
-          dataUrl: canvas.toDataURL('image/jpeg', 0.8),
-          nombreArchivo: file.name,
+          dataUrl,
+          nombreArchivo: compressedFile.name,
+          tamanoBytes: compressedFile.size,
           comprimida: true,
+          archivoProcesado: compressedFile,
         });
       };
       img.onerror = () => reject(new Error('Error procesando la imagen.'));
