@@ -742,6 +742,8 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
 
         <BrigadeChallengeCard
           sightings={sightings}
+          brigadistas={brigadistas}
+          currentUserBrigada={currentUser?.brigada}
           onQuickExpress={() => onOpenExpressSighting()}
         />
 

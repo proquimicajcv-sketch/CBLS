@@ -395,6 +395,8 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
       {/* Active Collective Brigade Challenge */}
       <BrigadeChallengeCard
         sightings={sightings}
+        brigadistas={brigadistas}
+        currentUserBrigada={currentUser?.brigada}
         onQuickExpress={onOpenExpress}
       />
 

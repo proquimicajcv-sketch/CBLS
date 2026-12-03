@@ -971,11 +971,13 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
 
 export const BrigadeChallengeCard: React.FC<{
   sightings: SightingEntry[];
+  brigadistas?: BrigadistaProfile[];
+  currentUserBrigada?: BrigadaAsignacion | null;
   onQuickExpress?: () => void;
-}> = ({ sightings, onQuickExpress }) => {
+}> = ({ sightings, brigadistas = [], currentUserBrigada, onQuickExpress }) => {
   const challenge = useMemo(
-    () => computeBrigadeChallenge(sightings),
-    [sightings],
+    () => computeBrigadeChallenge(sightings, brigadistas),
+    [sightings, brigadistas],
   );
 
   return (
@@ -1008,7 +1010,7 @@ export const BrigadeChallengeCard: React.FC<{
             <button
               type="button"
               onClick={onQuickExpress}
-              className="min-h-8 shrink-0 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+              className="min-h-10 shrink-0 whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
             >
               Sumar registro
             </button>
@@ -1034,6 +1036,79 @@ export const BrigadeChallengeCard: React.FC<{
         <span className="font-mono font-semibold tabular-nums text-emerald-200">
           {challenge.progressPct}%
         </span>
+      </div>
+
+      {/* Per-brigade weekly count (Dota, León Cortés, Tarrazú) */}
+      <div className="mt-3.5 border-t border-emerald-900/70 pt-3">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1 text-[11px] text-emerald-300/75">
+          <span className="font-medium text-emerald-200/90">
+            Conteo semanal por brigada
+          </span>
+          <span>Meta base: 5 por brigada · últimos 7 días</span>
+        </div>
+
+        <div className="grid grid-cols-1 divide-y divide-emerald-900/60 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          {challenge.brigades.map((item, idx) => {
+            const isUserBrigada = currentUserBrigada === item.brigada;
+            return (
+              <div
+                key={item.brigada}
+                className={`py-2.5 first:pt-0 last:pb-0 sm:py-0.5 ${
+                  idx === 0
+                    ? 'sm:pr-4'
+                    : idx === challenge.brigades.length - 1
+                      ? 'sm:pl-4'
+                      : 'sm:px-4'
+                }`}
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="min-w-0 truncate">
+                    <span className="text-xs font-semibold text-emerald-50">
+                      {item.label}
+                    </span>
+                    {isUserBrigada && (
+                      <span className="ml-1.5 text-[11px] font-medium text-emerald-400">
+                        · Tu brigada
+                      </span>
+                    )}
+                  </div>
+                  <div className="shrink-0 font-mono text-xs tabular-nums">
+                    <span className="font-bold text-white">{item.currentCount}</span>
+                    <span className="text-emerald-300/70">/{item.targetCount}</span>
+                  </div>
+                </div>
+
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#05100c]">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      item.completed
+                        ? 'bg-gradient-to-r from-emerald-400 to-amber-300'
+                        : 'bg-gradient-to-r from-emerald-600 to-emerald-300'
+                    }`}
+                    style={{
+                      width: `${Math.max(item.currentCount > 0 ? 8 : 0, item.progressPct)}%`,
+                    }}
+                  />
+                </div>
+
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-emerald-300/70">
+                  <span className="truncate">
+                    {item.completed
+                      ? 'Meta cumplida'
+                      : item.activeBrigadistas > 0
+                        ? `${item.activeBrigadistas} ${
+                            item.activeBrigadistas === 1 ? 'activo' : 'activos'
+                          }`
+                        : 'Sin registros esta semana'}
+                  </span>
+                  <span className="shrink-0 font-mono tabular-nums text-emerald-200/90">
+                    {item.progressPct}%
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

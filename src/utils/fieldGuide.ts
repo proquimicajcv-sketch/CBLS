@@ -1,4 +1,9 @@
-import type { SightingEntry, SpeciesRecord } from '../types/cbls';
+import type {
+  BrigadaCanton,
+  BrigadistaProfile,
+  SightingEntry,
+  SpeciesRecord,
+} from '../types/cbls';
 
 export type HabitatQuickFilterId =
   | 'todos'
@@ -311,6 +316,17 @@ export function formatElevationAmplitude(
   };
 }
 
+export interface BrigadeWeeklyBreakdown {
+  brigada: BrigadaCanton;
+  label: string;
+  currentCount: number;
+  targetCount: number;
+  progressPct: number;
+  completed: boolean;
+  activeBrigadistas: number;
+  individualsCount: number;
+}
+
 export interface BrigadeChallengeSummary {
   title: string;
   periodLabel: string;
@@ -321,10 +337,47 @@ export interface BrigadeChallengeSummary {
   activeBrigadistas: number;
   cantonsCovered: string[];
   encouragement: string;
+  brigades: BrigadeWeeklyBreakdown[];
+}
+
+const WEEKLY_CHALLENGE_BRIGADES: readonly BrigadaCanton[] = [
+  'Dota',
+  'León Cortés',
+  'Tarrazú',
+];
+
+function isTerritorialBrigada(value: unknown): value is BrigadaCanton {
+  return value === 'Dota' || value === 'León Cortés' || value === 'Tarrazú';
+}
+
+function normalizeObserverKey(name: string | undefined | null): string {
+  return (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function resolveSightingBrigada(
+  sighting: SightingEntry,
+  profileBrigadaByObserver: Map<string, BrigadaCanton>,
+): BrigadaCanton | null {
+  const obsKey = normalizeObserverKey(sighting.observer);
+  if (obsKey) {
+    const profileBrigada = profileBrigadaByObserver.get(obsKey);
+    if (profileBrigada) return profileBrigada;
+  }
+
+  if (isTerritorialBrigada(sighting.brigadaUsuario)) {
+    return sighting.brigadaUsuario;
+  }
+
+  if (sighting.canton === 'Dota') return 'Dota';
+  if (sighting.canton === 'Tarrazú') return 'Tarrazú';
+  if (sighting.canton === 'León Cortés Castro') return 'León Cortés';
+
+  return null;
 }
 
 export function computeBrigadeChallenge(
   sightings: SightingEntry[],
+  brigadistas: BrigadistaProfile[] = [],
 ): BrigadeChallengeSummary {
   const now = Date.now();
   const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
@@ -343,7 +396,7 @@ export function computeBrigadeChallenge(
   );
 
   const observers = new Set(
-    recentSightings.map((s) => (s.observer || '').trim().toLowerCase()).filter(Boolean),
+    recentSightings.map((s) => normalizeObserverKey(s.observer)).filter(Boolean),
   );
   const cantons = Array.from(
     new Set(
@@ -351,6 +404,59 @@ export function computeBrigadeChallenge(
         .map((s) => s.canton)
         .filter((c): c is NonNullable<SightingEntry['canton']> => Boolean(c)),
     ),
+  );
+
+  const profileBrigadaByObserver = new Map<string, BrigadaCanton>();
+  brigadistas.forEach((profile) => {
+    if (profile.estadoAprobacion === 'eliminado') return;
+    if (!isTerritorialBrigada(profile.brigada)) return;
+    const key = normalizeObserverKey(profile.nombre);
+    if (key) {
+      profileBrigadaByObserver.set(key, profile.brigada);
+    }
+  });
+
+  const brigadeBuckets = new Map<
+    BrigadaCanton,
+    { count: number; individuals: number; observers: Set<string> }
+  >(
+    WEEKLY_CHALLENGE_BRIGADES.map((brigada) => [
+      brigada,
+      { count: 0, individuals: 0, observers: new Set<string>() },
+    ]),
+  );
+
+  recentSightings.forEach((s) => {
+    const resolved = resolveSightingBrigada(s, profileBrigadaByObserver);
+    if (!resolved) return;
+    const bucket = brigadeBuckets.get(resolved);
+    if (!bucket) return;
+    bucket.count += 1;
+    bucket.individuals += Math.max(1, Number(s.individualCount) || 1);
+    const obsKey = normalizeObserverKey(s.observer);
+    if (obsKey) bucket.observers.add(obsKey);
+  });
+
+  const brigades: BrigadeWeeklyBreakdown[] = WEEKLY_CHALLENGE_BRIGADES.map(
+    (brigada) => {
+      const bucket = brigadeBuckets.get(brigada)!;
+      const bCount = bucket.count;
+      const bTarget = bCount > 10 ? 20 : bCount > 5 ? 10 : 5;
+      const bProgressPct = Math.min(
+        100,
+        Math.round((bCount / Math.max(1, bTarget)) * 100),
+      );
+      return {
+        brigada,
+        label: `Brigada ${brigada}`,
+        currentCount: bCount,
+        targetCount: bTarget,
+        progressPct: bProgressPct,
+        completed: bCount >= bTarget,
+        activeBrigadistas: bucket.observers.size,
+        individualsCount: bucket.individuals,
+      };
+    },
   );
 
   const remaining = Math.max(0, targetCount - currentCount);
@@ -373,5 +479,6 @@ export function computeBrigadeChallenge(
     activeBrigadistas: observers.size,
     cantonsCovered: cantons,
     encouragement,
+    brigades,
   };
 }
