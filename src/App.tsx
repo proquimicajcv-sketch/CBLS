@@ -486,6 +486,7 @@ export default function App() {
           onResetPin={store.resetBrigadistaPin}
           onUpdateRole={store.updateBrigadistaRole}
           onAssignCurator={store.assignCuratorRole}
+          onUpdateProfile={store.updateBrigadistaProfile}
           onClose={() => setUserSessionModalOpen(false)}
           canCancel={Boolean(store.userSession)}
         />

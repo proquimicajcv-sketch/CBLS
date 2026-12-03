@@ -476,6 +476,7 @@ service cloud.firestore {
           || (existing().isAdmin == false && incoming().rol in ['brigadista', 'curador', 'coordinador', 'aliado']))
         && isValidBrigadista(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nombre',
           'brigada',
           'pin',
           'rol',

@@ -480,35 +480,56 @@ export function mergeBrigadistasWithBase(
   storedUsers: BrigadistaProfile[],
 ): BrigadistaProfile[] {
   const baseUsers = getInitialBaseBrigadistas();
-  const byKey = new Map<string, BrigadistaProfile>();
+  const byId = new Map<string, BrigadistaProfile>();
+  const baseIdByName = new Map<string, string>();
+  const idByName = new Map<string, string>();
 
   for (const base of baseUsers) {
-    byKey.set(normalizeBrigadistaKey(base.nombre), base);
+    byId.set(base.id, base);
+    const norm = normalizeBrigadistaKey(base.nombre);
+    baseIdByName.set(norm, base.id);
+    idByName.set(norm, base.id);
   }
 
   for (const raw of migrarUsuariosExistentesATarrazu(storedUsers)) {
     const key = normalizeBrigadistaKey(raw.nombre);
-    const existingBase = byKey.get(key);
+    const matchedBaseId = byId.has(raw.id)
+      ? raw.id
+      : baseIdByName.get(key);
+    const existingBase =
+      matchedBaseId && baseUsers.some((b) => b.id === matchedBaseId)
+        ? byId.get(matchedBaseId)
+        : undefined;
+
     if (existingBase) {
-      const resolvedRol: RolBrigadista = existingBase.isAdmin
+      const isProtectedAdmin = existingBase.isAdmin;
+      const isProtectedErik =
+        normalizeBrigadistaKey(existingBase.nombre) === 'eriks';
+      const resolvedRol: RolBrigadista = isProtectedAdmin
         ? ROLES_CBLS.ADMIN
-        : key === 'eriks'
+        : isProtectedErik
           ? ROLES_CBLS.COORDINADOR
           : normalizeRolCBLS(raw.rol, raw.nombre, raw.isAdmin);
-      byKey.set(key, {
+      const resolvedNombre =
+        isProtectedAdmin || isProtectedErik
+          ? existingBase.nombre
+          : raw.nombre.trim() || existingBase.nombre;
+      const mergedProfile: BrigadistaProfile = {
         ...existingBase,
         ...raw,
         id: existingBase.id,
-        brigada:
-          key === 'eriks'
-            ? COORDINADOR_GENERAL_LABEL
-            : resolvedRol === ROLES_CBLS.ALIADO
-              ? ALIADO_COMUNITARIO_LABEL
-              : raw.brigada || existingBase.brigada,
+        nombre: resolvedNombre,
+        brigada: isProtectedErik
+          ? COORDINADOR_GENERAL_LABEL
+          : resolvedRol === ROLES_CBLS.ALIADO
+            ? ALIADO_COMUNITARIO_LABEL
+            : raw.brigada && raw.brigada !== COORDINADOR_GENERAL_LABEL
+              ? raw.brigada
+              : existingBase.brigada,
         rol: resolvedRol,
         isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
         estadoAprobacion:
-          resolvedRol === ROLES_CBLS.ADMIN || key === 'eriks'
+          resolvedRol === ROLES_CBLS.ADMIN || isProtectedErik
             ? ESTADOS_APROBACION_CBLS.APROBADO
             : raw.estadoAprobacion || ESTADOS_APROBACION_CBLS.APROBADO,
         pin: isValidPin4(raw.pin) ? raw.pin : existingBase.pin,
@@ -519,13 +540,25 @@ export function mergeBrigadistasWithBase(
         designadoPor:
           resolvedRol === ROLES_CBLS.CURADOR ? raw.designadoPor || null : null,
         esBaseInicial: true,
-      });
+      };
+      byId.set(existingBase.id, mergedProfile);
+      idByName.set(normalizeBrigadistaKey(mergedProfile.nombre), existingBase.id);
     } else {
-      byKey.set(key, raw);
+      const duplicateByNameId = idByName.get(key);
+      if (duplicateByNameId && duplicateByNameId !== raw.id && byId.has(duplicateByNameId)) {
+        const prev = byId.get(duplicateByNameId)!;
+        const newerIsRaw = (raw.actualizadoEn || '') >= (prev.actualizadoEn || '');
+        if (newerIsRaw) {
+          byId.set(duplicateByNameId, { ...raw, id: duplicateByNameId });
+        }
+      } else {
+        byId.set(raw.id, raw);
+        idByName.set(key, raw.id);
+      }
     }
   }
 
-  const withCoord = inicializarUsuariosConCoordinadorCBLS(Array.from(byKey.values()));
+  const withCoord = inicializarUsuariosConCoordinadorCBLS(Array.from(byId.values()));
 
   return withCoord.sort((a, b) => {
     const rankA = PERMISOS_CBLS[a.rol]?.nivel ?? 10;
@@ -1256,6 +1289,302 @@ export function restablecerPinUsuarioCBLS(
       actualizadoEn: nowIso,
     };
   });
+}
+
+export interface EditarPerfilUsuarioInput {
+  nombre?: string;
+  brigada?: BrigadaAsignacion;
+  pin?: string;
+  rol?: RolBrigadista;
+  especialidadCurador?: string | null;
+  estadoAprobacion?: EstadoAprobacionBrigadista;
+}
+
+export interface EditarPerfilUsuarioResultado {
+  listaActualizada: BrigadistaProfile[];
+  anterior: BrigadistaProfile;
+  actualizado: BrigadistaProfile;
+  camposModificados: string[];
+}
+
+/**
+ * Permite editar el perfil de un usuario CBLS:
+ * - El propio usuario (aprobado en sesión, o pendiente verificando su PIN actual de 4 dígitos)
+ *   puede corregir su nombre, su brigada cantonal (Tarrazú, Dota, León Cortés) y su PIN personal.
+ * - El Administrador (Jorge C) tiene potestad total para editar cualquier campo del perfil
+ *   (nombre, brigada, PIN, rol, especialidad de curador y estado de aprobación), protegiendo
+ *   únicamente la integridad de la cuenta Admin y de ErikS como Coordinador General.
+ * - El Coordinador (ErikS) puede editar perfiles de brigadistas, curadores y aliados
+ *   (sin modificar al Admin ni asignar el rol de Coordinador).
+ */
+export function editarPerfilUsuarioCBLS(
+  listaUsuarios: BrigadistaProfile[] = [],
+  usuarioObjetivoId: string,
+  cambios: EditarPerfilUsuarioInput,
+  actorUsuario?: UsuarioPermisoInput,
+  opciones?: { pinActualVerificacion?: string },
+): EditarPerfilUsuarioResultado {
+  const target = listaUsuarios.find((u) => u.id === usuarioObjetivoId);
+  if (!target) {
+    throw new Error('No se encontró el perfil de usuario seleccionado.');
+  }
+
+  const permisosActor = obtenerPermisosUsuarioCBLS(actorUsuario);
+  const actorNombre =
+    actorUsuario && 'nombre' in actorUsuario && typeof actorUsuario.nombre === 'string'
+      ? actorUsuario.nombre.trim()
+      : actorUsuario &&
+          'observerName' in actorUsuario &&
+          typeof actorUsuario.observerName === 'string'
+        ? actorUsuario.observerName.trim()
+        : '';
+  const actorId =
+    actorUsuario && 'id' in actorUsuario && typeof actorUsuario.id === 'string'
+      ? actorUsuario.id
+      : actorUsuario &&
+          'userId' in actorUsuario &&
+          typeof actorUsuario.userId === 'string'
+        ? actorUsuario.userId
+        : '';
+
+  const actorIsAdmin = Boolean(actorUsuario) && permisosActor.rol === ROLES_CBLS.ADMIN;
+  const actorIsCoordinator =
+    Boolean(actorUsuario) && permisosActor.rol === ROLES_CBLS.COORDINADOR;
+  const isSelf =
+    Boolean(actorUsuario) &&
+    ((Boolean(actorId) && actorId === target.id) ||
+      (Boolean(actorNombre) &&
+        normalizeBrigadistaKey(actorNombre) === normalizeBrigadistaKey(target.nombre)));
+
+  const pinVerif = String(opciones?.pinActualVerificacion || '').trim();
+  const isPendingSelfWithPin =
+    target.estadoAprobacion === ESTADOS_APROBACION_CBLS.PENDIENTE &&
+    Boolean(pinVerif) &&
+    PIN_REGEX.test(pinVerif);
+
+  if (isPendingSelfWithPin && target.pin !== pinVerif) {
+    throw new Error(
+      'El PIN actual de 4 dígitos no coincide con el registrado en tu solicitud.',
+    );
+  }
+
+  const targetKey = normalizeBrigadistaKey(target.nombre);
+  const targetIsAdmin =
+    target.isAdmin || target.rol === ROLES_CBLS.ADMIN || targetKey === 'jorge c';
+  const targetIsErikS = targetKey === 'eriks';
+  const targetIsCoordinator =
+    target.rol === ROLES_CBLS.COORDINADOR || targetIsErikS;
+
+  // Authorization gate
+  if (!isPendingSelfWithPin && !isSelf && !actorIsAdmin && !actorIsCoordinator) {
+    throw new Error('No tienes permisos para editar este perfil de usuario.');
+  }
+
+  if (
+    !isPendingSelfWithPin &&
+    !actorIsAdmin &&
+    actorIsCoordinator &&
+    !isSelf &&
+    (targetIsAdmin || targetIsCoordinator)
+  ) {
+    throw new Error(
+      'Solo el Administrador (Jorge C) puede modificar cuentas de Administrador o Coordinador.',
+    );
+  }
+
+  const canEditPrivilegedFields =
+    !isPendingSelfWithPin && (actorIsAdmin || (actorIsCoordinator && !isSelf));
+  const camposModificados: string[] = [];
+
+  // 1. Nombre / alias
+  let nuevoNombre = target.nombre;
+  if (cambios.nombre !== undefined) {
+    const limpio = String(cambios.nombre).trim();
+    if (limpio !== target.nombre) {
+      if (targetIsAdmin || targetIsErikS) {
+        throw new Error(
+          `El nombre de ${target.nombre} está reservado por la estructura institucional del CBLS.`,
+        );
+      }
+      if (limpio.length < 3 || limpio.length > 80) {
+        throw new Error('El nombre o alias debe tener entre 3 y 80 caracteres.');
+      }
+      const nuevoKey = normalizeBrigadistaKey(limpio);
+      if (nuevoKey === 'jorge c' || nuevoKey === 'eriks') {
+        throw new Error('Ese nombre está reservado para el Administrador o Coordinador.');
+      }
+      const duplicado = listaUsuarios.some(
+        (u) => u.id !== target.id && normalizeBrigadistaKey(u.nombre) === nuevoKey,
+      );
+      if (duplicado) {
+        throw new Error(
+          'Ya existe otro usuario registrado con ese nombre o alias.',
+        );
+      }
+      nuevoNombre = limpio;
+      camposModificados.push('nombre');
+    }
+  }
+
+  // 2. Rol
+  let nuevoRol: RolBrigadista = target.rol;
+  if (cambios.rol !== undefined && cambios.rol !== target.rol) {
+    if (!canEditPrivilegedFields) {
+      throw new Error(
+        'Solo el Administrador o Coordinador autorizado puede cambiar el rol de una cuenta.',
+      );
+    }
+    if (targetIsAdmin) {
+      throw new Error('El rol del Administrador principal no puede modificarse.');
+    }
+    if (targetIsErikS) {
+      throw new Error('El rol de ErikS (Coordinador General) está protegido.');
+    }
+    if (cambios.rol === ROLES_CBLS.ADMIN) {
+      throw new Error('No se puede asignar el rol de Administrador principal.');
+    }
+    if (cambios.rol === ROLES_CBLS.COORDINADOR && !actorIsAdmin) {
+      throw new Error(
+        'Solo el Administrador (Jorge C) puede asignar el rol de Coordinador.',
+      );
+    }
+    nuevoRol = cambios.rol;
+    camposModificados.push('rol');
+  }
+
+  // 3. Brigada
+  let nuevaBrigada: BrigadaAsignacion = target.brigada;
+  if (targetIsErikS) {
+    nuevaBrigada = COORDINADOR_GENERAL_LABEL;
+  } else if (nuevoRol === ROLES_CBLS.ALIADO) {
+    nuevaBrigada = ALIADO_COMUNITARIO_LABEL;
+    if (nuevaBrigada !== target.brigada) {
+      camposModificados.push('brigada');
+    }
+  } else if (cambios.brigada !== undefined && cambios.brigada !== target.brigada) {
+    if (!isValidBrigada(cambios.brigada)) {
+      throw new Error(
+        'Selecciona una brigada cantonal válida: Tarrazú, Dota o León Cortés.',
+      );
+    }
+    nuevaBrigada = cambios.brigada;
+    camposModificados.push('brigada');
+  } else if (!isValidBrigada(nuevaBrigada)) {
+    // Switching from Aliado -> Brigadista/Curador/Coordinador requires a cantonal brigade
+    nuevaBrigada = 'Tarrazú';
+    camposModificados.push('brigada');
+  }
+
+  // 4. PIN personal de 4 dígitos
+  let nuevoPin = target.pin;
+  if (cambios.pin !== undefined && String(cambios.pin).trim() !== '') {
+    const pinLimpio = String(cambios.pin).trim();
+    if (pinLimpio !== target.pin) {
+      if (targetIsAdmin) {
+        throw new Error('El PIN del Administrador principal está protegido.');
+      }
+      if (!PIN_REGEX.test(pinLimpio)) {
+        throw new Error('El PIN debe tener exactamente 4 dígitos numéricos.');
+      }
+      nuevoPin = pinLimpio;
+      camposModificados.push('PIN');
+    }
+  }
+
+  // 5. Especialidad de Curador Taxonómico
+  let nuevaEspecialidad: string | null =
+    nuevoRol === ROLES_CBLS.CURADOR
+      ? target.especialidadCurador || 'General'
+      : null;
+  let nuevoDesignadoPor: string | null =
+    nuevoRol === ROLES_CBLS.CURADOR ? target.designadoPor || null : null;
+
+  if (nuevoRol === ROLES_CBLS.CURADOR) {
+    if (cambios.especialidadCurador !== undefined) {
+      const espLimpia =
+        String(cambios.especialidadCurador || '').trim().slice(0, 120) || 'General';
+      if (espLimpia !== (target.especialidadCurador || 'General')) {
+        if (!canEditPrivilegedFields && !isSelf) {
+          throw new Error('No tienes permisos para editar la especialidad.');
+        }
+        nuevaEspecialidad = espLimpia;
+        camposModificados.push('especialidad');
+      }
+    }
+    if (!nuevoDesignadoPor && actorNombre) {
+      nuevoDesignadoPor = `${actorNombre} (${permisosActor.etiquetaRol})`;
+    }
+  } else {
+    nuevaEspecialidad = null;
+    nuevoDesignadoPor = null;
+  }
+
+  // 6. Estado de aprobación
+  let nuevoEstado: EstadoAprobacionBrigadista = target.estadoAprobacion;
+  let nuevoAprobadoPor: string | null = target.aprobadoPor ?? null;
+  if (
+    cambios.estadoAprobacion !== undefined &&
+    cambios.estadoAprobacion !== target.estadoAprobacion
+  ) {
+    if (!canEditPrivilegedFields) {
+      throw new Error(
+        'Solo el Administrador o Coordinador puede cambiar el estado de aprobación.',
+      );
+    }
+    if (targetIsAdmin || targetIsErikS) {
+      throw new Error(
+        'El estado de aprobación del Administrador y Coordinador General no puede modificarse.',
+      );
+    }
+    if (
+      cambios.estadoAprobacion !== ESTADOS_APROBACION_CBLS.APROBADO &&
+      cambios.estadoAprobacion !== ESTADOS_APROBACION_CBLS.PENDIENTE &&
+      cambios.estadoAprobacion !== ESTADOS_APROBACION_CBLS.RECHAZADO
+    ) {
+      throw new Error('Estado de aprobación no válido.');
+    }
+    nuevoEstado = cambios.estadoAprobacion;
+    nuevoAprobadoPor =
+      nuevoEstado === ESTADOS_APROBACION_CBLS.APROBADO
+        ? `${actorNombre || 'Jorge C'} (${permisosActor.etiquetaRol})`
+        : null;
+    camposModificados.push('estado');
+  }
+
+  if (camposModificados.length === 0) {
+    return {
+      listaActualizada: listaUsuarios,
+      anterior: target,
+      actualizado: target,
+      camposModificados: [],
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const actualizado: BrigadistaProfile = {
+    ...target,
+    nombre: nuevoNombre,
+    brigada: nuevaBrigada,
+    pin: nuevoPin,
+    rol: nuevoRol,
+    isAdmin: nuevoRol === ROLES_CBLS.ADMIN,
+    especialidadCurador: nuevaEspecialidad,
+    designadoPor: nuevoDesignadoPor,
+    estadoAprobacion: nuevoEstado,
+    aprobadoPor: nuevoAprobadoPor,
+    actualizadoEn: nowIso,
+  };
+
+  const listaActualizada = listaUsuarios.map((u) =>
+    u.id === target.id ? actualizado : u,
+  );
+
+  return {
+    listaActualizada,
+    anterior: target,
+    actualizado,
+    camposModificados,
+  };
 }
 
 /**

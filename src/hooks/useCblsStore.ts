@@ -48,6 +48,8 @@ import {
   autenticarBrigadistaCBLS,
   COORDINADOR_GENERAL_LABEL,
   crearNuevoBrigadistaCBLS,
+  editarPerfilUsuarioCBLS,
+  type EditarPerfilUsuarioInput,
   esAvistamientoVerificado,
   ESTADOS_APROBACION_CBLS,
   ESTADOS_VALIDACION_CBLS,
@@ -1484,6 +1486,175 @@ export function useCblsStore() {
       }
     },
     [persistBrigadistaProfile, appendCloudChangeLog],
+  );
+
+  const updateBrigadistaProfile = useCallback(
+    async (
+      usuarioId: string,
+      cambios: EditarPerfilUsuarioInput,
+      opciones?: { pinActualVerificacion?: string },
+    ): Promise<{ ok: boolean; error?: string; profile?: BrigadistaProfile }> => {
+      const session = userSessionRef.current;
+      try {
+        const res = editarPerfilUsuarioCBLS(
+          brigadistasRef.current,
+          usuarioId,
+          cambios,
+          session,
+          opciones,
+        );
+
+        if (res.camposModificados.length === 0) {
+          return { ok: true, profile: res.actualizado };
+        }
+
+        const { anterior, actualizado, camposModificados } = res;
+        await persistBrigadistaProfile(actualizado);
+
+        // Immediately sync active session if the edited user is the currently logged-in user
+        if (
+          session &&
+          ((session.userId && session.userId === actualizado.id) ||
+            normalizeBrigadistaKey(session.observerName) ===
+              normalizeBrigadistaKey(anterior.nombre))
+        ) {
+          if (
+            actualizado.estadoAprobacion !== ESTADOS_APROBACION_CBLS.APROBADO &&
+            !actualizado.isAdmin
+          ) {
+            try {
+              localStorage.removeItem(SESSION_STORAGE_KEY);
+            } catch {
+              // ignore
+            }
+            setUserSession(null);
+          } else {
+            const nextSession: UserSession = {
+              userId: actualizado.id,
+              observerName: actualizado.nombre,
+              observerCode: actualizado.pin || session.observerCode,
+              brigada: actualizado.brigada,
+              rol: actualizado.rol,
+              especialidadCurador:
+                actualizado.rol === ROLES_CBLS.CURADOR
+                  ? actualizado.especialidadCurador || 'General'
+                  : null,
+              isAdmin: actualizado.isAdmin,
+              estadoAprobacion: actualizado.estadoAprobacion,
+            };
+            setUserSession(nextSession);
+            try {
+              localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
+            } catch {
+              // ignore
+            }
+          }
+        }
+
+        // Cascade-update observer name, brigade, or role on existing sightings so ranks & brigade stats stay accurate
+        const nameChanged =
+          normalizeBrigadistaKey(anterior.nombre) !==
+          normalizeBrigadistaKey(actualizado.nombre);
+        const brigadaChanged = anterior.brigada !== actualizado.brigada;
+        const rolChanged = anterior.rol !== actualizado.rol;
+
+        if (nameChanged || brigadaChanged || rolChanged) {
+          const prevKey = normalizeBrigadistaKey(anterior.nombre);
+          const affected = latestDataRef.current.sightings.filter(
+            (s) => normalizeBrigadistaKey(s.observer) === prevKey,
+          );
+          if (affected.length > 0) {
+            const nowIso = new Date().toISOString();
+            const isOfflineNow = offlineAutonomousRef.current || !navigator.onLine;
+            const updatedMap = new Map<string, SightingEntry>();
+
+            for (const s of affected) {
+              const nextSighting: SightingEntry = {
+                ...s,
+                observer: actualizado.nombre,
+                brigadaUsuario: actualizado.brigada,
+                rolObservador: actualizado.rol,
+                synced: !isOfflineNow,
+              };
+              updatedMap.set(s.id, nextSighting);
+              await idbSaveSighting(nextSighting).catch(() => undefined);
+            }
+
+            setSightings((prev) =>
+              prev.map((s) => updatedMap.get(s.id) ?? s),
+            );
+
+            if (isOfflineNow) {
+              for (const nextSighting of updatedMap.values()) {
+                await enqueueOutbox({
+                  id: `outbox-si-prof-${nextSighting.id}`,
+                  kind: 'sighting_update',
+                  entityId: nextSighting.id,
+                  payload: { ...nextSighting, synced: false },
+                  createdAt: nowIso,
+                  retries: 0,
+                });
+              }
+            } else {
+              // Batch-write in chunks of 400 (Firestore batch limit is 500)
+              const listToSync = Array.from(updatedMap.values());
+              for (let i = 0; i < listToSync.length; i += 400) {
+                const chunk = listToSync.slice(i, i + 400);
+                try {
+                  const batch = writeBatch(db);
+                  for (const item of chunk) {
+                    batch.set(
+                      doc(db, 'sightings', item.id),
+                      toFirestoreSightingPayload(item),
+                      { merge: true },
+                    );
+                  }
+                  await batch.commit();
+                } catch {
+                  for (const item of chunk) {
+                    await enqueueOutbox({
+                      id: `outbox-si-prof-${item.id}`,
+                      kind: 'sighting_update',
+                      entityId: item.id,
+                      payload: { ...item, synced: false },
+                      createdAt: nowIso,
+                      retries: 0,
+                    });
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        const actorLabel = opciones?.pinActualVerificacion
+          ? actualizado.nombre
+          : session?.observerName || actualizado.nombre;
+        const resumenCampos = camposModificados.join(', ');
+        await appendCloudChangeLog(
+          'Editó perfil',
+          `${actualizado.nombre} (${formatBrigadaLabel(actualizado.brigada)})`,
+          `Campos actualizados: ${resumenCampos}${
+            nameChanged ? ` (antes: ${anterior.nombre})` : ''
+          }`,
+          actorLabel,
+        );
+
+        setStatusMessage(
+          `Perfil actualizado: ${actualizado.nombre} · ${formatBrigadaLabel(actualizado.brigada)}.`,
+        );
+        return { ok: true, profile: actualizado };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'No se pudo actualizar el perfil de usuario.',
+        };
+      }
+    },
+    [persistBrigadistaProfile, enqueueOutbox, appendCloudChangeLog],
   );
 
   const saveUserSession = useCallback(
@@ -3135,6 +3306,7 @@ export function useCblsStore() {
     resetBrigadistaPin,
     updateBrigadistaRole,
     assignCuratorRole,
+    updateBrigadistaProfile,
     validateSighting,
     updateSightingCoordinates,
     toggleSightingLocationPrivacy,

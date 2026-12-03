@@ -293,7 +293,8 @@ export type ChangeLogAction =
   | 'Sincronizó lote'
   | 'Importó respaldo'
   | 'Reinició base'
-  | 'Gestionó brigadista';
+  | 'Gestionó brigadista'
+  | 'Editó perfil';
 
 export interface ChangeLogEntry {
   id: string;
