@@ -15,6 +15,7 @@ import {
   obtenerFraseCBLS,
   type TemaFraseCBLS,
 } from '../utils/frasesCbls';
+import { obtenerFotoEspecieOfflineCBLS } from '../utils/platformCore';
 
 export const Surface = ({
   inset = false,
@@ -563,12 +564,25 @@ export const SpecimenImage = ({
 }) => {
   const [failed, setFailed] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [resolvedSrc, setResolvedSrc] = useState<string>(src || '');
 
   useEffect(() => {
     setFailed(false);
+    setResolvedSrc(src || '');
+    if (!src) return;
+    let active = true;
+    void obtenerFotoEspecieOfflineCBLS(src).then((offlineUrl) => {
+      if (active && offlineUrl && offlineUrl !== src) {
+        setResolvedSrc(offlineUrl);
+        setFailed(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [src]);
 
-  if (!src || failed) {
+  if (!resolvedSrc || failed) {
     return (
       <div
         role="img"
@@ -619,7 +633,7 @@ export const SpecimenImage = ({
         {fit === 'contain' && (
           <>
             <img
-              src={src}
+              src={resolvedSrc}
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
@@ -633,7 +647,7 @@ export const SpecimenImage = ({
         )}
 
         <img
-          src={src}
+          src={resolvedSrc}
           alt={alt}
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
@@ -660,7 +674,7 @@ export const SpecimenImage = ({
       {zoomable && (
         <ImageLightbox
           open={lightboxOpen}
-          src={src}
+          src={resolvedSrc}
           alt={alt}
           title={title || alt}
           scientificName={scientificName}

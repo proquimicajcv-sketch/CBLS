@@ -16,9 +16,11 @@ import {
 } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 import type {
+  AlertaEmergenciaCBLS,
   BrigadistaProfile,
   ChangeLogEntry,
   LocalMediaCapture,
+  NotificacionInternaCBLS,
   SightingEntry,
   SpeciesRecord,
   SyncBatchLog,
@@ -298,9 +300,14 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
   }
   if (
     raw.rolObservador &&
-    ['admin', 'coordinador', 'curador', 'brigadista', 'aliado'].includes(
-      raw.rolObservador,
-    )
+    [
+      'admin',
+      'coordinador',
+      'delegado_sector',
+      'curador',
+      'brigadista',
+      'aliado',
+    ].includes(raw.rolObservador)
   ) {
     payload.rolObservador = raw.rolObservador;
   }
@@ -545,13 +552,19 @@ export function toFirestoreBrigadistaPayload(
   const resolvedRol =
     cleanName === 'jorge c' || rawRol === 'admin' || Boolean(raw.isAdmin)
       ? 'admin'
-      : cleanName === 'eriks' || rawRol === 'coordinador'
+      : cleanName === 'eriks' ||
+          rawRol === 'coordinador' ||
+          rawRol === 'coordinador_general'
         ? 'coordinador'
-        : rawRol === 'curador' || rawRol === 'curador taxonómico' || rawRol === 'curador taxonomico'
-          ? 'curador'
-          : rawRol === 'aliado' || rawRol === 'aliado comunitario'
-            ? 'aliado'
-            : 'brigadista';
+        : rawRol === 'delegado_sector' || rawRol === 'delegado de sector'
+          ? 'delegado_sector'
+          : rawRol === 'curador' ||
+              rawRol === 'curador taxonómico' ||
+              rawRol === 'curador taxonomico'
+            ? 'curador'
+            : rawRol === 'aliado' || rawRol === 'aliado comunitario'
+              ? 'aliado'
+              : 'brigadista';
   const isAdmin = resolvedRol === 'admin';
   const brigada =
     cleanName === 'eriks' || raw.brigada === 'Coordinador General'
@@ -603,8 +616,83 @@ export function toFirestoreBrigadistaPayload(
   ) {
     payload.designadoPor = raw.designadoPor.trim().slice(0, 120);
   }
+  if (Array.isArray(raw.notificaciones) && raw.notificaciones.length > 0) {
+    const cleanNotifs: NotificacionInternaCBLS[] = raw.notificaciones
+      .slice(0, 20)
+      .map((n, index) => {
+        const item: NotificacionInternaCBLS = {
+          id: sanitizeFirestoreId(n.id || `notif_${Date.now()}_${index}`, 'notif'),
+          mensaje: String(n.mensaje || 'Actualización CBLS').trim().slice(0, 400) || 'Actualización CBLS',
+          leido: Boolean(n.leido),
+          fecha: String(n.fecha || nowIso).slice(0, 64),
+        };
+        if (
+          n.tipo === 'validacion' ||
+          n.tipo === 'emergencia' ||
+          n.tipo === 'rol' ||
+          n.tipo === 'sistema'
+        ) {
+          item.tipo = n.tipo;
+        }
+        return item;
+      });
+    payload.notificaciones = cleanNotifs;
+  } else if (Array.isArray(raw.notificaciones)) {
+    payload.notificaciones = [];
+  }
   if (raw.esBaseInicial !== undefined) {
     payload.esBaseInicial = Boolean(raw.esBaseInicial);
+  }
+
+  return payload;
+}
+
+export function toFirestoreEmergencyAlertPayload(
+  raw: AlertaEmergenciaCBLS,
+): AlertaEmergenciaCBLS {
+  const id = sanitizeFirestoreId(raw.id, 'alerta');
+  const nowIso = new Date().toISOString();
+  const validBrigada =
+    raw.brigada === 'Tarrazú' ||
+    raw.brigada === 'Dota' ||
+    raw.brigada === 'León Cortés' ||
+    raw.brigada === 'Coordinador General' ||
+    raw.brigada === 'Aliado Comunitario'
+      ? raw.brigada
+      : 'Tarrazú';
+  const validRol =
+    raw.rol === 'admin' ||
+    raw.rol === 'coordinador' ||
+    raw.rol === 'delegado_sector' ||
+    raw.rol === 'curador' ||
+    raw.rol === 'brigadista'
+      ? raw.rol
+      : 'brigadista';
+
+  const payload: AlertaEmergenciaCBLS = {
+    id,
+    emisor: String(raw.emisor || 'Brigadista CBLS').trim().slice(0, 120) || 'Brigadista CBLS',
+    brigada: validBrigada,
+    rol: validRol,
+    lat: Math.max(-90, Math.min(90, Number(raw.lat) || 9.5525)),
+    lng: Math.max(-180, Math.min(180, Number(raw.lng) || -83.8065)),
+    altitud: Math.max(-500, Math.min(6000, Math.round(Number(raw.altitud) || 0))),
+    precisionMetros: Math.max(
+      0,
+      Math.min(50000, Math.round(Number(raw.precisionMetros) || 0)),
+    ),
+    estado: raw.estado === 'atendida' ? 'atendida' : 'activa',
+    timestamp: String(raw.timestamp || nowIso).slice(0, 64),
+  };
+
+  if (typeof raw.nota === 'string' && raw.nota.trim()) {
+    payload.nota = raw.nota.trim().slice(0, 400);
+  }
+  if (typeof raw.atendidaPor === 'string' && raw.atendidaPor.trim()) {
+    payload.atendidaPor = raw.atendidaPor.trim().slice(0, 120);
+  }
+  if (typeof raw.fechaAtencion === 'string' && raw.fechaAtencion.trim()) {
+    payload.fechaAtencion = raw.fechaAtencion.trim().slice(0, 64);
   }
 
   return payload;

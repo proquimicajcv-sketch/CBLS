@@ -863,11 +863,12 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
             <span className="block text-[11px] font-semibold uppercase tracking-wider text-emerald-300/90">
               Rol / Tipo de cuenta
             </span>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
               {(
                 [
                   { id: ROLES_CBLS.BRIGADISTA, label: 'Brigadista' },
                   { id: ROLES_CBLS.CURADOR, label: 'Curador' },
+                  { id: ROLES_CBLS.DELEGADO_SECTOR, label: 'Delegado de Sector' },
                   { id: ROLES_CBLS.ALIADO, label: 'Aliado' },
                   ...(canManageRoles
                     ? [{ id: ROLES_CBLS.COORDINADOR, label: 'Coordinador' }]
@@ -1495,6 +1496,11 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                                   {user.brigada === COORDINADOR_GENERAL_LABEL
                                     ? COORDINADOR_GENERAL_LABEL
                                     : 'Coordinador'}
+                                </span>
+                              )}
+                              {user.rol === ROLES_CBLS.DELEGADO_SECTOR && (
+                                <span className="rounded-md border border-sky-400/40 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-200">
+                                  Delegado de Sector
                                 </span>
                               )}
                               {user.rol === ROLES_CBLS.CURADOR && (

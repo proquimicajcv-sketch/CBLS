@@ -57,9 +57,15 @@ import {
   obtenerCoordenadasVisiblesCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
 } from '../utils/locationPrivacy';
-import { countSightingsForObserver } from '../utils/ranks';
+import {
+  countPendingSightingsForObserver,
+  countSightingsForObserver,
+  countVerifiedSightingsForObserver,
+} from '../utils/ranks';
 import { BrigadeChallengeCard, BrigadistaRankCard } from './BrigadistaBadges';
+import { OfflineSpeciesCacheBar } from './EmergencyAndNotificationsUI';
 import { Button, SpecimenImage, Surface } from './ui';
+import { puedeEmitirAlertaEmergenciaCBLS } from '../utils/platformCore';
 
 interface DashboardModuleProps {
   species: SpeciesRecord[];
@@ -90,6 +96,9 @@ interface DashboardModuleProps {
   onEditCoordinates?: (sighting: SightingEntry) => void;
   onDeleteSighting: (sightingId: string) => Promise<boolean> | void;
   onShareSighting: (sighting: SightingEntry, species: SpeciesRecord | null) => void;
+  unreadNotificationsCount?: number;
+  onOpenNotifications?: () => void;
+  onOpenEmergencyAlert?: () => void;
 }
 
 export const DashboardModule: React.FC<DashboardModuleProps> = ({
@@ -121,6 +130,9 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   onEditCoordinates,
   onDeleteSighting,
   onShareSighting,
+  unreadNotificationsCount = 0,
+  onOpenNotifications,
+  onOpenEmergencyAlert,
 }) => {
   const isCommunityMode = viewMode === 'comunidad';
   const permisos = React.useMemo(
@@ -785,7 +797,12 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
             memberBrigada={currentUser ? currentUser.brigada || 'Tarrazú' : undefined}
             totalSightings={
               currentUser
-                ? countSightingsForObserver(sightings, currentUser.observerName)
+                ? countVerifiedSightingsForObserver(sightings, currentUser.observerName)
+                : 0
+            }
+            pendingSightings={
+              currentUser
+                ? countPendingSightingsForObserver(sightings, currentUser.observerName)
                 : 0
             }
             isCurrentUser
@@ -793,6 +810,49 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
             onRequestSignIn={onRequestUserSession}
           />
         )}
+
+        {/* Seguridad en campo (SOS), Notificaciones y Paquete Offline de 370 especies */}
+        <div className="space-y-3">
+          {currentUser && (onOpenEmergencyAlert || onOpenNotifications) && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-800/70 bg-[#091a14] px-4 py-3 text-emerald-50">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-white">
+                  Seguridad en montaña y avisos internos
+                </p>
+                <p className="text-[11px] text-emerald-300/75">
+                  Recibe confirmaciones de curaduría y emite tu ubicación GPS exacta en caso de emergencia.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {onOpenNotifications && (
+                  <button
+                    type="button"
+                    onClick={onOpenNotifications}
+                    className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-500/40 bg-[#071711] px-3 text-xs font-semibold text-emerald-100 transition hover:border-emerald-400"
+                  >
+                    <span>Notificaciones</span>
+                    {unreadNotificationsCount > 0 && (
+                      <span className="font-mono text-amber-300">
+                        ({unreadNotificationsCount})
+                      </span>
+                    )}
+                  </button>
+                )}
+                {onOpenEmergencyAlert && puedeEmitirAlertaEmergenciaCBLS(currentUser) && (
+                  <button
+                    type="button"
+                    onClick={onOpenEmergencyAlert}
+                    className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-coral/60 bg-coral/15 px-3 text-xs font-bold text-coral transition hover:bg-coral/25"
+                  >
+                    Alerta de Emergencia (SOS)
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <OfflineSpeciesCacheBar species={species} />
+        </div>
 
         <Surface className="divide-y divide-border overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 p-5">

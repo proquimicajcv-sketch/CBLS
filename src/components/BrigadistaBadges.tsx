@@ -270,6 +270,7 @@ interface BrigadistaRankCardProps {
   memberName: string;
   memberBrigada?: BrigadaAsignacion;
   totalSightings: number;
+  pendingSightings?: number;
   isCurrentUser?: boolean;
   defaultOpen?: boolean;
   onRequestSignIn?: () => void;
@@ -281,6 +282,7 @@ export const BrigadistaRankCard: React.FC<BrigadistaRankCardProps> = ({
   memberName,
   memberBrigada,
   totalSightings,
+  pendingSightings = 0,
   isCurrentUser = true,
   defaultOpen = false,
   onRequestSignIn,
@@ -350,11 +352,15 @@ export const BrigadistaRankCard: React.FC<BrigadistaRankCardProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-900/60 px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-emerald-200">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  {progress.conteo} {progress.conteo === 1 ? 'avistamiento' : 'avistamientos'}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-xs font-semibold tabular-nums text-emerald-200">
+                  {progress.conteo} {progress.conteo === 1 ? 'verificado' : 'verificados'}
                 </span>
+                {pendingSightings > 0 && (
+                  <span className="font-mono text-[11px] tabular-nums text-amber-300/90">
+                    · +{pendingSightings} en revisión
+                  </span>
+                )}
               </div>
             </div>
 
@@ -376,7 +382,14 @@ export const BrigadistaRankCard: React.FC<BrigadistaRankCardProps> = ({
             </div>
 
             <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-300/80">
-              <span>{progress.mensajeProgreso}</span>
+              <span>
+                {progress.mensajeProgreso}
+                {pendingSightings > 0 && (
+                  <span className="ml-1.5 text-amber-300/85">
+                    · {pendingSightings} pendiente{pendingSightings === 1 ? '' : 's'} de curaduría (suman al verificarse)
+                  </span>
+                )}
+              </span>
               <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-emerald-400">
                 {vitrinaOpen ? 'Ocultar medallas' : 'Ver medallas'}
                 {vitrinaOpen ? (
@@ -589,7 +602,8 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
         <BrigadistaRankCard
           memberName={inspectedEntry.name}
           memberBrigada={inspectedEntry.brigada}
-          totalSightings={inspectedEntry.sightingsCount}
+          totalSightings={inspectedEntry.verifiedSightingsCount}
+          pendingSightings={inspectedEntry.pendingSightingsCount}
           isCurrentUser={isViewingSelf}
           onResetToSelf={
             inspectedKey && currentUserKey && inspectedKey !== currentUserKey
@@ -755,7 +769,7 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
                     <RankBadgeAvatar
                       rango={entry.progress.actual}
                       sizeClass="w-11 h-11"
-                      locked={entry.sightingsCount === 0}
+                      locked={entry.verifiedSightingsCount === 0}
                       showLevelPill
                     />
 
@@ -765,41 +779,48 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
                           {entry.name}
                         </span>
                         {isSelf && (
-                          <span className="rounded-full border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
-                            Tú
+                          <span className="text-[11px] font-semibold text-emerald-300">
+                            · Tú
                           </span>
                         )}
                         {entry.rol === 'admin' && (
-                          <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
-                            Admin
+                          <span className="text-[11px] font-medium text-amber-300">
+                            · Admin
                           </span>
                         )}
                         {entry.rol === ROLES_CBLS.COORDINADOR && (
-                          <span className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200">
-                            {entry.brigada === COORDINADOR_GENERAL_LABEL
+                          <span className="text-[11px] font-medium text-cyan-300">
+                            · {entry.brigada === COORDINADOR_GENERAL_LABEL
                               ? COORDINADOR_GENERAL_LABEL
                               : 'Coord.'}
                           </span>
                         )}
+                        {entry.rol === ROLES_CBLS.DELEGADO_SECTOR && (
+                          <span className="text-[11px] font-semibold text-sky-300">
+                            · Delegado de Sector
+                          </span>
+                        )}
                         {entry.rol === ROLES_CBLS.CURADOR && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/45 bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
-                            <Microscope className="h-2.5 w-2.5" />
-                            Curador{entry.especialidadCurador ? ` · ${entry.especialidadCurador}` : ''}
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
+                            · <Microscope className="h-3 w-3" />
+                            Curador{entry.especialidadCurador ? ` (${entry.especialidadCurador})` : ''}
                           </span>
                         )}
                       </div>
 
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-emerald-300/85">
                         <span className="font-medium">
-                          {entry.sightingsCount > 0
+                          {entry.verifiedSightingsCount > 0
                             ? entry.progress.actual.titulo
-                            : 'Sin iniciar (Meta: Brote de Roble)'}
+                            : entry.pendingSightingsCount > 0
+                              ? 'Pendiente de validación (Meta: Brote de Roble)'
+                              : 'Sin iniciar (Meta: Brote de Roble)'}
                         </span>
                         {entry.brigada !== COORDINADOR_GENERAL_LABEL &&
                           entry.brigada !== ALIADO_COMUNITARIO_LABEL && (
                             <>
                               <span className="text-muted">·</span>
-                              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-800/80 bg-[#071711] px-1.5 py-0.5 text-[10px] font-medium text-emerald-200/90">
+                              <span className="text-[11px] font-medium text-emerald-200/90">
                                 {entry.brigada}
                               </span>
                             </>
@@ -808,6 +829,14 @@ export const BrigadistaLeaderboard: React.FC<BrigadistaLeaderboardProps> = ({
                         <span className="text-[11px] text-muted">
                           {entry.progress.desbloqueados}/13 insignias
                         </span>
+                        {entry.pendingSightingsCount > 0 && (
+                          <>
+                            <span className="text-muted">·</span>
+                            <span className="text-[11px] text-amber-300/85">
+                              {entry.verifiedSightingsCount} verif. / {entry.pendingSightingsCount} en rev.
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       {/* Relative contribution bar */}

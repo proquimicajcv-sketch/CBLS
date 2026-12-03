@@ -98,7 +98,7 @@
         },
         "rolObservador": {
           "type": "string",
-          "enum": ["admin", "coordinador", "curador", "brigadista", "aliado"]
+          "enum": ["admin", "coordinador", "delegado_sector", "curador", "brigadista", "aliado"]
         },
         "estadoValidacion": {
           "type": "string",
@@ -210,12 +210,30 @@
         "nombre": { "type": "string", "minLength": 3, "maxLength": 80 },
         "brigada": { "type": "string", "enum": ["Tarrazú", "Dota", "León Cortés", "Coordinador General", "Aliado Comunitario"] },
         "pin": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
-        "rol": { "type": "string", "enum": ["admin", "coordinador", "curador", "brigadista", "aliado", "Admin", "Coordinador", "Curador Taxonómico", "Brigadista", "Aliado Comunitario"] },
+        "rol": {
+          "type": "string",
+          "enum": [
+            "admin",
+            "coordinador",
+            "coordinador_general",
+            "delegado_sector",
+            "curador",
+            "brigadista",
+            "aliado",
+            "Admin",
+            "Coordinador",
+            "Delegado de Sector",
+            "Curador Taxonómico",
+            "Brigadista",
+            "Aliado Comunitario"
+          ]
+        },
         "isAdmin": { "type": "boolean" },
         "estadoAprobacion": { "type": "string", "enum": ["aprobado", "pendiente", "rechazado", "eliminado"] },
         "aprobadoPor": { "type": "string", "maxLength": 120 },
         "especialidadCurador": { "type": "string", "maxLength": 120 },
         "designadoPor": { "type": "string", "maxLength": 120 },
+        "notificaciones": { "type": "array" },
         "creadoEn": { "type": "string", "maxLength": 64 },
         "actualizadoEn": { "type": "string", "maxLength": 64 },
         "esBaseInicial": { "type": "boolean" }
@@ -230,6 +248,38 @@
         "estadoAprobacion",
         "creadoEn",
         "actualizadoEn"
+      ]
+    },
+    "EmergencyAlert": {
+      "title": "EmergencyAlert",
+      "description": "Alerta de emergencia geolocalizada emitida en campo por un brigadista o supervisor CBLS.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emisor": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "brigada": { "type": "string", "enum": ["Tarrazú", "Dota", "León Cortés", "Coordinador General", "Aliado Comunitario"] },
+        "rol": { "type": "string", "enum": ["admin", "coordinador", "delegado_sector", "curador", "brigadista"] },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "altitud": { "type": "integer" },
+        "precisionMetros": { "type": "integer" },
+        "nota": { "type": "string", "maxLength": 400 },
+        "estado": { "type": "string", "enum": ["activa", "atendida"] },
+        "atendidaPor": { "type": "string", "maxLength": 120 },
+        "fechaAtencion": { "type": "string", "maxLength": 64 },
+        "timestamp": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "id",
+        "emisor",
+        "brigada",
+        "rol",
+        "lat",
+        "lng",
+        "altitud",
+        "precisionMetros",
+        "estado",
+        "timestamp"
       ]
     }
   },
@@ -252,7 +302,11 @@
     },
     "/brigadistas/{brigadistaId}": {
       "schema": { "$ref": "#/entities/Brigadista" },
-      "description": "Padrón de brigadistas del Corredor Biológico Los Santos con brigada cantonal y control de aprobación."
+      "description": "Padrón de brigadistas del Corredor Biológico Los Santos con brigada cantonal, control de aprobación y notificaciones internas."
+    },
+    "/alertas/{alertaId}": {
+      "schema": { "$ref": "#/entities/EmergencyAlert" },
+      "description": "Alertas de emergencia en campo con ubicación GPS en tiempo real para Delegados de Sector, Coordinadores y Administrador."
     }
   }
 }

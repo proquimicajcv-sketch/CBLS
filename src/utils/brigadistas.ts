@@ -17,6 +17,8 @@ import { ASSIGNED_USER_CODES, isPersonalAdminCode } from './ecology';
 export const ROLES_CBLS = {
   ADMIN: 'admin',
   COORDINADOR: 'coordinador',
+  COORDINADOR_GRAL: 'coordinador',
+  DELEGADO_SECTOR: 'delegado_sector',
   CURADOR: 'curador',
   BRIGADISTA: 'brigadista',
   ALIADO: 'aliado',
@@ -94,6 +96,21 @@ export const PERMISOS_CBLS: Record<RolBrigadista, PermisosRolCBLS> = {
     puedeBorrarEspecies: true,
     puedeValidarAvistamientos: true,
     puedeVerPanelAdmin: true,
+    participaEnRanking: true,
+  },
+  [ROLES_CBLS.DELEGADO_SECTOR]: {
+    nivel: 65,
+    nivelJerarquia: 65,
+    etiqueta: 'Delegado de Sector',
+    etiquetaRol: 'Delegado de Sector',
+    puedeAprobarUsuarios: false,
+    puedeAsignarCurador: false,
+    puedeGestionarRoles: false,
+    puedeAgregarEspecies: false,
+    puedeEditarEspecies: false,
+    puedeBorrarEspecies: false,
+    puedeValidarAvistamientos: true, // Puede validar avistamientos y recibir alertas de emergencia de su sector
+    puedeVerPanelAdmin: false,
     participaEnRanking: true,
   },
   [ROLES_CBLS.CURADOR]: {
@@ -236,8 +253,20 @@ export function normalizeRolCBLS(
   if (cleanName === 'jorge c' || cleanRol === ROLES_CBLS.ADMIN || Boolean(isAdminFlag)) {
     return ROLES_CBLS.ADMIN;
   }
-  if (cleanName === 'eriks' || cleanRol === ROLES_CBLS.COORDINADOR) {
+  if (
+    cleanName === 'eriks' ||
+    cleanRol === ROLES_CBLS.COORDINADOR ||
+    cleanRol === 'coordinador_general' ||
+    cleanRol === 'coordinador general'
+  ) {
     return ROLES_CBLS.COORDINADOR;
+  }
+  if (
+    cleanRol === ROLES_CBLS.DELEGADO_SECTOR ||
+    cleanRol === 'delegado de sector' ||
+    cleanRol === 'delegado'
+  ) {
+    return ROLES_CBLS.DELEGADO_SECTOR;
   }
   if (cleanRol === ROLES_CBLS.CURADOR || cleanRol === 'curador taxonómico' || cleanRol === 'curador taxonomico') {
     return ROLES_CBLS.CURADOR;
@@ -362,6 +391,14 @@ export function normalizarUsuarioBrigadaCBLS(
       rol === ROLES_CBLS.CURADOR && typeof usuario.designadoPor === 'string' && usuario.designadoPor.trim()
         ? usuario.designadoPor.trim().slice(0, 120)
         : null,
+    notificaciones: Array.isArray(usuario.notificaciones)
+      ? usuario.notificaciones
+          .filter(
+            (n): n is NonNullable<BrigadistaProfile['notificaciones']>[number] =>
+              Boolean(n && typeof n.id === 'string' && typeof n.mensaje === 'string'),
+          )
+          .slice(0, 20)
+      : [],
     creadoEn: usuario.creadoEn || nowIso,
     actualizadoEn: usuario.actualizadoEn || nowIso,
     esBaseInicial: Boolean(usuario.esBaseInicial),
@@ -429,6 +466,7 @@ export function inicializarUsuariosConCoordinadorCBLS(
     aprobadoPor: existingErik?.aprobadoPor || 'Jorge C (Admin)',
     especialidadCurador: null,
     designadoPor: null,
+    notificaciones: existingErik?.notificaciones ?? [],
     creadoEn: existingErik?.creadoEn || baselineIso,
     actualizadoEn: existingErik?.actualizadoEn || baselineIso,
     esBaseInicial: true,

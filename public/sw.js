@@ -1,5 +1,6 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v37';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v38';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
+const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
 
 const CORE_STATIC_ASSETS = [
   '/',
@@ -191,6 +192,12 @@ async function networkFirstWithTimeout(request, timeoutMs) {
 }
 
 async function cacheFirstOrRevalidate(request) {
+  const speciesCache = await caches.open(SPECIES_IMAGE_CACHE);
+  const cachedSpecies = await speciesCache.match(request);
+  if (cachedSpecies) {
+    return cachedSpecies;
+  }
+
   const cache = await caches.open(CACHE_NAME);
   const cached = await cache.match(request);
 
@@ -231,11 +238,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Google Fonts & Same-Origin Static Assets (JS, CSS, SVG, PNG, JPG, JSON): Cache-First + Revalidate
+  // Google Fonts, Same-Origin Static Assets & Preloaded Offline Species Photos: Cache-First + Revalidate
   if (
     url.origin === self.location.origin ||
     url.origin === 'https://fonts.googleapis.com' ||
-    url.origin === 'https://fonts.gstatic.com'
+    url.origin === 'https://fonts.gstatic.com' ||
+    event.request.destination === 'image'
   ) {
     event.respondWith(cacheFirstOrRevalidate(event.request));
   }

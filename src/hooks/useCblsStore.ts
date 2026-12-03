@@ -19,12 +19,14 @@ import {
   sanitizeFirestoreId,
   toFirestoreBrigadistaPayload,
   toFirestoreChangeLogPayload,
+  toFirestoreEmergencyAlertPayload,
   toFirestoreSightingPayload,
   toFirestoreSpeciesPayload,
   toFirestoreSyncLogPayload,
   uploadSightingMediaCapture,
 } from '../firebase';
 import type {
+  AlertaEmergenciaCBLS,
   BrigadaCanton,
   BrigadistaProfile,
   ChangeLogAction,
@@ -32,11 +34,13 @@ import type {
   EstadoAprobacionBrigadista,
   HoldridgeZoneId,
   LocalMediaCapture,
+  NotificacionInternaCBLS,
   OfflineOutboxItem,
   SightingCanton,
   SightingEntry,
   SpeciesRecord,
   SyncBatchLog,
+  TipoNotificacionCBLS,
   UserSession,
 } from '../types/cbls';
 import {
@@ -85,6 +89,12 @@ import {
   generarNombreFotoTemporalCBLS,
   UNIDENTIFIED_SPECIES_ID,
 } from '../utils/expressPhoto';
+import {
+  agregarNotificacionCBLS,
+  puedeEmitirAlertaEmergenciaCBLS,
+  puedeSupervisarAlertasCBLS,
+  type UbicacionForzadaCBLS,
+} from '../utils/platformCore';
 import {
   computeDatasetChecksum,
   isPersonalAdminCode,
@@ -255,6 +265,16 @@ export function useCblsStore() {
   const [brigadistas, setBrigadistas] = useState<BrigadistaProfile[]>(() =>
     getInitialBaseBrigadistas(),
   );
+  const [emergencyAlerts, setEmergencyAlerts] = useState<AlertaEmergenciaCBLS[]>(() => {
+    try {
+      const raw = localStorage.getItem('cbls_alertas');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as AlertaEmergenciaCBLS[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [outboxItems, setOutboxItems] = useState<OfflineOutboxItem[]>([]);
   const [localMediaStats, setLocalMediaStats] = useState<{
     count: number;
@@ -748,6 +768,10 @@ export function useCblsStore() {
         ALIADO_COMUNITARIO_LABEL,
       ]),
     );
+    const alertasQuery = query(
+      collection(db, 'alertas'),
+      where('estado', 'in', ['activa', 'atendida']),
+    );
 
     const pendingCounts = { sp: 0, si: 0 };
     const updatePending = () => setPendingCloudWrites(pendingCounts.sp + pendingCounts.si);
@@ -929,6 +953,28 @@ export function useCblsStore() {
       },
     );
 
+    const unsubAlertas = onSnapshot(
+      alertasQuery,
+      (snapshot) => {
+        const cloudAlertas = snapshot.docs
+          .map((d) => d.data() as AlertaEmergenciaCBLS)
+          .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+        setEmergencyAlerts(cloudAlertas);
+        try {
+          localStorage.setItem('cbls_alertas', JSON.stringify(cloudAlertas.slice(0, 50)));
+        } catch {
+          // ignore localStorage quota errors
+        }
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'alertas');
+        } catch {
+          // keep local alerts available offline
+        }
+      },
+    );
+
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
@@ -938,6 +984,7 @@ export function useCblsStore() {
       unsubChangeLogs();
       unsubSyncLogs();
       unsubBrigadistas();
+      unsubAlertas();
     };
   }, [
     reloadFromIdb,
@@ -1329,7 +1376,19 @@ export function useCblsStore() {
           return { ok: false, error: 'No se encontró el usuario seleccionado.' };
         }
 
-        await persistBrigadistaProfile(target);
+        const targetWithNotif: BrigadistaProfile =
+          nuevoEstado === ESTADOS_APROBACION_CBLS.APROBADO
+            ? {
+                ...target,
+                notificaciones: agregarNotificacionCBLS(
+                  target.notificaciones,
+                  `Tu solicitud de Brigadista CBLS (${formatBrigadaLabel(target.brigada)}) fue aprobada por ${actorTag}. ¡Bienvenido al equipo!`,
+                  'rol',
+                ),
+              }
+            : target;
+
+        await persistBrigadistaProfile(targetWithNotif);
         await appendCloudChangeLog(
           'Gestionó brigadista',
           `${target.nombre} (${formatBrigadaLabel(target.brigada)})`,
@@ -3083,6 +3142,26 @@ export function useCblsStore() {
             hadTemporaryPhoto ? ' · Fotografía temporal eliminada para ahorrar espacio.' : '.'
           }`,
         );
+        // Notify observer internally about taxonomic verification
+        const obsKey = normalizeBrigadistaKey(existing.observer);
+        const obsProfile = brigadistasRef.current.find(
+          (u) =>
+            normalizeBrigadistaKey(u.nombre) === obsKey &&
+            u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
+        );
+        if (obsProfile) {
+          const notifText = `Tu avistamiento de ${sp?.commonName || payload.nombreComun || 'especie'} fue verificado por ${payload.validadoPor}. ¡Ya suma a tu rango!${payload.notaCurador ? ` Nota: ${payload.notaCurador}` : ''}`;
+          const updatedObs: BrigadistaProfile = {
+            ...obsProfile,
+            notificaciones: agregarNotificacionCBLS(
+              obsProfile.notificaciones,
+              notifText,
+              'validacion',
+            ),
+            actualizadoEn: nowIso,
+          };
+          void persistBrigadistaProfile(updatedObs);
+        }
         return { ok: true };
       } catch (err) {
         await enqueueOutbox({
@@ -3375,12 +3454,222 @@ export function useCblsStore() {
     [userSession],
   );
 
+  const currentUserProfile = useMemo(() => {
+    if (!userSession) return null;
+    const key = normalizeBrigadistaKey(userSession.observerName);
+    return (
+      brigadistas.find(
+        (u) =>
+          (userSession.userId && u.id === userSession.userId) ||
+          normalizeBrigadistaKey(u.nombre) === key,
+      ) ?? null
+    );
+  }, [brigadistas, userSession]);
+
+  const myNotifications: NotificacionInternaCBLS[] = useMemo(
+    () => currentUserProfile?.notificaciones ?? [],
+    [currentUserProfile],
+  );
+
+  const unreadNotificationsCount = useMemo(
+    () => myNotifications.filter((n) => !n.leido).length,
+    [myNotifications],
+  );
+
+  const activeEmergencyAlerts = useMemo(
+    () => emergencyAlerts.filter((a) => a.estado === 'activa'),
+    [emergencyAlerts],
+  );
+
+  const markMyNotificationsRead = useCallback(async () => {
+    if (!currentUserProfile) return;
+    const list = currentUserProfile.notificaciones ?? [];
+    if (!list.some((n) => !n.leido)) return;
+    const nowIso = new Date().toISOString();
+    const updated: BrigadistaProfile = {
+      ...currentUserProfile,
+      notificaciones: list.map((n) => ({ ...n, leido: true })),
+      actualizadoEn: nowIso,
+    };
+    await persistBrigadistaProfile(updated);
+  }, [currentUserProfile, persistBrigadistaProfile]);
+
+  const sendNotificationToUsers = useCallback(
+    async (
+      targets: BrigadistaProfile[],
+      mensaje: string,
+      tipo: TipoNotificacionCBLS = 'sistema',
+    ) => {
+      const nowIso = new Date().toISOString();
+      for (const target of targets) {
+        const updated: BrigadistaProfile = {
+          ...target,
+          notificaciones: agregarNotificacionCBLS(
+            target.notificaciones,
+            mensaje,
+            tipo,
+          ),
+          actualizadoEn: nowIso,
+        };
+        await persistBrigadistaProfile(updated);
+      }
+    },
+    [persistBrigadistaProfile],
+  );
+
+  const triggerEmergencyAlert = useCallback(
+    async (input: {
+      ubicacion: UbicacionForzadaCBLS;
+      nota?: string;
+    }): Promise<{ ok: boolean; alerta?: AlertaEmergenciaCBLS; error?: string }> => {
+      const session = userSessionRef.current;
+      if (!session || !puedeEmitirAlertaEmergenciaCBLS(session)) {
+        return {
+          ok: false,
+          error: 'Acceso denegado: debes iniciar sesión como Brigadista o supervisor para emitir alertas.',
+        };
+      }
+
+      const permisos = obtenerPermisosUsuarioCBLS(session);
+      const safeRol =
+        permisos.rol === ROLES_CBLS.ALIADO ? ROLES_CBLS.BRIGADISTA : permisos.rol;
+      const alertaId = `alerta_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const payload = toFirestoreEmergencyAlertPayload({
+        id: alertaId,
+        emisor: session.observerName,
+        brigada: session.brigada || 'Tarrazú',
+        rol: safeRol,
+        lat: input.ubicacion.lat,
+        lng: input.ubicacion.lng,
+        altitud: input.ubicacion.altitud,
+        precisionMetros: input.ubicacion.precisionMetros,
+        nota: input.nota?.trim() || undefined,
+        estado: 'activa',
+        timestamp: input.ubicacion.timestamp || new Date().toISOString(),
+      });
+
+      setEmergencyAlerts((prev) => {
+        const next = [payload, ...prev.filter((a) => a.id !== payload.id)];
+        try {
+          localStorage.setItem('cbls_alertas', JSON.stringify(next.slice(0, 50)));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+
+      const isOfflineNow = effectiveOffline || !navigator.onLine;
+      if (!isOfflineNow) {
+        try {
+          await setDoc(doc(db, 'alertas', payload.id), payload);
+        } catch {
+          // Keep saved locally and alert user
+        }
+      }
+
+      const coordStr = `${payload.lat.toFixed(5)}, ${payload.lng.toFixed(5)} (~${payload.precisionMetros} m)`;
+      await appendCloudChangeLog(
+        'Emitió alerta de emergencia',
+        `${payload.emisor} (${formatBrigadaLabel(payload.brigada)})`,
+        `${coordStr}${payload.nota ? ` · ${payload.nota}` : ''}`,
+        payload.emisor,
+      );
+
+      // Notify Admin, Coordinadores, and Delegados de Sector
+      const supervisors = brigadistasRef.current.filter((u) => {
+        if (u.estadoAprobacion !== ESTADOS_APROBACION_CBLS.APROBADO && !u.isAdmin) {
+          return false;
+        }
+        const r = normalizeRolCBLS(u.rol, u.nombre, u.isAdmin);
+        return (
+          r === ROLES_CBLS.ADMIN ||
+          r === ROLES_CBLS.COORDINADOR ||
+          r === ROLES_CBLS.DELEGADO_SECTOR
+        );
+      });
+      void sendNotificationToUsers(
+        supervisors,
+        `ALERTA SOS de ${payload.emisor} (${formatBrigadaLabel(payload.brigada)}) en ${coordStr}.${payload.nota ? ` Detalle: ${payload.nota}` : ''}`,
+        'emergencia',
+      );
+
+      setStatusMessage(
+        isOfflineNow
+          ? `Alerta de emergencia guardada localmente (${coordStr}). Se transmitirá al recuperar señal.`
+          : `Alerta de emergencia transmitida a Delegados de Sector, Coordinadores y Administrador (${coordStr}).`,
+      );
+      return { ok: true, alerta: payload };
+    },
+    [effectiveOffline, appendCloudChangeLog, sendNotificationToUsers],
+  );
+
+  const resolveEmergencyAlert = useCallback(
+    async (alertaId: string): Promise<{ ok: boolean; error?: string }> => {
+      const session = userSessionRef.current;
+      if (!session || !puedeSupervisarAlertasCBLS(session)) {
+        return {
+          ok: false,
+          error: 'Solo Delegados de Sector, Coordinadores o Administrador pueden marcar una alerta como atendida.',
+        };
+      }
+      const existing = emergencyAlerts.find((a) => a.id === alertaId);
+      if (!existing) {
+        return { ok: false, error: 'No se encontró la alerta seleccionada.' };
+      }
+
+      const nowIso = new Date().toISOString();
+      const updated = toFirestoreEmergencyAlertPayload({
+        ...existing,
+        estado: 'atendida',
+        atendidaPor: session.observerName,
+        fechaAtencion: nowIso,
+      });
+
+      setEmergencyAlerts((prev) => {
+        const next = prev.map((a) => (a.id === alertaId ? updated : a));
+        try {
+          localStorage.setItem('cbls_alertas', JSON.stringify(next.slice(0, 50)));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+
+      if (!effectiveOffline && navigator.onLine) {
+        try {
+          await setDoc(doc(db, 'alertas', updated.id), updated);
+        } catch {
+          // keep local state
+        }
+      }
+
+      await appendCloudChangeLog(
+        'Atendió alerta de emergencia',
+        `Alerta de ${existing.emisor} (${formatBrigadaLabel(existing.brigada)})`,
+        `Marcada como atendida por ${session.observerName}`,
+        session.observerName,
+      );
+      setStatusMessage(
+        `Alerta de emergencia de ${existing.emisor} marcada como atendida por ${session.observerName}.`,
+      );
+      return { ok: true };
+    },
+    [emergencyAlerts, effectiveOffline, appendCloudChangeLog],
+  );
+
   return {
     species,
     sightings,
     syncLogs,
     changeLogs,
     brigadistas,
+    emergencyAlerts,
+    activeEmergencyAlerts,
+    myNotifications,
+    unreadNotificationsCount,
+    markMyNotificationsRead,
+    triggerEmergencyAlert,
+    resolveEmergencyAlert,
     pendingBrigadistasCount,
     pendingValidationCount,
     outboxCount: outboxItems.length,

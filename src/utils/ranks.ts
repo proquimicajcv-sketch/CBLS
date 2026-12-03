@@ -9,6 +9,7 @@ import type {
 import {
   ALIADO_COMUNITARIO_LABEL,
   COORDINADOR_GENERAL_LABEL,
+  esAvistamientoVerificado,
   ESTADOS_APROBACION_CBLS,
   isGenericPlaceholderBrigadista,
   isValidBrigadaAsignacion,
@@ -231,6 +232,36 @@ export function countSightingsForObserver(
   }, 0);
 }
 
+/**
+ * REGLA ESTRICTA: Cuenta únicamente avistamientos con estado "verificado"
+ * para el cálculo oficial de los 13 rangos CBLS.
+ */
+export function countVerifiedSightingsForObserver(
+  sightings: SightingEntry[],
+  observerName?: string | null,
+): number {
+  if (!observerName) return 0;
+  const target = normalizeObserverName(observerName);
+  if (!target) return 0;
+  return sightings.reduce((acc, s) => {
+    if (normalizeObserverName(s.observer || '') !== target) return acc;
+    return esAvistamientoVerificado(s) ? acc + 1 : acc;
+  }, 0);
+}
+
+export function countPendingSightingsForObserver(
+  sightings: SightingEntry[],
+  observerName?: string | null,
+): number {
+  if (!observerName) return 0;
+  const target = normalizeObserverName(observerName);
+  if (!target) return 0;
+  return sightings.reduce((acc, s) => {
+    if (normalizeObserverName(s.observer || '') !== target) return acc;
+    return esAvistamientoVerificado(s) ? acc : acc + 1;
+  }, 0);
+}
+
 export interface BrigadistaLeaderboardEntry {
   key: string;
   userId?: string;
@@ -240,6 +271,9 @@ export interface BrigadistaLeaderboardEntry {
   especialidadCurador?: string | null;
   isAdmin: boolean;
   sightingsCount: number;
+  verifiedSightingsCount: number;
+  pendingSightingsCount: number;
+  bloqueadoPorRevision: boolean;
   individualsCount: number;
   distinctSpeciesCount: number;
   lastSightingIso: string | null;
@@ -287,6 +321,7 @@ export function buildBrigadistaLeaderboard(
       especialidadCurador?: string | null;
       isAdmin: boolean;
       sightingsCount: number;
+      verifiedSightingsCount: number;
       individualsCount: number;
       speciesIds: Set<string>;
       lastSightingIso: string | null;
@@ -319,6 +354,7 @@ export function buildBrigadistaLeaderboard(
               rol === ROLES_CBLS.CURADOR ? profile.especialidadCurador || 'General' : null,
             isAdmin: rol === ROLES_CBLS.ADMIN,
             sightingsCount: 0,
+            verifiedSightingsCount: 0,
             individualsCount: 0,
             speciesIds: new Set<string>(),
             lastSightingIso: null,
@@ -337,6 +373,7 @@ export function buildBrigadistaLeaderboard(
             especialidadCurador: null,
             isAdmin: profile.isAdmin,
             sightingsCount: 0,
+            verifiedSightingsCount: 0,
             individualsCount: 0,
             speciesIds: new Set<string>(),
             lastSightingIso: null,
@@ -361,9 +398,13 @@ export function buildBrigadistaLeaderboard(
 
     const existing = map.get(key);
     const iso = s.createdAt || s.observedDate || null;
+    const isVerified = esAvistamientoVerificado(s);
 
     if (existing) {
       existing.sightingsCount += 1;
+      if (isVerified) {
+        existing.verifiedSightingsCount += 1;
+      }
       existing.individualsCount += Math.max(0, Number(s.individualCount) || 0);
       if (s.speciesId && (validSpeciesIds.size === 0 || validSpeciesIds.has(s.speciesId))) {
         existing.speciesIds.add(s.speciesId);
@@ -408,6 +449,7 @@ export function buildBrigadistaLeaderboard(
             : null,
         isAdmin: resolvedRol === ROLES_CBLS.ADMIN,
         sightingsCount: 1,
+        verifiedSightingsCount: isVerified ? 1 : 0,
         individualsCount: Math.max(0, Number(s.individualCount) || 0),
         speciesIds: spSet,
         lastSightingIso: iso,
@@ -416,24 +458,37 @@ export function buildBrigadistaLeaderboard(
   });
 
   return Array.from(map.entries())
-    .map(([key, item]) => ({
-      key,
-      userId: item.userId,
-      name: item.name,
-      brigada: item.brigada,
-      rol: item.rol,
-      especialidadCurador: item.especialidadCurador,
-      isAdmin: item.isAdmin,
-      sightingsCount: item.sightingsCount,
-      individualsCount: item.individualsCount,
-      distinctSpeciesCount: item.speciesIds.size,
-      lastSightingIso: item.lastSightingIso,
-      progress: calcularRangoBrigadista(item.sightingsCount),
-    }))
+    .map(([key, item]) => {
+      const pendingSightingsCount = Math.max(
+        0,
+        item.sightingsCount - item.verifiedSightingsCount,
+      );
+      return {
+        key,
+        userId: item.userId,
+        name: item.name,
+        brigada: item.brigada,
+        rol: item.rol,
+        especialidadCurador: item.especialidadCurador,
+        isAdmin: item.isAdmin,
+        sightingsCount: item.sightingsCount,
+        verifiedSightingsCount: item.verifiedSightingsCount,
+        pendingSightingsCount,
+        bloqueadoPorRevision: pendingSightingsCount > 0,
+        individualsCount: item.individualsCount,
+        distinctSpeciesCount: item.speciesIds.size,
+        lastSightingIso: item.lastSightingIso,
+        // REGLA ESTRICTA: Solo los avistamientos verificados suman al rango oficial
+        progress: calcularRangoBrigadista(item.verifiedSightingsCount),
+      };
+    })
     .filter((entry) =>
       brigadaFilter === 'Todas' ? true : entry.brigada === brigadaFilter,
     )
     .sort((a, b) => {
+      if (b.verifiedSightingsCount !== a.verifiedSightingsCount) {
+        return b.verifiedSightingsCount - a.verifiedSightingsCount;
+      }
       if (b.sightingsCount !== a.sightingsCount) {
         return b.sightingsCount - a.sightingsCount;
       }

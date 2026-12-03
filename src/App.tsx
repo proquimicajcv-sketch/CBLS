@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   BarChart3,
+  Bell,
   BookOpen,
   Compass,
   Database,
@@ -9,6 +10,7 @@ import {
   Layers,
   Microscope,
   Plus,
+  ShieldAlert,
   UserCheck,
   Users,
   Wifi,
@@ -23,6 +25,11 @@ import { CollectionModule } from './components/CollectionModule';
 import { CurationModule } from './components/CurationModule';
 import { DashboardModule } from './components/DashboardModule';
 import { EditCoordinatesModal } from './components/EditCoordinatesModal';
+import {
+  ActiveEmergencyBanner,
+  EmergencyAlertModal,
+  NotificationsModal,
+} from './components/EmergencyAndNotificationsUI';
 import { ExpressSightingModal } from './components/ExpressSightingModal';
 import { GisMapModule } from './components/GisMapModule';
 import { ModuleWildlifeBanner } from './components/ModuleWildlifeBanner';
@@ -58,6 +65,10 @@ import {
   normalizarAltitudCBLS,
   setPuntoMapaActualCBLS,
 } from './utils/mapPointSync';
+import {
+  puedeEmitirAlertaEmergenciaCBLS,
+  puedeSupervisarAlertasCBLS,
+} from './utils/platformCore';
 import {
   calcularRangoBrigadista,
   countSightingsForObserver,
@@ -100,6 +111,9 @@ export default function App() {
   const [userSessionModalOpen, setUserSessionModalOpen] = useState<boolean>(
     () => !store.userSession,
   );
+  const [emergencyModalOpen, setEmergencyModalOpen] = useState<boolean>(false);
+  const [notificationsModalOpen, setNotificationsModalOpen] =
+    useState<boolean>(false);
 
   // View Mode: Brigadista (full) vs Comunidad / Explorar (simplified)
   const [viewMode, setViewMode] = useState<'brigadista' | 'comunidad'>(() => {
@@ -492,6 +506,14 @@ export default function App() {
           canCancel={Boolean(store.userSession)}
         />
 
+        {/* Active Real-Time Emergency Supervision Banner (Admin, Coordinadores, Delegados de Sector) */}
+        <ActiveEmergencyBanner
+          alerts={store.activeEmergencyAlerts}
+          canSupervise={puedeSupervisarAlertasCBLS(store.userSession)}
+          onResolve={store.resolveEmergencyAlert}
+          onOpenMap={() => setActiveModule('mapa')}
+        />
+
         {/* Compact Institutional Header for non-portada modules */}
         {activeModule !== 'portada' && (
           <header className="sticky top-0 z-30 border-b border-border bg-[#04110B]/92 backdrop-blur-md">
@@ -564,6 +586,12 @@ export default function App() {
                         · Coord.
                       </span>
                     )}
+                  {store.userPermissions.rol === ROLES_CBLS.DELEGADO_SECTOR &&
+                    viewMode === 'brigadista' && (
+                      <span className="font-mono font-semibold text-sky-300">
+                        · Delegado
+                      </span>
+                    )}
                   {store.userPermissions.rol === ROLES_CBLS.CURADOR &&
                     viewMode === 'brigadista' && (
                       <span className="font-mono font-semibold text-emerald-300">
@@ -581,6 +609,36 @@ export default function App() {
                       </span>
                     )}
                 </button>
+
+                {store.userSession && (
+                  <button
+                    type="button"
+                    onClick={() => setNotificationsModalOpen(true)}
+                    title="Centro de Notificaciones CBLS"
+                    aria-label="Abrir notificaciones"
+                    className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-[#061810] text-emerald-200 hover:border-primary/50 hover:text-white"
+                  >
+                    <Bell className="h-4 w-4" />
+                    {store.unreadNotificationsCount > 0 && (
+                      <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 font-mono text-[10px] font-bold text-[#05100c]">
+                        {store.unreadNotificationsCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {puedeEmitirAlertaEmergenciaCBLS(store.userSession) &&
+                  viewMode === 'brigadista' && (
+                    <button
+                      type="button"
+                      onClick={() => setEmergencyModalOpen(true)}
+                      title="Emitir Alerta de Emergencia GPS (SOS)"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-coral/60 bg-coral/15 px-3 text-xs font-bold text-coral transition hover:bg-coral/25"
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      <span>SOS</span>
+                    </button>
+                  )}
 
                 {store.userPermissions.puedeValidarAvistamientos &&
                   viewMode === 'brigadista' && (
@@ -784,6 +842,9 @@ export default function App() {
                 setQuickTourOpen(true);
               }}
               onRequestUserSession={() => setUserSessionModalOpen(true)}
+              unreadNotificationsCount={store.unreadNotificationsCount}
+              onOpenNotifications={() => setNotificationsModalOpen(true)}
+              onOpenEmergencyAlert={() => setEmergencyModalOpen(true)}
               onNavigate={setActiveModule}
               onOpenSpeciesDetail={handleOpenSpeciesDetail}
               onOpenNewSpecies={handleOpenNewSpecies}
@@ -1053,6 +1114,24 @@ export default function App() {
             setPendingDelete(null);
             current?.resolve(false);
           }}
+        />
+        {/* Emergency Alert Modal (SOS with Forced High-Accuracy GPS) */}
+        <EmergencyAlertModal
+          open={emergencyModalOpen}
+          currentUser={store.userSession}
+          onClose={() => setEmergencyModalOpen(false)}
+          onTrigger={store.triggerEmergencyAlert}
+        />
+
+        {/* Internal Notifications & Emergency Supervision Modal */}
+        <NotificationsModal
+          open={notificationsModalOpen}
+          notifications={store.myNotifications}
+          emergencyAlerts={store.emergencyAlerts}
+          canSuperviseAlerts={puedeSupervisarAlertasCBLS(store.userSession)}
+          onMarkAllRead={store.markMyNotificationsRead}
+          onResolveAlert={store.resolveEmergencyAlert}
+          onClose={() => setNotificationsModalOpen(false)}
         />
       </div>
     </MotionConfig>

@@ -154,11 +154,38 @@ export type EstadoAprobacionBrigadista =
 export type RolBrigadista =
   | 'admin'
   | 'coordinador'
+  | 'delegado_sector'
   | 'curador'
   | 'brigadista'
   | 'aliado';
 
 export type EstadoValidacionAvistamiento = 'pendiente_revision' | 'verificado';
+
+export type TipoNotificacionCBLS = 'validacion' | 'emergencia' | 'rol' | 'sistema';
+
+export interface NotificacionInternaCBLS {
+  id: string;
+  mensaje: string;
+  tipo?: TipoNotificacionCBLS;
+  leido: boolean;
+  fecha: string;
+}
+
+export interface AlertaEmergenciaCBLS {
+  id: string;
+  emisor: string;
+  brigada: BrigadaAsignacion;
+  rol: Exclude<RolBrigadista, 'aliado'>;
+  lat: number;
+  lng: number;
+  altitud: number;
+  precisionMetros: number;
+  nota?: string;
+  estado: 'activa' | 'atendida';
+  atendidaPor?: string;
+  fechaAtencion?: string;
+  timestamp: string;
+}
 
 export interface BrigadistaProfile {
   id: string;
@@ -171,6 +198,7 @@ export interface BrigadistaProfile {
   aprobadoPor?: string | null;
   especialidadCurador?: string | null;
   designadoPor?: string | null;
+  notificaciones?: NotificacionInternaCBLS[];
   creadoEn: string;
   actualizadoEn: string;
   esBaseInicial?: boolean;
@@ -299,7 +327,9 @@ export type ChangeLogAction =
   | 'Reinició base'
   | 'Gestionó brigadista'
   | 'Editó perfil'
-  | 'Eliminó brigadista';
+  | 'Eliminó brigadista'
+  | 'Emitió alerta de emergencia'
+  | 'Atendió alerta de emergencia';
 
 export interface ChangeLogEntry {
   id: string;

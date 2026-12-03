@@ -215,7 +215,7 @@ service cloud.firestore {
         && (!('mortality' in data) || isValidMortality(data.mortality))
         && (!('canton' in data) || (data.canton in ['Tarrazú', 'Dota', 'León Cortés Castro', 'Zona de amortiguamiento']))
         && (!('brigadaUsuario' in data) || (data.brigadaUsuario in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General', 'Aliado Comunitario']))
-        && (!('rolObservador' in data) || (data.rolObservador in ['admin', 'coordinador', 'curador', 'brigadista', 'aliado']))
+        && (!('rolObservador' in data) || (data.rolObservador in ['admin', 'coordinador', 'delegado_sector', 'curador', 'brigadista', 'aliado']))
         && (!('estadoValidacion' in data) || (data.estadoValidacion in ['pendiente_revision', 'verificado']))
         && (!('validadoPor' in data) || (data.validadoPor is string && data.validadoPor.size() <= 120))
         && (!('rolValidador' in data) || (data.rolValidador is string && data.rolValidador.size() <= 64))
@@ -283,6 +283,17 @@ service cloud.firestore {
         && data.deviceProfile is string && data.deviceProfile.size() >= 1 && data.deviceProfile.size() <= 120;
     }
 
+    function isValidNotificationItem(n) {
+      return n is map
+        && n.keys().hasAll(['id', 'mensaje', 'leido', 'fecha'])
+        && n.keys().hasOnly(['id', 'mensaje', 'tipo', 'leido', 'fecha'])
+        && isValidId(n.id)
+        && n.mensaje is string && n.mensaje.size() >= 1 && n.mensaje.size() <= 400
+        && (!('tipo' in n) || (n.tipo in ['validacion', 'emergencia', 'rol', 'sistema']))
+        && n.leido is bool
+        && n.fecha is string && n.fecha.size() <= 64;
+    }
+
     function isValidBrigadista(data) {
       return data.keys().hasAll([
           'id',
@@ -306,6 +317,7 @@ service cloud.firestore {
           'aprobadoPor',
           'especialidadCurador',
           'designadoPor',
+          'notificaciones',
           'creadoEn',
           'actualizadoEn',
           'esBaseInicial'
@@ -314,15 +326,63 @@ service cloud.firestore {
         && data.nombre is string && data.nombre.size() >= 3 && data.nombre.size() <= 80
         && data.brigada in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General', 'Aliado Comunitario']
         && data.pin is string && data.pin.size() == 4 && data.pin.matches('^[0-9]{4}$')
-        && data.rol in ['admin', 'coordinador', 'curador', 'brigadista', 'aliado', 'Admin', 'Coordinador', 'Curador Taxonómico', 'Brigadista', 'Aliado Comunitario']
+        && data.rol in ['admin', 'coordinador', 'coordinador_general', 'delegado_sector', 'curador', 'brigadista', 'aliado', 'Admin', 'Coordinador', 'Delegado de Sector', 'Curador Taxonómico', 'Brigadista', 'Aliado Comunitario']
         && data.isAdmin is bool
         && data.estadoAprobacion in ['aprobado', 'pendiente', 'rechazado', 'eliminado']
         && (!('aprobadoPor' in data) || (data.aprobadoPor is string && data.aprobadoPor.size() <= 120))
         && (!('especialidadCurador' in data) || (data.especialidadCurador is string && data.especialidadCurador.size() <= 120))
         && (!('designadoPor' in data) || (data.designadoPor is string && data.designadoPor.size() <= 120))
+        && (!('notificaciones' in data) || (
+          data.notificaciones is list
+          && data.notificaciones.size() <= 20
+          && (data.notificaciones.size() == 0 || isValidNotificationItem(data.notificaciones[0]))
+        ))
         && data.creadoEn is string && data.creadoEn.size() <= 64
         && data.actualizadoEn is string && data.actualizadoEn.size() <= 64
         && (!('esBaseInicial' in data) || data.esBaseInicial is bool);
+    }
+
+    function isValidEmergencyAlert(data) {
+      return data.keys().hasAll([
+          'id',
+          'emisor',
+          'brigada',
+          'rol',
+          'lat',
+          'lng',
+          'altitud',
+          'precisionMetros',
+          'estado',
+          'timestamp'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'emisor',
+          'brigada',
+          'rol',
+          'lat',
+          'lng',
+          'altitud',
+          'precisionMetros',
+          'nota',
+          'estado',
+          'atendidaPor',
+          'fechaAtencion',
+          'timestamp'
+        ])
+        && isValidId(data.id)
+        && data.emisor is string && data.emisor.size() >= 1 && data.emisor.size() <= 120
+        && data.brigada in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General', 'Aliado Comunitario']
+        && data.rol in ['admin', 'coordinador', 'delegado_sector', 'curador', 'brigadista']
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.altitud is int && data.altitud >= -500 && data.altitud <= 6000
+        && data.precisionMetros is int && data.precisionMetros >= 0 && data.precisionMetros <= 50000
+        && (!('nota' in data) || (data.nota is string && data.nota.size() <= 400))
+        && data.estado in ['activa', 'atendida']
+        && (!('atendidaPor' in data) || (data.atendidaPor is string && data.atendidaPor.size() <= 120))
+        && (!('fechaAtencion' in data) || (data.fechaAtencion is string && data.fechaAtencion.size() <= 64))
+        && data.timestamp is string && data.timestamp.size() <= 64;
     }
 
     match /test/connection {
@@ -473,7 +533,7 @@ service cloud.firestore {
         && incoming().creadoEn == existing().creadoEn
         && incoming().isAdmin == existing().isAdmin
         && ((existing().isAdmin == true && incoming().rol == existing().rol)
-          || (existing().isAdmin == false && incoming().rol in ['brigadista', 'curador', 'coordinador', 'aliado']))
+          || (existing().isAdmin == false && incoming().rol in ['brigadista', 'curador', 'delegado_sector', 'coordinador', 'aliado']))
         && (incoming().estadoAprobacion != 'eliminado'
           || (existing().isAdmin == false && !(existing().rol in ['admin', 'coordinador', 'Admin', 'Coordinador'])))
         && isValidBrigadista(incoming())
@@ -486,11 +546,34 @@ service cloud.firestore {
           'aprobadoPor',
           'especialidadCurador',
           'designadoPor',
+          'notificaciones',
           'actualizadoEn'
         ]);
       allow delete: if isValidId(brigadistaId)
         && existing().isAdmin == false
         && !(existing().rol in ['admin', 'coordinador', 'Admin', 'Coordinador']);
+    }
+
+    match /alertas/{alertaId} {
+      allow get: if isValidId(alertaId);
+      allow list: if resource.data.estado in ['activa', 'atendida'];
+      allow create: if isValidId(alertaId)
+        && incoming().id == alertaId
+        && incoming().estado == 'activa'
+        && isValidEmergencyAlert(incoming());
+      allow update: if isValidId(alertaId)
+        && incoming().id == existing().id
+        && incoming().emisor == existing().emisor
+        && incoming().timestamp == existing().timestamp
+        && existing().estado == 'activa'
+        && incoming().estado == 'atendida'
+        && isValidEmergencyAlert(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'estado',
+          'atendidaPor',
+          'fechaAtencion'
+        ]);
+      allow delete: if false;
     }
   }
 }
