@@ -5,6 +5,7 @@ import {
   disableNetwork,
   doc,
   enableNetwork,
+  getDocsFromServer,
   onSnapshot,
   query,
   setDoc,
@@ -14,6 +15,7 @@ import {
 import {
   db,
   deleteSightingStoragePhotoIfOwned,
+  formatFirebaseSyncError,
   handleFirestoreError,
   OperationType,
   sanitizeFirestoreId,
@@ -40,6 +42,7 @@ import type {
   SightingEntry,
   SpeciesRecord,
   SyncBatchLog,
+  SyncDiagnosticSummary,
   TipoNotificacionCBLS,
   UserSession,
 } from '../types/cbls';
@@ -124,7 +127,9 @@ import {
   idbSaveMediaCapture,
   idbSaveSighting,
   idbSaveSpecies,
+  idbUpdateMediaSyncStatus,
   idbUpdateMediaUploadedUrl,
+  idbUpdateOutboxItem,
 } from '../utils/indexedDb';
 
 const SESSION_STORAGE_KEY = 'cbls_active_observer_session';
@@ -281,6 +286,11 @@ export function useCblsStore() {
     count: number;
     totalBytes: number;
   }>({ count: 0, totalBytes: 0 });
+  const [pendingMediaCaptures, setPendingMediaCaptures] = useState<
+    LocalMediaCapture[]
+  >([]);
+  const [lastSyncDiagnostic, setLastSyncDiagnostic] =
+    useState<SyncDiagnosticSummary | null>(null);
   const [isAutoSyncing, setIsAutoSyncing] = useState<boolean>(false);
 
   const [offlineAutonomousMode, setOfflineAutonomousMode] = useState<boolean>(false);
@@ -372,7 +382,8 @@ export function useCblsStore() {
   const offlineAutonomousRef = useRef(offlineAutonomousMode);
   offlineAutonomousRef.current = offlineAutonomousMode;
 
-  const syncInFlightRef = useRef<Promise<number> | null>(null);
+  const syncInFlightRef = useRef<Promise<SyncDiagnosticSummary> | null>(null);
+  const lastServerCatalogSyncRef = useRef<number>(0);
   const migrationRanRef = useRef(false);
   const cleanedVerifiedPhotosRef = useRef<Set<string>>(new Set());
   const idbMirrorReadyRef = useRef(false);
@@ -394,6 +405,10 @@ export function useCblsStore() {
         count: allMedia.length,
         totalBytes: allMedia.reduce((acc, m) => acc + (m.sizeBytes || 0), 0),
       });
+      const pending = allMedia
+        .filter((m) => !m.uploadedUrl)
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      setPendingMediaCaptures(pending);
     } catch {
       // ignore
     }
@@ -420,6 +435,11 @@ export function useCblsStore() {
           count: mediaList.length,
           totalBytes: mediaList.reduce((acc, m) => acc + (m.sizeBytes || 0), 0),
         });
+        setPendingMediaCaptures(
+          mediaList
+            .filter((m) => !m.uploadedUrl)
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')),
+        );
 
         const cleanSi = siList.filter(
           (s) => s.microhabitat !== 'Registro primario al catalogar la especie',
@@ -455,32 +475,169 @@ export function useCblsStore() {
     [],
   );
 
-  // Automatic synchronization function: uploads offline outbox & captured media to Firebase
+  // Force-fetch live species & sightings directly from Firestore server
+  // so iOS Safari PWAs never stay pinned to an older persistentLocalCache snapshot.
+  const refreshCatalogFromServer = useCallback(
+    async (force = false): Promise<{ speciesCount: number; sightingsCount: number } | null> => {
+      if (offlineAutonomousRef.current || !navigator.onLine) return null;
+      const now = Date.now();
+      if (!force && now - lastServerCatalogSyncRef.current < 30_000) {
+        return null;
+      }
+      lastServerCatalogSyncRef.current = now;
+
+      try {
+        await enableNetwork(db).catch(() => undefined);
+        const speciesQuery = query(
+          collection(db, 'species'),
+          where('isSample', '==', true),
+        );
+        const sightingsQuery = query(
+          collection(db, 'sightings'),
+          where('individualCount', '>=', 1),
+        );
+
+        const [spSnap, siSnap] = await Promise.all([
+          getDocsFromServer(speciesQuery),
+          getDocsFromServer(sightingsQuery),
+        ]);
+
+        const cloudSpecies = spSnap.docs.map((d) => ({
+          ...(d.data() as SpeciesRecord),
+          isSample: true,
+          synced: true,
+        }));
+        const cloudSightings = siSnap.docs
+          .map((d) => {
+            const data = d.data() as SightingEntry;
+            const isPorId =
+              data.esPorIdentificar === true ||
+              data.speciesId === UNIDENTIFIED_SPECIES_ID;
+            return {
+              ...data,
+              especieId: isPorId ? null : data.speciesId,
+              synced: true,
+            };
+          })
+          .filter((s) => s.microhabitat !== 'Registro primario al catalogar la especie');
+
+        const mergedSp = mergePendingSpecies(cloudSpecies, outboxRef.current);
+        const mergedSi = mergePendingSightings(cloudSightings, outboxRef.current);
+
+        setSpecies(mergedSp);
+        setSightings(mergedSi);
+        setCloudConnected(true);
+        setLastSavedIso(new Date().toISOString());
+        syncIdbMirror({ species: mergedSp, sightings: mergedSi });
+
+        return {
+          speciesCount: mergedSp.length,
+          sightingsCount: mergedSi.length,
+        };
+      } catch (err) {
+        console.warn('No se pudo refrescar el catálogo desde el servidor:', err);
+        return null;
+      }
+    },
+    [syncIdbMirror],
+  );
+
+  // Uploads a single LocalMediaCapture with compression/size check and records exact Firebase error in IndexedDB
+  const uploadSingleMediaWithTracking = useCallback(
+    async (
+      capture: LocalMediaCapture,
+    ): Promise<{ ok: boolean; url?: string; errorCode?: string; errorMessage?: string }> => {
+      const result = await uploadSightingMediaCapture(capture);
+      if (result.ok && result.url) {
+        if (result.updatedCapture) {
+          await idbUpdateMediaSyncStatus(capture.id, {
+            blob: result.updatedCapture.blob,
+            mimeType: result.updatedCapture.mimeType,
+            sizeBytes: result.updatedCapture.sizeBytes,
+            uploadedUrl: result.url,
+          });
+        } else {
+          await idbUpdateMediaUploadedUrl(capture.id, result.url);
+        }
+        return { ok: true, url: result.url };
+      }
+
+      const errorCode = result.errorCode || 'sync-error';
+      const errorMessage =
+        result.errorMessage || `No se pudo subir "${capture.fileName}".`;
+
+      await idbUpdateMediaSyncStatus(capture.id, {
+        ...(result.updatedCapture
+          ? {
+              blob: result.updatedCapture.blob,
+              mimeType: result.updatedCapture.mimeType,
+              sizeBytes: result.updatedCapture.sizeBytes,
+            }
+          : {}),
+        errorCode,
+        lastError: errorMessage,
+        retries: (capture.retries || 0) + 1,
+        lastAttemptAt: new Date().toISOString(),
+      }).catch(() => undefined);
+
+      return { ok: false, errorCode, errorMessage };
+    },
+    [],
+  );
+
+  // Automatic sequential synchronization: record-by-record AND file-by-file with isolated try/catch
   const syncOfflineOutboxToFirebase = useCallback(
-    async (options?: { silentIfEmpty?: boolean }): Promise<number> => {
+    async (options?: { silentIfEmpty?: boolean }): Promise<SyncDiagnosticSummary> => {
+      const emptySummary: SyncDiagnosticSummary = {
+        syncedRecords: 0,
+        failedRecords: 0,
+        syncedMedia: 0,
+        failedMedia: 0,
+        timestamp: new Date().toISOString(),
+      };
+
       if (offlineAutonomousRef.current || !navigator.onLine) {
-        return 0;
+        return emptySummary;
       }
 
       if (syncInFlightRef.current) {
         return syncInFlightRef.current;
       }
 
-      const task = (async () => {
-        const queue = await idbGetAllOutboxItems();
-        if (queue.length === 0) {
+      const task = (async (): Promise<SyncDiagnosticSummary> => {
+        const [queue, allCapturesBefore] = await Promise.all([
+          idbGetAllOutboxItems(),
+          idbGetAllMediaCaptures().catch(() => [] as LocalMediaCapture[]),
+        ]);
+        const pendingCapturesBefore = allCapturesBefore.filter((c) => !c.uploadedUrl);
+
+        if (queue.length === 0 && pendingCapturesBefore.length === 0) {
           outboxRef.current = [];
           setOutboxItems([]);
-          return 0;
+          setPendingMediaCaptures([]);
+          return emptySummary;
         }
 
         setIsAutoSyncing(true);
-        let syncedCount = 0;
+        let syncedRecords = 0;
+        let failedRecords = 0;
+        let syncedMedia = 0;
+        let failedMedia = 0;
+        let firstErrorCode: string | undefined;
+        let firstErrorMessage: string | undefined;
+        const attemptedMediaIds = new Set<string>();
+
+        const recordError = (code?: string, message?: string) => {
+          if (!firstErrorMessage && message) {
+            firstErrorCode = code || 'sync-error';
+            firstErrorMessage = message;
+          }
+        };
 
         try {
           await enableNetwork(db).catch(() => undefined);
 
-          // Respect dependency order: brigadistas -> species upserts -> sightings -> updates -> deletes -> changelogs
+          // Phase A: Sequential Outbox sync (brigadistas -> species -> sightings -> updates -> deletes -> changelogs)
           const orderWeight: Record<OfflineOutboxItem['kind'], number> = {
             brigadista_upsert: 0,
             species_upsert: 1,
@@ -509,42 +666,60 @@ export function useCblsStore() {
                 await setDoc(doc(db, 'species', cleanSp.id), cleanSp);
                 await idbSaveSpecies({ ...cleanSp, synced: true });
                 await idbRemoveOutboxItem(item.id);
-                syncedCount += 1;
+                syncedRecords += 1;
               } else if (item.kind === 'sighting_create' || item.kind === 'sighting_update') {
                 const rawSi = item.payload as SightingEntry;
                 let nextPhotoUrl = rawSi.photoUrl;
                 let nextVideoUrl = rawSi.videoUrl;
                 let nextAudioUrl = rawSi.audioUrl;
 
-                // Try uploading offline-captured photo/video/audio Blobs to Firebase Storage if available
-                if (rawSi.localPhotoId && !nextPhotoUrl) {
-                  const cap = await idbGetMediaCapture(rawSi.localPhotoId);
-                  if (cap) {
-                    const url = await uploadSightingMediaCapture(cap);
-                    if (url) {
+                // Upload each attached media file in its own try/catch so a slow/failed file never blocks the sighting
+                const mediaSlots: Array<{
+                  localId?: string;
+                  currentUrl?: string;
+                  apply: (url: string) => void;
+                }> = [
+                  {
+                    localId: rawSi.localPhotoId,
+                    currentUrl: nextPhotoUrl,
+                    apply: (url) => {
                       nextPhotoUrl = url;
-                      await idbUpdateMediaUploadedUrl(cap.id, url);
-                    }
-                  }
-                }
-                if (rawSi.localVideoId && !nextVideoUrl) {
-                  const cap = await idbGetMediaCapture(rawSi.localVideoId);
-                  if (cap) {
-                    const url = await uploadSightingMediaCapture(cap);
-                    if (url) {
+                    },
+                  },
+                  {
+                    localId: rawSi.localVideoId,
+                    currentUrl: nextVideoUrl,
+                    apply: (url) => {
                       nextVideoUrl = url;
-                      await idbUpdateMediaUploadedUrl(cap.id, url);
-                    }
-                  }
-                }
-                if (rawSi.localAudioId && !nextAudioUrl) {
-                  const cap = await idbGetMediaCapture(rawSi.localAudioId);
-                  if (cap) {
-                    const url = await uploadSightingMediaCapture(cap);
-                    if (url) {
+                    },
+                  },
+                  {
+                    localId: rawSi.localAudioId,
+                    currentUrl: nextAudioUrl,
+                    apply: (url) => {
                       nextAudioUrl = url;
-                      await idbUpdateMediaUploadedUrl(cap.id, url);
+                    },
+                  },
+                ];
+
+                for (const slot of mediaSlots) {
+                  if (!slot.localId || slot.currentUrl) continue;
+                  attemptedMediaIds.add(slot.localId);
+                  try {
+                    const cap = await idbGetMediaCapture(slot.localId);
+                    if (!cap) continue;
+                    const uploadRes = await uploadSingleMediaWithTracking(cap);
+                    if (uploadRes.ok && uploadRes.url) {
+                      slot.apply(uploadRes.url);
+                      syncedMedia += 1;
+                    } else {
+                      failedMedia += 1;
+                      recordError(uploadRes.errorCode, uploadRes.errorMessage);
                     }
+                  } catch (mediaErr) {
+                    const formatted = formatFirebaseSyncError(mediaErr);
+                    failedMedia += 1;
+                    recordError(formatted.code, formatted.message);
                   }
                 }
 
@@ -557,51 +732,124 @@ export function useCblsStore() {
                 await setDoc(doc(db, 'sightings', cleanSi.id), cleanSi);
                 await idbSaveSighting({ ...cleanSi, synced: true });
                 await idbRemoveOutboxItem(item.id);
-                syncedCount += 1;
+                syncedRecords += 1;
               } else if (item.kind === 'sighting_delete') {
                 const target = item.payload as { sightingId: string };
                 await deleteDoc(doc(db, 'sightings', target.sightingId));
                 await idbRemoveOutboxItem(item.id);
-                syncedCount += 1;
+                syncedRecords += 1;
               } else if (item.kind === 'species_delete') {
                 const target = item.payload as {
                   speciesId: string;
                   sightingIds: string[];
                 };
-                const batch = writeBatch(db);
-                batch.delete(doc(db, 'species', target.speciesId));
-                (target.sightingIds || []).forEach((sid) => {
-                  batch.delete(doc(db, 'sightings', sid));
-                });
-                await batch.commit();
+                // Sequential deletes instead of an all-or-nothing batch
+                for (const sid of target.sightingIds || []) {
+                  try {
+                    await deleteDoc(doc(db, 'sightings', sid));
+                  } catch (delErr) {
+                    console.warn('No se pudo eliminar avistamiento asociado:', sid, delErr);
+                  }
+                }
+                await deleteDoc(doc(db, 'species', target.speciesId));
                 await idbRemoveOutboxItem(item.id);
-                syncedCount += 1;
+                syncedRecords += 1;
               } else if (item.kind === 'changelog_create') {
                 const rawCh = item.payload as ChangeLogEntry;
                 const cleanCh = toFirestoreChangeLogPayload(rawCh);
                 await setDoc(doc(db, 'changelogs', cleanCh.id), cleanCh);
                 await idbSaveChangeLog(cleanCh);
                 await idbRemoveOutboxItem(item.id);
-                syncedCount += 1;
+                syncedRecords += 1;
               } else if (item.kind === 'brigadista_upsert') {
                 const rawBr = item.payload as BrigadistaProfile;
                 const cleanBr = toFirestoreBrigadistaPayload(rawBr);
                 await setDoc(doc(db, 'brigadistas', cleanBr.id), cleanBr);
                 await idbSaveBrigadista(cleanBr);
                 await idbRemoveOutboxItem(item.id);
-                syncedCount += 1;
+                syncedRecords += 1;
               }
             } catch (err) {
-              console.warn('Reintento pendiente para item offline:', item.id, err);
-              // Keep item in outbox so next online cycle retries cleanly
+              const formatted = formatFirebaseSyncError(err);
+              console.warn('Reintento pendiente para item offline:', item.id, formatted);
+              failedRecords += 1;
+              recordError(formatted.code, formatted.message);
+              await idbUpdateOutboxItem({
+                ...item,
+                retries: (item.retries || 0) + 1,
+                lastError: formatted.message,
+              }).catch(() => undefined);
             }
           }
 
-          const remaining = await idbGetAllOutboxItems();
-          outboxRef.current = remaining;
-          setOutboxItems(remaining);
+          // Phase B: Sequential retry of standalone local media captures not yet uploaded to Storage
+          const freshCaptures = await idbGetAllMediaCaptures().catch(
+            () => [] as LocalMediaCapture[],
+          );
+          const remainingPendingMedia = freshCaptures.filter(
+            (c) => !c.uploadedUrl && !attemptedMediaIds.has(c.id),
+          );
 
-          if (syncedCount > 0) {
+          if (remainingPendingMedia.length > 0) {
+            const knownSightings = new Map<string, SightingEntry>();
+            for (const si of latestDataRef.current.sightings) {
+              knownSightings.set(si.id, si);
+            }
+            if (knownSightings.size === 0) {
+              const idbSightings = await idbGetAllSightings().catch(() => []);
+              for (const si of idbSightings) {
+                knownSightings.set(si.id, si);
+              }
+            }
+
+            for (const cap of remainingPendingMedia) {
+              if (!navigator.onLine || offlineAutonomousRef.current) break;
+
+              try {
+                const uploadRes = await uploadSingleMediaWithTracking(cap);
+                if (uploadRes.ok && uploadRes.url) {
+                  syncedMedia += 1;
+                  const parentSighting = knownSightings.get(cap.sightingId);
+                  if (parentSighting) {
+                    const patchedSighting: SightingEntry = {
+                      ...parentSighting,
+                      ...(cap.kind === 'photo' ? { photoUrl: uploadRes.url } : {}),
+                      ...(cap.kind === 'video' ? { videoUrl: uploadRes.url } : {}),
+                      ...(cap.kind === 'audio' ? { audioUrl: uploadRes.url } : {}),
+                    };
+                    knownSightings.set(parentSighting.id, patchedSighting);
+                    try {
+                      const cleanSi = toFirestoreSightingPayload(patchedSighting);
+                      await setDoc(doc(db, 'sightings', cleanSi.id), cleanSi);
+                      await idbSaveSighting({ ...cleanSi, synced: true });
+                    } catch (patchErr) {
+                      const formatted = formatFirebaseSyncError(patchErr);
+                      console.warn(
+                        'Media subida pero falló enlace con avistamiento en Firestore:',
+                        cap.id,
+                        formatted,
+                      );
+                    }
+                  }
+                } else {
+                  failedMedia += 1;
+                  recordError(uploadRes.errorCode, uploadRes.errorMessage);
+                }
+              } catch (mediaErr) {
+                const formatted = formatFirebaseSyncError(mediaErr);
+                failedMedia += 1;
+                recordError(formatted.code, formatted.message);
+              }
+            }
+          }
+
+          const remainingOutbox = await idbGetAllOutboxItems();
+          outboxRef.current = remainingOutbox;
+          setOutboxItems(remainingOutbox);
+          await refreshMediaStats();
+
+          const totalSynced = syncedRecords + syncedMedia;
+          if (totalSynced > 0) {
             const hash = computeDatasetChecksum(
               latestDataRef.current.species,
               latestDataRef.current.sightings,
@@ -609,25 +857,42 @@ export function useCblsStore() {
             const actor =
               userSessionRef.current?.observerName || 'Dispositivo de campo';
             const syncLog = toFirestoreSyncLogPayload({
-              batchHash: `${hash}-${Date.now().toString().slice(-4)}`,
+              batchHash: `${hash}-${Date.now().toString(36)}`,
               timestamp: new Date().toLocaleString('es-CR'),
-              recordsSynced: syncedCount,
+              recordsSynced: totalSynced,
               deviceProfile: actor,
             });
             await setDoc(doc(db, 'synclogs', syncLog.batchHash), syncLog).catch(
               () => undefined,
             );
             setLastSavedIso(new Date().toISOString());
-            setStatusMessage(
-              `Conexión recuperada: ${syncedCount} registro(s) guardados offline se sincronizaron automáticamente con Firebase.`,
-            );
-          } else if (!options?.silentIfEmpty && remaining.length > 0) {
-            setStatusMessage(
-              `${remaining.length} registro(s) permanecen en cola local esperando conexión estable.`,
-            );
           }
 
-          return syncedCount;
+          const summary: SyncDiagnosticSummary = {
+            syncedRecords,
+            failedRecords,
+            syncedMedia,
+            failedMedia,
+            firstErrorCode,
+            firstErrorMessage,
+            timestamp: new Date().toISOString(),
+          };
+          setLastSyncDiagnostic(summary);
+
+          if (!options?.silentIfEmpty) {
+            if (failedRecords > 0 || failedMedia > 0) {
+              setStorageError(
+                `Sincronización parcial (${syncedRecords} reg. / ${syncedMedia} media subidos · ${failedRecords} reg. / ${failedMedia} media pendientes): ${firstErrorMessage || 'Revisa conexión o permisos de Firebase.'}`,
+              );
+            } else if (totalSynced > 0) {
+              setStorageError(null);
+              setStatusMessage(
+                `Conexión recuperada: ${syncedRecords} registro(s) y ${syncedMedia} archivo(s) multimedia se sincronizaron con Firebase.`,
+              );
+            }
+          }
+
+          return summary;
         } finally {
           setIsAutoSyncing(false);
           syncInFlightRef.current = null;
@@ -637,7 +902,7 @@ export function useCblsStore() {
       syncInFlightRef.current = task;
       return task;
     },
-    [],
+    [refreshMediaStats, uploadSingleMediaWithTracking],
   );
 
   // One-time upload of pre-existing local IndexedDB species (admin) + enable IDB mirror on all devices
@@ -716,6 +981,7 @@ export function useCblsStore() {
     void reloadFromIdb().then(() => {
       if (navigator.onLine && !offlineAutonomousRef.current) {
         void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
+        void refreshCatalogFromServer(true);
       }
     });
 
@@ -723,6 +989,7 @@ export function useCblsStore() {
       setBrowserOnline(true);
       if (!offlineAutonomousRef.current) {
         void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
+        void refreshCatalogFromServer(true);
       }
     };
     const onOffline = () => {
@@ -736,6 +1003,7 @@ export function useCblsStore() {
         !offlineAutonomousRef.current
       ) {
         void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
+        void refreshCatalogFromServer(false);
       }
     };
 
@@ -992,6 +1260,7 @@ export function useCblsStore() {
     syncIdbMirror,
     migrateLegacyLocalRecordsIfNeeded,
     syncOfflineOutboxToFirebase,
+    refreshCatalogFromServer,
     refreshMediaStats,
   ]);
 
@@ -2275,42 +2544,48 @@ export function useCblsStore() {
         return;
       }
 
-      // Online path: try uploading local media blobs to Firebase Storage (optional, short timeout), then write Firestore
+      // Online path: upload each media file individually with error tracking, then write Firestore
       try {
         let finalPhotoUrl = basePayload.photoUrl;
         let finalVideoUrl = basePayload.videoUrl;
         let finalAudioUrl = basePayload.audioUrl;
+        let mediaErrorNote: string | null = null;
 
         if (localPhotoId && !finalPhotoUrl) {
           const cap = await idbGetMediaCapture(localPhotoId);
           if (cap) {
-            const url = await uploadSightingMediaCapture(cap);
-            if (url) {
-              finalPhotoUrl = url;
-              await idbUpdateMediaUploadedUrl(cap.id, url);
+            const res = await uploadSingleMediaWithTracking(cap);
+            if (res.ok && res.url) {
+              finalPhotoUrl = res.url;
+            } else if (!mediaErrorNote && res.errorMessage) {
+              mediaErrorNote = res.errorMessage;
             }
           }
         }
         if (localVideoId && !finalVideoUrl) {
           const cap = await idbGetMediaCapture(localVideoId);
           if (cap) {
-            const url = await uploadSightingMediaCapture(cap);
-            if (url) {
-              finalVideoUrl = url;
-              await idbUpdateMediaUploadedUrl(cap.id, url);
+            const res = await uploadSingleMediaWithTracking(cap);
+            if (res.ok && res.url) {
+              finalVideoUrl = res.url;
+            } else if (!mediaErrorNote && res.errorMessage) {
+              mediaErrorNote = res.errorMessage;
             }
           }
         }
         if (localAudioId && !finalAudioUrl) {
           const cap = await idbGetMediaCapture(localAudioId);
           if (cap) {
-            const url = await uploadSightingMediaCapture(cap);
-            if (url) {
-              finalAudioUrl = url;
-              await idbUpdateMediaUploadedUrl(cap.id, url);
+            const res = await uploadSingleMediaWithTracking(cap);
+            if (res.ok && res.url) {
+              finalAudioUrl = res.url;
+            } else if (!mediaErrorNote && res.errorMessage) {
+              mediaErrorNote = res.errorMessage;
             }
           }
         }
+
+        await refreshMediaStats();
 
         const cloudPayload = toFirestoreSightingPayload({
           ...basePayload,
@@ -2321,6 +2596,11 @@ export function useCblsStore() {
 
         await setDoc(doc(db, 'sightings', cloudPayload.id), cloudPayload);
         await idbSaveSighting({ ...cloudPayload, synced: true }).catch(() => undefined);
+        if (mediaErrorNote) {
+          setStorageError(
+            `Avistamiento guardado en la nube, pero un archivo multimedia quedó pendiente en IndexedDB: ${mediaErrorNote}`,
+          );
+        }
 
         await appendCloudChangeLog(
           'Registró avistamiento',
@@ -2594,37 +2874,43 @@ export function useCblsStore() {
         let finalPhotoUrl = basePayload.photoUrl;
         let finalVideoUrl = basePayload.videoUrl;
         let finalAudioUrl = basePayload.audioUrl;
+        let mediaErrorNote: string | null = null;
 
         if (nextLocalPhotoId && !finalPhotoUrl) {
           const cap = await idbGetMediaCapture(nextLocalPhotoId);
           if (cap) {
-            const url = await uploadSightingMediaCapture(cap);
-            if (url) {
-              finalPhotoUrl = url;
-              await idbUpdateMediaUploadedUrl(cap.id, url);
+            const res = await uploadSingleMediaWithTracking(cap);
+            if (res.ok && res.url) {
+              finalPhotoUrl = res.url;
+            } else if (!mediaErrorNote && res.errorMessage) {
+              mediaErrorNote = res.errorMessage;
             }
           }
         }
         if (nextLocalVideoId && !finalVideoUrl) {
           const cap = await idbGetMediaCapture(nextLocalVideoId);
           if (cap) {
-            const url = await uploadSightingMediaCapture(cap);
-            if (url) {
-              finalVideoUrl = url;
-              await idbUpdateMediaUploadedUrl(cap.id, url);
+            const res = await uploadSingleMediaWithTracking(cap);
+            if (res.ok && res.url) {
+              finalVideoUrl = res.url;
+            } else if (!mediaErrorNote && res.errorMessage) {
+              mediaErrorNote = res.errorMessage;
             }
           }
         }
         if (nextLocalAudioId && !finalAudioUrl) {
           const cap = await idbGetMediaCapture(nextLocalAudioId);
           if (cap) {
-            const url = await uploadSightingMediaCapture(cap);
-            if (url) {
-              finalAudioUrl = url;
-              await idbUpdateMediaUploadedUrl(cap.id, url);
+            const res = await uploadSingleMediaWithTracking(cap);
+            if (res.ok && res.url) {
+              finalAudioUrl = res.url;
+            } else if (!mediaErrorNote && res.errorMessage) {
+              mediaErrorNote = res.errorMessage;
             }
           }
         }
+
+        await refreshMediaStats();
 
         const cloudPayload = toFirestoreSightingPayload({
           ...basePayload,
@@ -2635,6 +2921,11 @@ export function useCblsStore() {
 
         await setDoc(doc(db, 'sightings', cloudPayload.id), cloudPayload);
         await idbSaveSighting({ ...cloudPayload, synced: true }).catch(() => undefined);
+        if (mediaErrorNote) {
+          setStorageError(
+            `Avistamiento actualizado en la nube, pero un archivo multimedia quedó pendiente: ${mediaErrorNote}`,
+          );
+        }
 
         await appendCloudChangeLog(
           'Editó avistamiento',
@@ -2799,7 +3090,7 @@ export function useCblsStore() {
     ],
   );
 
-  // Manual Sync trigger (runs outbox flush + audit sync batch log)
+  // Manual Sync trigger (sequential outbox + pending media retry + live server catalog refresh + unique synclog)
   const syncPendingRecords = useCallback(async () => {
     if (offlineAutonomousMode) {
       setStatusMessage('Desactiva el Modo Campo Autónomo para sincronizar con Firebase.');
@@ -2818,34 +3109,91 @@ export function useCblsStore() {
       return;
     }
 
+    setStorageError(null);
+
     try {
-      const flushed = await syncOfflineOutboxToFirebase({ silentIfEmpty: true });
       await enableNetwork(db);
-      const hash = computeDatasetChecksum(species, sightings);
+    } catch (netErr) {
+      const formatted = formatFirebaseSyncError(netErr);
+      setStorageError(`No se pudo reconectar la red de Firebase: ${formatted.message}`);
+      return;
+    }
+
+    const report = await syncOfflineOutboxToFirebase({ silentIfEmpty: true });
+    const serverCounts = await refreshCatalogFromServer(true);
+
+    const activeSpecies = latestDataRef.current.species.length > 0
+      ? latestDataRef.current.species
+      : species;
+    const activeSightings = latestDataRef.current.sightings.length > 0
+      ? latestDataRef.current.sightings
+      : sightings;
+
+    const hash = computeDatasetChecksum(activeSpecies, activeSightings);
+    const uniqueBatchId = `${hash}-${Date.now().toString(36)}`;
+    const totalUploaded = report.syncedRecords + report.syncedMedia;
+
+    let auditLogError: string | null = null;
+    try {
       const logEntry = toFirestoreSyncLogPayload({
-        batchHash: hash,
+        batchHash: uniqueBatchId,
         timestamp: new Date().toLocaleString('es-CR'),
-        recordsSynced: flushed || pendingSyncCount,
+        recordsSynced: totalUploaded || pendingSyncCount,
         deviceProfile: userSession.observerName,
       });
-
       await setDoc(doc(db, 'synclogs', logEntry.batchHash), logEntry);
       await appendCloudChangeLog(
         'Sincronizó lote',
         `Lote #${logEntry.batchHash}`,
-        `${species.length} especies · ${sightings.length} avistamientos`,
+        `${activeSpecies.length} especies · ${activeSightings.length} avistamientos`,
         userSession.observerName,
       );
-
-      setStatusMessage(
-        flushed > 0
-          ? `Sincronización completada: ${flushed} registro(s) pendientes subidos a Firebase (#${hash}).`
-          : `Todos los dispositivos están sincronizados con Firebase (#${hash}).`,
-      );
-    } catch (err) {
-      console.error('Error al sincronizar lote:', err);
-      setStorageError('No se pudo confirmar el lote de sincronización en la nube.');
+    } catch (logErr) {
+      const formatted = formatFirebaseSyncError(logErr);
+      console.warn('Error al registrar acta de sincronización (synclogs):', formatted);
+      auditLogError = formatted.message;
     }
+
+    const catalogNote = serverCounts
+      ? `Catálogo en vivo: ${serverCounts.speciesCount} especies.`
+      : `${activeSpecies.length} especies cargadas.`;
+
+    const finalDiagnostic: SyncDiagnosticSummary = {
+      ...report,
+      catalogCount: serverCounts?.speciesCount ?? activeSpecies.length,
+      firstErrorMessage: report.firstErrorMessage || auditLogError || undefined,
+      timestamp: new Date().toISOString(),
+    };
+    setLastSyncDiagnostic(finalDiagnostic);
+
+    if (report.failedRecords > 0 || report.failedMedia > 0) {
+      const okPart =
+        totalUploaded > 0
+          ? `Se subieron ${report.syncedRecords} reg. y ${report.syncedMedia} media. `
+          : '';
+      const failPart = `${report.failedRecords > 0 ? `${report.failedRecords} reg.` : ''}${
+        report.failedRecords > 0 && report.failedMedia > 0 ? ' y ' : ''
+      }${report.failedMedia > 0 ? `${report.failedMedia} media` : ''} fallaron`;
+      setStorageError(
+        `${okPart}${failPart}: ${report.firstErrorMessage || 'Error desconocido en Firebase.'} (${catalogNote})`,
+      );
+      setStatusMessage(null);
+      return;
+    }
+
+    if (auditLogError) {
+      setStorageError(
+        `Datos sincronizados (${catalogNote}), pero no se registró el acta de lote: ${auditLogError}`,
+      );
+      return;
+    }
+
+    setStorageError(null);
+    setStatusMessage(
+      totalUploaded > 0
+        ? `Sincronización completada: ${report.syncedRecords} registro(s) y ${report.syncedMedia} media subidos a Firebase. ${catalogNote}`
+        : `Dispositivo al día con Firebase (#${hash}). ${catalogNote}`,
+    );
   }, [
     offlineAutonomousMode,
     userSession,
@@ -2853,6 +3201,7 @@ export function useCblsStore() {
     sightings,
     pendingSyncCount,
     syncOfflineOutboxToFirebase,
+    refreshCatalogFromServer,
     appendCloudChangeLog,
   ]);
 
@@ -3690,6 +4039,8 @@ export function useCblsStore() {
     pendingValidationCount,
     outboxCount: outboxItems.length,
     localMediaStats,
+    pendingMediaCaptures,
+    lastSyncDiagnostic,
     isAutoSyncing,
     userSession,
     userPermissions,
@@ -3727,6 +4078,7 @@ export function useCblsStore() {
     deleteSpecies,
     syncPendingRecords,
     syncOfflineOutboxToFirebase,
+    refreshCatalogFromServer,
     importBackupJson,
     resetAllDataToZero,
     exportBackupObject,

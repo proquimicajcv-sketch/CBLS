@@ -40,8 +40,8 @@ export const db = initializeFirestore(
 
 export const auth = getAuth(app);
 export const storage = getStorage(app);
-storage.maxUploadRetryTime = 5000;
-storage.maxOperationRetryTime = 5000;
+storage.maxUploadRetryTime = 25000;
+storage.maxOperationRetryTime = 25000;
 
 export enum OperationType {
   CREATE = 'create',
@@ -115,6 +115,143 @@ export function sanitizeFirestoreId(raw: string, fallbackPrefix: string): string
     return `${fallbackPrefix}-${Date.now()}`;
   }
   return cleaned.slice(0, 128);
+}
+
+/**
+ * Recursively strips `undefined` values, `NaN`, and raw binary `Blob`/`File`
+ * objects so Firestore never rejects a document payload.
+ */
+export function stripUndefinedAndBinary<T>(value: T): T {
+  if (value === null || value === undefined) return value;
+  if (typeof Blob !== 'undefined' && value instanceof Blob) {
+    return undefined as unknown as T;
+  }
+  if (typeof File !== 'undefined' && value instanceof File) {
+    return undefined as unknown as T;
+  }
+  if (typeof value === 'number') {
+    return (Number.isFinite(value) ? value : 0) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => stripUndefinedAndBinary(item))
+      .filter((item) => item !== undefined) as unknown as T;
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v === undefined) continue;
+      if (typeof Blob !== 'undefined' && v instanceof Blob) continue;
+      if (typeof File !== 'undefined' && v instanceof File) continue;
+      const cleaned = stripUndefinedAndBinary(v);
+      if (cleaned !== undefined) {
+        out[k] = cleaned;
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+export interface FormattedFirebaseError {
+  code: string;
+  message: string;
+}
+
+/**
+ * Translates exact Firebase Firestore / Storage errors into clear, actionable
+ * Spanish diagnostics preserving the exact error code.
+ */
+export function formatFirebaseSyncError(error: unknown): FormattedFirebaseError {
+  const rawObj =
+    error && typeof error === 'object'
+      ? (error as { code?: string; message?: string; name?: string })
+      : null;
+  const rawCode = String(rawObj?.code || '').trim().toLowerCase();
+  const rawMessage =
+    error instanceof Error
+      ? error.message
+      : typeof rawObj?.message === 'string'
+        ? rawObj.message
+        : String(error || 'Error desconocido');
+  const lowerMsg = rawMessage.toLowerCase();
+
+  const code =
+    rawCode ||
+    (lowerMsg.includes('permission-denied') || lowerMsg.includes('missing or insufficient permissions')
+      ? 'permission-denied'
+      : lowerMsg.includes('storage/unauthorized') || lowerMsg.includes('403')
+        ? 'storage/unauthorized'
+        : lowerMsg.includes('storage/unauthenticated') || lowerMsg.includes('401')
+          ? 'storage/unauthenticated'
+          : lowerMsg.includes('storage/retry-limit-exceeded')
+            ? 'storage/retry-limit-exceeded'
+            : lowerMsg.includes('storage/quota-exceeded')
+              ? 'storage/quota-exceeded'
+              : lowerMsg.includes('resource-exhausted')
+                ? 'resource-exhausted'
+                : lowerMsg.includes('deadline-exceeded') || lowerMsg.includes('timeout') || lowerMsg.includes('timed out')
+                  ? 'deadline-exceeded'
+                  : lowerMsg.includes('unavailable') || lowerMsg.includes('offline') || lowerMsg.includes('failed to fetch') || lowerMsg.includes('network')
+                    ? 'unavailable'
+                    : lowerMsg.includes('invalid-argument') || lowerMsg.includes('unsupported field value')
+                      ? 'invalid-argument'
+                      : lowerMsg.includes('file-too-large')
+                        ? 'file-too-large'
+                        : 'sync-error');
+
+  if (code === 'permission-denied') {
+    return {
+      code,
+      message: `Permisos rechazados por Firestore (${code}). Verifica sesión o reglas de escritura.`,
+    };
+  }
+  if (code === 'storage/unauthorized' || code === 'storage/unauthenticated') {
+    return {
+      code,
+      message: `Firebase Storage rechazó la subida por permisos (${code}). El archivo permanece seguro en IndexedDB.`,
+    };
+  }
+  if (code === 'storage/retry-limit-exceeded' || code === 'deadline-exceeded') {
+    return {
+      code,
+      message: `Tiempo de espera agotado en red móvil/LTE (${code}). Reintenta con mejor señal o Wi‑Fi.`,
+    };
+  }
+  if (code === 'storage/quota-exceeded' || code === 'resource-exhausted') {
+    return {
+      code,
+      message: `Cuota o límite de almacenamiento alcanzado en Firebase (${code}).`,
+    };
+  }
+  if (code === 'storage/object-not-found' || code === 'storage/bucket-not-found' || code === 'storage/project-not-found') {
+    return {
+      code,
+      message: `Bucket de Firebase Storage no disponible (${code}).`,
+    };
+  }
+  if (code === 'unavailable') {
+    return {
+      code,
+      message: `Sin conexión estable con Firebase (${code}). Tus registros siguen seguros localmente.`,
+    };
+  }
+  if (code === 'invalid-argument' || code === 'failed-precondition') {
+    return {
+      code,
+      message: `Formato de documento rechazado por Firebase (${code}): ${rawMessage.slice(0, 140)}`,
+    };
+  }
+  if (code === 'file-too-large') {
+    return {
+      code,
+      message: rawMessage,
+    };
+  }
+  return {
+    code,
+    message: `Error de Firebase (${code}): ${rawMessage.slice(0, 160)}`,
+  };
 }
 
 export function toFirestoreSpeciesPayload(
@@ -210,7 +347,7 @@ export function toFirestoreSpeciesPayload(
     payload.creatorName = raw.creatorName.trim().slice(0, 120);
   }
 
-  return payload;
+  return stripUndefinedAndBinary(payload);
 }
 
 export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
@@ -481,28 +618,181 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
       .slice(0, 64);
   }
 
-  return payload;
+  return stripUndefinedAndBinary(payload);
+}
+
+const MAX_PHOTO_COMPRESS_BYTES = 600 * 1024; // 600 KB
+const MAX_VIDEO_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
+const MAX_AUDIO_UPLOAD_BYTES = 8 * 1024 * 1024; // 8 MB
+
+export interface PreparedMediaResult {
+  ok: boolean;
+  capture: LocalMediaCapture;
+  compressed?: boolean;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+async function compressPhotoBlobForUpload(
+  blob: Blob,
+  maxDim = 1280,
+  quality = 0.8,
+): Promise<Blob | null> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return null;
+  }
+  try {
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('No se pudo decodificar la imagen para compresión.'));
+        el.src = objectUrl;
+      });
+      const ratio = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const width = Math.max(1, Math.round((img.width || maxDim) * ratio));
+      const height = Math.max(1, Math.round((img.height || maxDim) * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(img, 0, 0, width, height);
+      const outBlob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((res) => resolve(res), 'image/jpeg', quality);
+      });
+      if (!outBlob || outBlob.size === 0) return null;
+      return outBlob;
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validates size limits and compresses oversized local photo blobs before upload
+ * so slow LTE connections on iPhone/Android succeed reliably.
+ */
+export async function prepareLocalMediaForUpload(
+  capture: LocalMediaCapture,
+): Promise<PreparedMediaResult> {
+  if (!capture.blob || capture.blob.size === 0) {
+    return {
+      ok: false,
+      capture,
+      errorCode: 'empty-media',
+      errorMessage: `El archivo "${capture.fileName}" está vacío o dañado en almacenamiento local.`,
+    };
+  }
+
+  if (capture.kind === 'photo') {
+    const needsCompression =
+      capture.blob.size > MAX_PHOTO_COMPRESS_BYTES ||
+      (capture.mimeType && !capture.mimeType.includes('jpeg') && capture.blob.size > 300 * 1024);
+
+    if (needsCompression) {
+      const compressedBlob = await compressPhotoBlobForUpload(capture.blob, 1280, 0.8);
+      if (compressedBlob && compressedBlob.size < capture.blob.size) {
+        return {
+          ok: true,
+          compressed: true,
+          capture: {
+            ...capture,
+            blob: compressedBlob,
+            mimeType: 'image/jpeg',
+            sizeBytes: compressedBlob.size,
+          },
+        };
+      }
+    }
+
+    if (capture.blob.size > 10 * 1024 * 1024) {
+      const mb = (capture.blob.size / (1024 * 1024)).toFixed(1);
+      return {
+        ok: false,
+        capture,
+        errorCode: 'file-too-large',
+        errorMessage: `Foto "${capture.fileName}" pesa ${mb} MB (máximo 10 MB tras compresión).`,
+      };
+    }
+    return { ok: true, capture };
+  }
+
+  if (capture.kind === 'video' && capture.blob.size > MAX_VIDEO_UPLOAD_BYTES) {
+    const mb = (capture.blob.size / (1024 * 1024)).toFixed(1);
+    return {
+      ok: false,
+      capture,
+      errorCode: 'file-too-large',
+      errorMessage: `Video "${capture.fileName}" pesa ${mb} MB (límite de subida móvil: 15 MB).`,
+    };
+  }
+
+  if (capture.kind === 'audio' && capture.blob.size > MAX_AUDIO_UPLOAD_BYTES) {
+    const mb = (capture.blob.size / (1024 * 1024)).toFixed(1);
+    return {
+      ok: false,
+      capture,
+      errorCode: 'file-too-large',
+      errorMessage: `Audio "${capture.fileName}" pesa ${mb} MB (límite de subida móvil: 8 MB).`,
+    };
+  }
+
+  return { ok: true, capture };
+}
+
+export interface MediaUploadResult {
+  ok: boolean;
+  url?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  updatedCapture?: LocalMediaCapture;
 }
 
 export async function uploadSightingMediaCapture(
   capture: LocalMediaCapture,
-): Promise<string | null> {
-  if (capture.uploadedUrl) return capture.uploadedUrl;
+): Promise<MediaUploadResult> {
+  if (capture.uploadedUrl) {
+    return { ok: true, url: capture.uploadedUrl, updatedCapture: capture };
+  }
+
+  const prepared = await prepareLocalMediaForUpload(capture);
+  if (!prepared.ok) {
+    return {
+      ok: false,
+      errorCode: prepared.errorCode || 'file-too-large',
+      errorMessage: prepared.errorMessage || 'Archivo multimedia no válido para subida.',
+      updatedCapture: prepared.capture,
+    };
+  }
+
+  const targetCapture = prepared.capture;
   try {
-    const safeName = capture.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const safeName = targetCapture.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
     const storageRef = ref(
       storage,
-      `cbls-sightings/${capture.sightingId}/${capture.id}_${safeName}`,
+      `cbls-sightings/${targetCapture.sightingId}/${targetCapture.id}_${safeName}`,
     );
-    const snapshot = await uploadBytes(storageRef, capture.blob, {
-      contentType: capture.mimeType || 'application/octet-stream',
+    const snapshot = await uploadBytes(storageRef, targetCapture.blob, {
+      contentType: targetCapture.mimeType || 'application/octet-stream',
     });
     const url = await getDownloadURL(snapshot.ref);
-    return url;
-  } catch {
-    // Firebase Storage bucket may not allow unauthenticated uploads;
-    // keep binary media safely stored in IndexedDB without blocking Firestore text/GPS sync.
-    return null;
+    return {
+      ok: true,
+      url,
+      updatedCapture: prepared.compressed ? targetCapture : undefined,
+    };
+  } catch (error) {
+    const formatted = formatFirebaseSyncError(error);
+    return {
+      ok: false,
+      errorCode: formatted.code,
+      errorMessage: formatted.message,
+      updatedCapture: prepared.compressed ? targetCapture : undefined,
+    };
   }
 }
 
@@ -529,17 +819,17 @@ export function toFirestoreChangeLogPayload(raw: ChangeLogEntry): ChangeLogEntry
   if (typeof raw.details === 'string' && raw.details.trim()) {
     payload.details = raw.details.trim().slice(0, 400);
   }
-  return payload;
+  return stripUndefinedAndBinary(payload);
 }
 
 export function toFirestoreSyncLogPayload(raw: SyncBatchLog): SyncBatchLog {
-  return {
+  return stripUndefinedAndBinary({
     batchHash: sanitizeFirestoreId(raw.batchHash, 'batch').slice(0, 64),
     timestamp: String(raw.timestamp || new Date().toISOString()).slice(0, 64),
     recordsSynced: Math.max(0, Math.min(50000, Math.round(Number(raw.recordsSynced) || 0))),
     deviceProfile:
       String(raw.deviceProfile || 'Dispositivo CBLS').trim().slice(0, 120) || 'Dispositivo CBLS',
-  };
+  });
 }
 
 export function toFirestoreBrigadistaPayload(
@@ -644,7 +934,7 @@ export function toFirestoreBrigadistaPayload(
     payload.esBaseInicial = Boolean(raw.esBaseInicial);
   }
 
-  return payload;
+  return stripUndefinedAndBinary(payload);
 }
 
 export function toFirestoreEmergencyAlertPayload(
@@ -695,6 +985,6 @@ export function toFirestoreEmergencyAlertPayload(
     payload.fechaAtencion = raw.fechaAtencion.trim().slice(0, 64);
   }
 
-  return payload;
+  return stripUndefinedAndBinary(payload);
 }
 

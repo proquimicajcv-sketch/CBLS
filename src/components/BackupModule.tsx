@@ -1,24 +1,30 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   CloudUpload,
   Copy,
   Download,
   HardDrive,
   History,
+  Image as ImageIcon,
   Lock,
+  Mic,
   RefreshCw,
   RotateCcw,
   Upload,
   UserCheck,
+  Video,
   Wifi,
   WifiOff,
 } from 'lucide-react';
 import type {
   ChangeLogEntry,
+  LocalMediaCapture,
   SightingEntry,
   SpeciesRecord,
   SyncBatchLog,
+  SyncDiagnosticSummary,
   UserSession,
 } from '../types/cbls';
 import { AdminPinModal } from './AdminPinModal';
@@ -37,6 +43,12 @@ interface BackupModuleProps {
   isAutoSyncing?: boolean;
   outboxCount?: number;
   localMediaStats?: { count: number; totalBytes: number };
+  pendingMediaCaptures?: LocalMediaCapture[];
+  lastSyncDiagnostic?: SyncDiagnosticSummary | null;
+  storageError?: string | null;
+  pwaUpdateAvailable?: boolean;
+  onApplyPwaUpdate?: () => void;
+  onCheckAppUpdate?: () => Promise<boolean>;
   lastSavedIso: string;
   pendingSyncCount: number;
   checksum: string;
@@ -61,6 +73,12 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
   isAutoSyncing = false,
   outboxCount = 0,
   localMediaStats = { count: 0, totalBytes: 0 },
+  pendingMediaCaptures = [],
+  lastSyncDiagnostic = null,
+  storageError = null,
+  pwaUpdateAvailable = false,
+  onApplyPwaUpdate,
+  onCheckAppUpdate,
   lastSavedIso,
   pendingSyncCount,
   checksum,
@@ -75,8 +93,35 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
   const [manualJson, setManualJson] = useState('');
   const [showManualImport, setShowManualImport] = useState(false);
   const [adminPinModalOpen, setAdminPinModalOpen] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateCheckNote, setUpdateCheckNote] = useState<string | null>(null);
 
   const kbUsed = (storageBytes / 1024).toFixed(1);
+  const totalPendingItems =
+    Math.max(pendingSyncCount, outboxCount) + pendingMediaCaptures.length;
+
+  const formatBytesShort = (bytes: number) => {
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const handleCheckUpdate = async () => {
+    if (!onCheckAppUpdate || checkingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateCheckNote(null);
+    try {
+      const found = await onCheckAppUpdate();
+      setUpdateCheckNote(
+        found
+          ? 'Nueva versión detectada. Pulsa "Actualizar app" para aplicarla sin perder tus datos locales.'
+          : 'Tu app ya cuenta con la versión más reciente disponible.',
+      );
+    } catch {
+      setUpdateCheckNote('No se pudo verificar actualizaciones en este momento.');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const handleDownloadJson = () => {
     const payload = JSON.stringify(onExportObject(), null, 2);
@@ -178,6 +223,24 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {pwaUpdateAvailable && onApplyPwaUpdate ? (
+              <Button tone="primary" onClick={onApplyPwaUpdate}>
+                <RefreshCw className="h-4 w-4" />
+                Actualizar app
+              </Button>
+            ) : onCheckAppUpdate ? (
+              <Button
+                tone="secondary"
+                disabled={effectiveOffline || checkingUpdate}
+                onClick={() => void handleCheckUpdate()}
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${checkingUpdate ? 'animate-spin' : ''}`}
+                />
+                {checkingUpdate ? 'Verificando...' : 'Buscar actualización'}
+              </Button>
+            ) : null}
+
             <Button
               tone={offlineAutonomousMode ? 'coral' : 'secondary'}
               onClick={onToggleAutonomousMode}
@@ -195,10 +258,24 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
               <CloudUpload className="h-4 w-4" />
               {isAutoSyncing
                 ? 'Sincronizando...'
-                : `Sincronizar ahora (${Math.max(pendingSyncCount, outboxCount)})`}
+                : `Sincronizar ahora (${totalPendingItems})`}
             </Button>
           </div>
         </div>
+
+        {(updateCheckNote || storageError) && (
+          <div className="px-5 py-3 text-xs">
+            {storageError && (
+              <div className="flex items-start gap-2 rounded-control border border-coral/40 bg-[#1B0D0B] p-3 text-coral">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{storageError}</span>
+              </div>
+            )}
+            {updateCheckNote && (
+              <p className="mt-2 text-secondary">{updateCheckNote}</p>
+            )}
+          </div>
+        )}
 
         <div className="divide-y divide-border sm:grid sm:grid-cols-4 sm:divide-x sm:divide-y-0">
           <div className="p-4">
@@ -207,21 +284,21 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
               {kbUsed} KB
             </p>
             <p className="mt-0.5 text-xs text-muted">
-              {species.length} especies · {sightings.length} avist. · {localMediaStats.count} fotos/videos
+              {species.length} especies · {sightings.length} avist. · {localMediaStats.count} media
             </p>
           </div>
 
           <div className="p-4">
-            <p className="text-xs text-muted">Cola offline (Auto-Sync)</p>
+            <p className="text-xs text-muted">Cola secuencial (Auto-Sync)</p>
             <p
               className={`mt-1 font-mono text-xl font-semibold ${
-                Math.max(pendingSyncCount, outboxCount) > 0 ? 'text-coral' : 'text-secondary'
+                totalPendingItems > 0 ? 'text-coral' : 'text-secondary'
               }`}
             >
-              {Math.max(pendingSyncCount, outboxCount)} reg.
+              {Math.max(pendingSyncCount, outboxCount)} reg. · {pendingMediaCaptures.length} media
             </p>
             <p className="mt-0.5 text-xs text-muted">
-              Se suben a Firebase automáticamente al recuperar señal
+              Subida individual archivo por archivo con compresión automática
             </p>
           </div>
 
@@ -231,7 +308,9 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
               #{checksum}
             </p>
             <p className="mt-0.5 text-xs text-muted">
-              Verificación de réplica
+              {lastSyncDiagnostic?.catalogCount
+                ? `Catálogo en nube: ${lastSyncDiagnostic.catalogCount} sp.`
+                : 'Verificación de réplica'}
             </p>
           </div>
 
@@ -244,6 +323,86 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
           </div>
         </div>
       </Surface>
+
+      {/* Per-File Local Media Sync Diagnostics */}
+      {pendingMediaCaptures.length > 0 && (
+        <Surface className="divide-y divide-border">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+            <div>
+              <h3 className="text-base font-semibold text-foreground">
+                Archivos multimedia locales pendientes ({pendingMediaCaptures.length})
+              </h3>
+              <p className="text-xs text-muted">
+                Cada archivo se sincroniza por separado para que un fallo en LTE o tamaño no bloquee el resto de tus registros.
+              </p>
+            </div>
+            <Button
+              tone="primary"
+              disabled={effectiveOffline || isAutoSyncing}
+              onClick={onSyncNow}
+            >
+              <CloudUpload className="h-4 w-4" />
+              {isAutoSyncing ? 'Subiendo...' : 'Reintentar archivos'}
+            </Button>
+          </div>
+
+          <div className="divide-y divide-border">
+            {pendingMediaCaptures.map((cap) => {
+              const KindIcon =
+                cap.kind === 'video'
+                  ? Video
+                  : cap.kind === 'audio'
+                    ? Mic
+                    : ImageIcon;
+              const kindLabel =
+                cap.kind === 'video'
+                  ? 'Video'
+                  : cap.kind === 'audio'
+                    ? 'Audio'
+                    : 'Foto';
+              return (
+                <div
+                  key={cap.id}
+                  className="flex flex-wrap items-start justify-between gap-3 px-5 py-3.5 text-xs"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <KindIcon className="h-4 w-4 shrink-0 text-primary" />
+                      <span className="truncate font-semibold text-foreground">
+                        {cap.fileName}
+                      </span>
+                      <span className="font-mono text-[11px] text-muted">
+                        {kindLabel} · {formatBytesShort(cap.sizeBytes || cap.blob?.size || 0)}
+                      </span>
+                    </div>
+                    {cap.lastError ? (
+                      <p className="text-coral">
+                        {cap.errorCode ? `[${cap.errorCode}] ` : ''}
+                        {cap.lastError}
+                      </p>
+                    ) : (
+                      <p className="text-muted">
+                        Almacenado localmente en IndexedDB · esperando siguiente sincronización.
+                      </p>
+                    )}
+                  </div>
+                  <div className="shrink-0 text-right font-mono text-[11px] text-muted">
+                    {cap.retries ? <p>Intentos: {cap.retries}</p> : <p>Pendiente</p>}
+                    {cap.lastAttemptAt && (
+                      <p>
+                        {new Date(cap.lastAttemptAt).toLocaleTimeString('es-CR', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Surface>
+      )}
 
       {/* JSON Backup & Zero Reset */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

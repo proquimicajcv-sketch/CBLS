@@ -284,7 +284,37 @@ export async function idbUpdateMediaUploadedUrl(
 ): Promise<void> {
   const existing = await idbGetMediaCapture(captureId);
   if (!existing) return;
-  await idbSaveMediaCapture({ ...existing, uploadedUrl });
+  const updated: LocalMediaCapture = {
+    ...existing,
+    uploadedUrl,
+    lastAttemptAt: new Date().toISOString(),
+  };
+  delete updated.lastError;
+  delete updated.errorCode;
+  await idbSaveMediaCapture(updated);
+}
+
+export async function idbUpdateMediaSyncStatus(
+  captureId: string,
+  patch: Partial<
+    Pick<
+      LocalMediaCapture,
+      'blob' | 'mimeType' | 'sizeBytes' | 'uploadedUrl' | 'lastError' | 'errorCode' | 'retries' | 'lastAttemptAt'
+    >
+  >,
+): Promise<void> {
+  const existing = await idbGetMediaCapture(captureId);
+  if (!existing) return;
+  const next: LocalMediaCapture = {
+    ...existing,
+    ...patch,
+    lastAttemptAt: patch.lastAttemptAt || new Date().toISOString(),
+  };
+  if (patch.uploadedUrl) {
+    delete next.lastError;
+    delete next.errorCode;
+  }
+  await idbSaveMediaCapture(next);
 }
 
 export async function idbDeleteMediaCapture(captureId: string): Promise<void> {
@@ -338,6 +368,12 @@ export async function idbGetAllOutboxItems(): Promise<OfflineOutboxItem[]> {
     };
     req.onerror = () => reject(req.error);
   });
+}
+
+export async function idbUpdateOutboxItem(
+  item: OfflineOutboxItem,
+): Promise<void> {
+  return idbEnqueueOutboxItem(item);
 }
 
 export async function idbRemoveOutboxItem(id: string): Promise<void> {

@@ -705,6 +705,23 @@ async function startServer() {
     }
   });
 
+  // Ensure iOS Safari never serves stale Service Worker, HTML shell, manifest or version probe
+  app.use((req: Request, res: Response, next) => {
+    const p = req.path.toLowerCase();
+    if (
+      p === '/' ||
+      p === '/index.html' ||
+      p === '/sw.js' ||
+      p === '/manifest.json' ||
+      p === '/version.json'
+    ) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+    next();
+  });
+
   // Vite middleware in dev vs static dist/ in production
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -715,8 +732,25 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.join(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath).toLowerCase();
+          if (
+            base === 'index.html' ||
+            base === 'sw.js' ||
+            base === 'manifest.json' ||
+            base === 'version.json'
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+        },
+      }),
+    );
     app.get('*', (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

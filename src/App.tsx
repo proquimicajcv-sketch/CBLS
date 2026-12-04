@@ -10,6 +10,7 @@ import {
   Layers,
   Microscope,
   Plus,
+  RefreshCw,
   ShieldAlert,
   UserCheck,
   Users,
@@ -74,6 +75,14 @@ import {
   countVerifiedSightingsForObserver,
   type RangoCBLS,
 } from './utils/ranks';
+import {
+  applyPwaUpdate,
+  checkForPwaUpdate,
+  dismissPwaUpdateBanner,
+  getPwaUpdateState,
+  subscribePwaUpdate,
+  type PwaUpdateState,
+} from './utils/registerSw';
 
 const LEFT_NAV_ITEMS: Array<{
   id: AppModuleId;
@@ -114,6 +123,11 @@ export default function App() {
   const [emergencyModalOpen, setEmergencyModalOpen] = useState<boolean>(false);
   const [notificationsModalOpen, setNotificationsModalOpen] =
     useState<boolean>(false);
+  const [pwaUpdate, setPwaUpdate] = useState<PwaUpdateState>(() =>
+    getPwaUpdateState(),
+  );
+
+  useEffect(() => subscribePwaUpdate(setPwaUpdate), []);
 
   // View Mode: Brigadista (full) vs Comunidad / Explorar (simplified)
   const [viewMode, setViewMode] = useState<'brigadista' | 'comunidad'>(() => {
@@ -765,8 +779,57 @@ export default function App() {
           </header>
         )}
 
+        {/* PWA Automatic Update Banner (preserves all IndexedDB records & local media) */}
+        {pwaUpdate.updateAvailable && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="border-b border-primary/50 bg-[#062418] px-4 py-2.5 text-xs text-foreground sm:px-6"
+          >
+            <div className="mx-auto flex max-w-[90rem] flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <RefreshCw
+                  className={`h-3.5 w-3.5 shrink-0 text-primary ${
+                    pwaUpdate.updating ? 'animate-spin' : ''
+                  }`}
+                />
+                <span>
+                  <strong className="text-primary">
+                    Nueva versión disponible — Actualizar
+                  </strong>
+                  <span className="ml-1.5 text-muted">
+                    {pwaUpdate.reason ||
+                      'Actualiza para obtener las últimas especies y mejoras.'}{' '}
+                    Tus datos pendientes en IndexedDB se conservan intactos.
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pwaUpdate.updating}
+                  onClick={() => void applyPwaUpdate()}
+                  className="rounded border border-primary/60 bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
+                >
+                  {pwaUpdate.updating ? 'Actualizando...' : 'Actualizar ahora'}
+                </button>
+                <button
+                  type="button"
+                  onClick={dismissPwaUpdateBanner}
+                  className="font-mono text-xs text-muted underline hover:text-foreground"
+                >
+                  Luego
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Non-Intrusive Offline Mountain Field Banner & Auto-Sync Status */}
-        {(store.effectiveOffline || store.isAutoSyncing || store.outboxCount > 0) && (
+        {(store.effectiveOffline ||
+          store.isAutoSyncing ||
+          store.outboxCount > 0 ||
+          store.pendingMediaCaptures.length > 0) && (
           <div
             role="status"
             aria-live="polite"
@@ -787,25 +850,47 @@ export default function App() {
                   {store.effectiveOffline
                     ? 'Modo Offline (Sin señal): los avistamientos, notas, GPS y fotos/videos se guardan localmente en IndexedDB.'
                     : store.isAutoSyncing
-                      ? `Conexión recuperada: sincronizando ${store.outboxCount} registro(s) con Firebase...`
-                      : `${store.outboxCount} registro(s) pendientes de subir a Firebase.`}
+                      ? `Sincronizando secuencialmente ${
+                          store.outboxCount > 0
+                            ? `${store.outboxCount} registro(s)`
+                            : ''
+                        }${
+                          store.outboxCount > 0 && store.pendingMediaCaptures.length > 0
+                            ? ' y '
+                            : ''
+                        }${
+                          store.pendingMediaCaptures.length > 0
+                            ? `${store.pendingMediaCaptures.length} media`
+                            : ''
+                        } con Firebase...`
+                      : store.outboxCount > 0 && store.pendingMediaCaptures.length > 0
+                        ? `${store.outboxCount} registro(s) y ${store.pendingMediaCaptures.length} archivo(s) media pendientes de subir a Firebase.`
+                        : store.outboxCount > 0
+                          ? `${store.outboxCount} registro(s) pendientes de subir a Firebase.`
+                          : `${store.pendingMediaCaptures.length} archivo(s) multimedia locales pendientes de subir a Firebase Storage.`}
                 </span>
               </div>
               <div className="flex items-center gap-2 font-mono text-[11px]">
-                {store.localMediaStats.count > 0 && (
+                {store.pendingMediaCaptures.length > 0 ? (
+                  <span className="text-secondary">
+                    {store.pendingMediaCaptures.length} media pendiente
+                  </span>
+                ) : store.localMediaStats.count > 0 ? (
                   <span className="text-secondary">
                     {store.localMediaStats.count} media local
                   </span>
-                )}
-                {!store.effectiveOffline && !store.isAutoSyncing && store.outboxCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => void store.syncPendingRecords()}
-                    className="rounded border border-primary/40 bg-primary/15 px-2.5 py-0.5 font-semibold text-primary hover:bg-primary/25"
-                  >
-                    Sincronizar ahora
-                  </button>
-                )}
+                ) : null}
+                {!store.effectiveOffline &&
+                  !store.isAutoSyncing &&
+                  (store.outboxCount > 0 || store.pendingMediaCaptures.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => void store.syncPendingRecords()}
+                      className="rounded border border-primary/40 bg-primary/15 px-2.5 py-0.5 font-semibold text-primary hover:bg-primary/25"
+                    >
+                      Sincronizar ahora
+                    </button>
+                  )}
               </div>
             </div>
           </div>
@@ -988,6 +1073,12 @@ export default function App() {
               isAutoSyncing={store.isAutoSyncing}
               outboxCount={store.outboxCount}
               localMediaStats={store.localMediaStats}
+              pendingMediaCaptures={store.pendingMediaCaptures}
+              lastSyncDiagnostic={store.lastSyncDiagnostic}
+              storageError={store.storageError}
+              pwaUpdateAvailable={pwaUpdate.updateAvailable}
+              onApplyPwaUpdate={() => void applyPwaUpdate()}
+              onCheckAppUpdate={checkForPwaUpdate}
               lastSavedIso={store.lastSavedIso}
               pendingSyncCount={store.pendingSyncCount}
               checksum={store.checksum}

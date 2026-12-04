@@ -1,17 +1,157 @@
+export interface PwaUpdateState {
+  updateAvailable: boolean;
+  updating: boolean;
+  detectedBuildHash?: string;
+  reason?: string;
+}
+
+type PwaUpdateListener = (state: PwaUpdateState) => void;
+
+const listeners = new Set<PwaUpdateListener>();
+let currentState: PwaUpdateState = {
+  updateAvailable: false,
+  updating: false,
+};
+
+let activeRegistration: ServiceWorkerRegistration | null = null;
+let initialBuildHash: string | null = null;
+let initialized = false;
+let reloadTriggered = false;
+
+function emitState(next: Partial<PwaUpdateState>) {
+  currentState = { ...currentState, ...next };
+  listeners.forEach((fn) => {
+    try {
+      fn(currentState);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+export function getPwaUpdateState(): PwaUpdateState {
+  return currentState;
+}
+
+export function subscribePwaUpdate(listener: PwaUpdateListener): () => void {
+  listeners.add(listener);
+  listener(currentState);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+async function fetchRemoteBuildHash(): Promise<string | null> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+  try {
+    const res = await fetch(`/version.json?ts=${Date.now()}`, {
+      cache: 'no-store',
+      headers: { 'Cache-Control': 'no-cache' },
+    });
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return null;
+    const data = (await res.json()) as { buildHash?: string };
+    return typeof data.buildHash === 'string' && data.buildHash.trim()
+      ? data.buildHash.trim()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function checkForPwaUpdate(): Promise<boolean> {
+  if (typeof window === 'undefined' || !navigator.onLine) return false;
+
+  let found = false;
+
+  if (activeRegistration) {
+    try {
+      await activeRegistration.update();
+      if (activeRegistration.waiting) {
+        found = true;
+        emitState({
+          updateAvailable: true,
+          reason: 'Nueva versión de la aplicación lista para activar.',
+        });
+      }
+    } catch {
+      // ignore offline or transient SW update errors
+    }
+  }
+
+  const remoteHash = await fetchRemoteBuildHash();
+  if (remoteHash) {
+    if (!initialBuildHash) {
+      initialBuildHash = remoteHash;
+    } else if (remoteHash !== initialBuildHash) {
+      found = true;
+      emitState({
+        updateAvailable: true,
+        detectedBuildHash: remoteHash,
+        reason: 'Se publicó una versión más reciente de Bitácora CBLS.',
+      });
+    }
+  }
+
+  return found;
+}
+
+/**
+ * Applies a pending PWA update safely without touching IndexedDB or local pending field records.
+ */
+export async function applyPwaUpdate(): Promise<void> {
+  if (typeof window === 'undefined' || reloadTriggered) return;
+  emitState({ updating: true });
+
+  try {
+    if (activeRegistration) {
+      await activeRegistration.update().catch(() => undefined);
+      if (activeRegistration.waiting) {
+        activeRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+    }
+
+    // Remove only stale app-shell caches; preserve cbls-especies-v1 and NEVER touch IndexedDB
+    if ('caches' in window) {
+      const keys = await caches.keys().catch(() => []);
+      await Promise.all(
+        keys.map((key) =>
+          key.startsWith('bitacora-cbls-') ? caches.delete(key) : Promise.resolve(false),
+        ),
+      );
+    }
+  } catch {
+    // proceed to clean reload even if cache cleanup throws
+  }
+
+  reloadTriggered = true;
+  window.location.reload();
+}
+
+export function dismissPwaUpdateBanner(): void {
+  emitState({ updateAvailable: false, updating: false });
+}
+
 export function registerServiceWorker(): void {
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator) || initialized) {
     return;
   }
+  initialized = true;
 
   const collectRuntimeAssetUrls = (): string[] => {
     const urls = new Set<string>(['/', '/index.html', '/manifest.json']);
     document.querySelectorAll('script[src], link[href], img[src]').forEach((el) => {
-      const attr =
-        el.getAttribute('src') || el.getAttribute('href') || '';
+      const attr = el.getAttribute('src') || el.getAttribute('href') || '';
       if (!attr) return;
       try {
         const parsed = new URL(attr, window.location.origin);
-        if (parsed.origin === window.location.origin && parsed.pathname.startsWith('/')) {
+        if (
+          parsed.origin === window.location.origin &&
+          parsed.pathname.startsWith('/') &&
+          parsed.pathname !== '/version.json' &&
+          parsed.pathname !== '/sw.js'
+        ) {
           urls.add(parsed.pathname);
         }
       } catch {
@@ -32,19 +172,52 @@ export function registerServiceWorker(): void {
 
   const register = () => {
     const hadController = Boolean(navigator.serviceWorker.controller);
-    let reloaded = false;
 
+    // Capture initial build hash for version comparison on resume (especially iOS Safari)
+    void fetchRemoteBuildHash().then((hash) => {
+      if (hash && !initialBuildHash) {
+        initialBuildHash = hash;
+      }
+    });
+
+    // Listen for SW activation notifications so UI shows the update banner safely
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      const data = event.data as { type?: string; buildHash?: string } | null;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'CBLS_SW_ACTIVATED' && hadController) {
+        emitState({
+          updateAvailable: true,
+          detectedBuildHash: data.buildHash,
+          reason: 'Se activó una nueva versión de Bitácora CBLS.',
+        });
+      }
+    });
+
+    // When a newly installed SW claims this page, prompt the user with the update banner
+    // (preserving all pending records/media in IndexedDB without abrupt form interruption)
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (hadController && !reloaded) {
-        reloaded = true;
-        window.location.reload();
+      if (hadController && !reloadTriggered) {
+        emitState({
+          updateAvailable: true,
+          reason: 'Actualización descargada y lista para aplicar.',
+        });
       }
     });
 
     navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
       .then((registration) => {
+        activeRegistration = registration;
         warmServiceWorkerCache(registration);
+
+        // If a new SW is already waiting (common on iOS Safari PWA resume), activate & notify
+        if (registration.waiting && navigator.serviceWorker.controller) {
+          registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+          emitState({
+            updateAvailable: true,
+            reason: 'Nueva versión disponible para este dispositivo.',
+          });
+        }
 
         registration.addEventListener('updatefound', () => {
           const installing = registration.installing;
@@ -52,6 +225,10 @@ export function registerServiceWorker(): void {
           installing.addEventListener('statechange', () => {
             if (installing.state === 'installed' && navigator.serviceWorker.controller) {
               installing.postMessage({ type: 'SKIP_WAITING' });
+              emitState({
+                updateAvailable: true,
+                reason: 'Nueva versión disponible — tus datos locales permanecen intactos.',
+              });
             }
             if (installing.state === 'activated') {
               warmServiceWorkerCache(registration);
@@ -59,10 +236,31 @@ export function registerServiceWorker(): void {
           });
         });
 
+        // Immediately check for newer SW on startup
+        void registration.update().catch(() => undefined);
+
+        // Re-check whenever user returns to the PWA on iOS/Android or regains network
         window.addEventListener('online', () => {
-          void registration.update().catch(() => undefined);
+          void checkForPwaUpdate();
           warmServiceWorkerCache(registration);
         });
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            void checkForPwaUpdate();
+          }
+        });
+        window.addEventListener('pageshow', (evt) => {
+          if (evt.persisted) {
+            void checkForPwaUpdate();
+          }
+        });
+
+        // Periodic background check every 5 minutes when online
+        window.setInterval(() => {
+          if (document.visibilityState === 'visible' && navigator.onLine) {
+            void checkForPwaUpdate();
+          }
+        }, 5 * 60 * 1000);
       })
       .catch((err) => {
         console.warn('No se pudo registrar el Service Worker CBLS:', err);

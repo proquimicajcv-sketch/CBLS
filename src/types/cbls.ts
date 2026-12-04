@@ -282,6 +282,33 @@ export interface LocalMediaCapture {
   blob: Blob;
   createdAt: string;
   uploadedUrl?: string;
+  lastError?: string;
+  errorCode?: string;
+  retries?: number;
+  lastAttemptAt?: string;
+}
+
+export interface MediaSyncFailure {
+  id: string;
+  sightingId: string;
+  fileName: string;
+  kind: 'photo' | 'video' | 'audio';
+  sizeBytes: number;
+  errorCode: string;
+  errorMessage: string;
+  retries: number;
+  lastAttemptAt: string;
+}
+
+export interface SyncDiagnosticSummary {
+  syncedRecords: number;
+  failedRecords: number;
+  syncedMedia: number;
+  failedMedia: number;
+  catalogCount?: number;
+  firstErrorCode?: string;
+  firstErrorMessage?: string;
+  timestamp: string;
 }
 
 export type OfflineOutboxKind =

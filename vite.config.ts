@@ -36,7 +36,7 @@ function cblsServiceWorkerPrecachePlugin(): Plugin {
             continue;
           }
           const rel = '/' + path.relative(outDir, full).replace(/\\/g, '/');
-          if (rel === '/sw.js') continue;
+          if (rel === '/sw.js' || rel === '/version.json') continue;
           // Exclude conversation screenshot attachments that are not UI assets
           if (/^\/assets\/aistudio\/image_[^/]+\.png$/i.test(rel)) continue;
           const ext = path.extname(entry.name).toLowerCase();
@@ -62,6 +62,18 @@ function cblsServiceWorkerPrecachePlugin(): Plugin {
         );
 
       fs.writeFileSync(swPath, swContent, 'utf8');
+      fs.writeFileSync(
+        path.join(outDir, 'version.json'),
+        JSON.stringify(
+          {
+            buildHash,
+            builtAt: new Date().toISOString(),
+          },
+          null,
+          2,
+        ),
+        'utf8',
+      );
     },
   };
 }

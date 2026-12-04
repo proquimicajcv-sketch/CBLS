@@ -1,4 +1,4 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v38';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v39';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
 const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
 
@@ -53,8 +53,13 @@ function shouldBypassServiceWorker(url) {
     return true;
   }
 
-  // Never cache live backend APIs or WebSocket endpoints
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/')) {
+  // Never cache live backend APIs, WebSockets, or build-version probe
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/ws/') ||
+    url.pathname === '/version.json' ||
+    url.pathname === '/sw.js'
+  ) {
     return true;
   }
 
@@ -82,6 +87,39 @@ function shouldBypassServiceWorker(url) {
     url.hostname.endsWith('googleapis.com') ||
     url.hostname.endsWith('gstatic.com') ||
     url.hostname.endsWith('google.com')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Returns true for index.html, manifest.json, and JS/CSS bundles that MUST use
+ * Network-First so mobile PWAs (especially iOS Safari) always receive new builds.
+ */
+function isNetworkFirstCodeOrShell(url, request) {
+  if (request.mode === 'navigate') return true;
+  if (url.origin !== self.location.origin) return false;
+
+  const p = url.pathname.toLowerCase();
+  if (
+    p === '/' ||
+    p === '/index.html' ||
+    p.endsWith('.html') ||
+    p === '/manifest.json' ||
+    p.endsWith('/manifest.webmanifest')
+  ) {
+    return true;
+  }
+
+  if (
+    request.destination === 'script' ||
+    request.destination === 'style' ||
+    request.destination === 'manifest' ||
+    p.endsWith('.js') ||
+    p.endsWith('.mjs') ||
+    p.endsWith('.css')
   ) {
     return true;
   }
@@ -121,6 +159,8 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys.map((key) => {
+            // Preserve cbls-especies-v1 offline photo cache and IndexedDB intact;
+            // only purge older app-shell caches.
             if (key.startsWith('bitacora-cbls-') && key !== CACHE_NAME) {
               return caches.delete(key);
             }
@@ -128,7 +168,19 @@ self.addEventListener('activate', (event) => {
           }),
         ),
       )
-      .then(() => self.clients.claim()),
+      .then(() => self.clients.claim())
+      .then(async () => {
+        const windowClients = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        for (const client of windowClients) {
+          client.postMessage({
+            type: 'CBLS_SW_ACTIVATED',
+            buildHash: BUILD_HASH,
+          });
+        }
+      }),
   );
 });
 
@@ -141,9 +193,20 @@ self.addEventListener('message', (event) => {
     return;
   }
 
+  if (data.type === 'GET_SW_VERSION') {
+    const target = event.source;
+    if (target && 'postMessage' in target) {
+      target.postMessage({
+        type: 'CBLS_SW_VERSION',
+        buildHash: BUILD_HASH,
+      });
+    }
+    return;
+  }
+
   if (data.type === 'CACHE_URLS' && Array.isArray(data.urls)) {
     const cleanUrls = data.urls.filter(
-      (u) => typeof u === 'string' && u.startsWith('/'),
+      (u) => typeof u === 'string' && u.startsWith('/') && u !== '/version.json' && u !== '/sw.js',
     );
     event.waitUntil(
       caches.open(CACHE_NAME).then((cache) => precacheUrlsResilient(cache, cleanUrls)),
@@ -151,14 +214,17 @@ self.addEventListener('message', (event) => {
   }
 });
 
-async function networkFirstWithTimeout(request, timeoutMs) {
+async function networkFirstWithTimeout(request, timeoutMs, isNavigation) {
   const cache = await caches.open(CACHE_NAME);
 
   const timeoutPromise = new Promise((resolve) => {
     setTimeout(() => resolve(null), timeoutMs);
   });
 
-  const networkPromise = fetch(request)
+  // Bypass browser HTTP disk cache for HTML/manifest/JS/CSS so iOS Safari gets fresh deployments
+  const freshRequest = new Request(request, { cache: 'no-cache' });
+
+  const networkPromise = fetch(freshRequest)
     .then((networkResponse) => {
       if (networkResponse && networkResponse.ok) {
         cache.put(request, networkResponse.clone()).catch(() => undefined);
@@ -173,22 +239,38 @@ async function networkFirstWithTimeout(request, timeoutMs) {
   }
 
   const cachedDirect = await cache.match(request);
-  if (cachedDirect) return cachedDirect;
+  if (cachedDirect) {
+    void networkPromise;
+    return cachedDirect;
+  }
 
-  const cachedIndex = (await cache.match('/index.html')) || (await cache.match('/'));
-  if (cachedIndex) return cachedIndex;
+  if (isNavigation) {
+    const cachedIndex = (await cache.match('/index.html')) || (await cache.match('/'));
+    if (cachedIndex) {
+      void networkPromise;
+      return cachedIndex;
+    }
+  }
 
   // Wait for slow network if cache is still empty
   const slowNetwork = await networkPromise;
   if (slowNetwork) return slowNetwork;
 
-  return new Response(
-    '<!doctype html><html lang="es"><meta charset="utf-8"><title>Bitácora CBLS Offline</title><body style="background:#030F0A;color:#F2FAF5;font-family:sans-serif;padding:24px;"><h1>Bitácora CBLS sin conexión</h1><p>Abre la aplicación una vez con internet para guardar en caché los archivos iniciales.</p></body></html>',
-    {
-      status: 503,
-      headers: { 'Content-Type': 'text/html; charset=utf-8' },
-    },
-  );
+  if (isNavigation) {
+    return new Response(
+      '<!doctype html><html lang="es"><meta charset="utf-8"><title>Bitácora CBLS Offline</title><body style="background:#030F0A;color:#F2FAF5;font-family:sans-serif;padding:24px;"><h1>Bitácora CBLS sin conexión</h1><p>Abre la aplicación una vez con internet para guardar en caché los archivos iniciales.</p></body></html>',
+      {
+        status: 503,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      },
+    );
+  }
+
+  return new Response('Offline: recurso no disponible sin conexión.', {
+    status: 503,
+    statusText: 'Service Unavailable',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  });
 }
 
 async function cacheFirstOrRevalidate(request) {
@@ -232,13 +314,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (shouldBypassServiceWorker(url)) return;
 
-  // Navigation requests (app shell HTML): Network-First with 2.5s timeout for weak mountain signal
-  if (event.request.mode === 'navigate') {
-    event.respondWith(networkFirstWithTimeout(event.request, 2500));
+  // Network-First for index.html, manifest.json, and JS/CSS bundles (with 3.5s mountain-signal timeout)
+  if (isNetworkFirstCodeOrShell(url, event.request)) {
+    event.respondWith(
+      networkFirstWithTimeout(event.request, 3500, event.request.mode === 'navigate'),
+    );
     return;
   }
 
-  // Google Fonts, Same-Origin Static Assets & Preloaded Offline Species Photos: Cache-First + Revalidate
+  // Google Fonts, Icons & Preloaded Offline Species Photos: Cache-First + background revalidate
   if (
     url.origin === self.location.origin ||
     url.origin === 'https://fonts.googleapis.com' ||
