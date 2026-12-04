@@ -47,9 +47,17 @@ import {
   puedeEditarCoordenadasAvistamientoCBLS,
   puedeOcultarUbicacionCBLS,
 } from '../utils/locationPrivacy';
+import {
+  esRegistroCamaraTrampaCBLS,
+  resolverEstacionCamaraTrampaCBLS,
+} from '../utils/platformCore';
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
-type CurationQueueFilter = 'pendientes' | 'dudosos' | 'verificados';
+type CurationQueueFilter =
+  | 'pendientes'
+  | 'dudosos'
+  | 'camara_trampa'
+  | 'verificados';
 
 interface CurationModuleProps {
   species: SpeciesRecord[];
@@ -273,8 +281,21 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
     const uncertainPending = sightings.filter(
       (s) => !esAvistamientoVerificado(s) && isPriorityUncertain(s, speciesMap.get(s.speciesId)),
     ).length;
+    const cameraTrapRecords = sightings.filter((s) => esRegistroCamaraTrampaCBLS(s));
+    const cameraTrapTotal = cameraTrapRecords.length;
+    const cameraTrapPending = cameraTrapRecords.filter(
+      (s) => !esAvistamientoVerificado(s),
+    ).length;
     const pctVerified = total > 0 ? Math.round((verified / total) * 100) : 0;
-    return { total, verified, pending, uncertainPending, pctVerified };
+    return {
+      total,
+      verified,
+      pending,
+      uncertainPending,
+      cameraTrapTotal,
+      cameraTrapPending,
+      pctVerified,
+    };
   }, [sightings, speciesMap]);
 
   const filteredSightings = useMemo(() => {
@@ -291,8 +312,12 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
         ) {
           return false;
         }
+        if (queueFilter === 'camara_trampa' && !esRegistroCamaraTrampaCBLS(s)) {
+          return false;
+        }
         if (!q) return true;
         const labels = obtenerNombreAvistamientoCBLS(s, sp);
+        const estacion = resolverEstacionCamaraTrampaCBLS(s);
         return (
           labels.commonName.toLowerCase().includes(q) ||
           labels.scientificName.toLowerCase().includes(q) ||
@@ -300,10 +325,17 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
           (s.observer || '').toLowerCase().includes(q) ||
           (s.locality || '').toLowerCase().includes(q) ||
           (s.notes || '').toLowerCase().includes(q) ||
-          (s.notaCurador || '').toLowerCase().includes(q)
+          (s.notaCurador || '').toLowerCase().includes(q) ||
+          estacion.toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
+        // In camera trap queue, keep pending records at the top
+        if (queueFilter === 'camara_trampa') {
+          const pendA = esAvistamientoVerificado(a) ? 0 : 1;
+          const pendB = esAvistamientoVerificado(b) ? 0 : 1;
+          if (pendA !== pendB) return pendB - pendA;
+        }
         // Prioritize "Por identificar" / uncertain records first in pending queues
         if (queueFilter !== 'verificados') {
           const prioA = isPriorityUncertain(a, speciesMap.get(a.speciesId)) ? 1 : 0;
@@ -556,6 +588,21 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
             <button
               type="button"
               role="tab"
+              aria-selected={queueFilter === 'camara_trampa'}
+              onClick={() => setQueueFilter('camara_trampa')}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                queueFilter === 'camara_trampa'
+                  ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                  : 'border-emerald-900/80 bg-[#0b1f18] text-emerald-200/80 hover:border-emerald-600/60'
+              }`}
+            >
+              <Camera className="h-3.5 w-3.5 text-emerald-300" />
+              Cámara trampa ({stats.cameraTrapPending > 0 ? `${stats.cameraTrapPending} pend.` : stats.cameraTrapTotal})
+            </button>
+
+            <button
+              type="button"
+              role="tab"
               aria-selected={queueFilter === 'verificados'}
               onClick={() => setQueueFilter('verificados')}
               className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
@@ -616,12 +663,16 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
               ? '¡Bandeja al día!'
               : queueFilter === 'dudosos'
                 ? 'No hay avistamientos dudosos pendientes'
-                : 'Aún no hay avistamientos verificados con este filtro'}
+                : queueFilter === 'camara_trampa'
+                  ? 'Sin registros de cámara trampa con este filtro'
+                  : 'Aún no hay avistamientos verificados con este filtro'}
           </h3>
           <p className="mt-1 text-xs text-emerald-200/75">
             {queueFilter === 'pendientes'
               ? 'Todos los avistamientos registrados ya cuentan con validación científica.'
-              : 'Cuando ingresen nuevos reportes de campo, aparecerán aquí en tiempo real.'}
+              : queueFilter === 'camara_trampa'
+                ? 'Los registros de fototrampeo de Tarrazú, Dota y León Cortés aparecerán aquí para validación previa.'
+                : 'Cuando ingresen nuevos reportes de campo, aparecerán aquí en tiempo real.'}
           </p>
         </Surface>
       ) : (
@@ -656,6 +707,10 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
             const isAliado =
               observerRole === ROLES_CBLS.ALIADO ||
               sighting.brigadaUsuario === ALIADO_COMUNITARIO_LABEL;
+            const isCameraTrap = esRegistroCamaraTrampaCBLS(sighting);
+            const cameraTrapStation = isCameraTrap
+              ? resolverEstacionCamaraTrampaCBLS(sighting)
+              : '';
 
             return (
               <Surface
@@ -745,7 +800,9 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                       </div>
                       <p className="mt-0.5 text-xs text-emerald-300/80">
                         {sp?.taxon || (isPorIdentificar ? 'Revisión taxonómica' : 'Biodiversidad')} · {sighting.individualCount} ind. ·{' '}
-                        {sighting.observationMethod || 'En persona'}
+                        {isCameraTrap
+                          ? `Cámara trampa${cameraTrapStation ? ` · Estación ${cameraTrapStation}` : ''}`
+                          : sighting.observationMethod || 'En persona'}
                       </p>
                     </div>
 

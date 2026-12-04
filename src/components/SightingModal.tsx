@@ -45,6 +45,7 @@ import {
 import { idbGetMediaCapture } from '../utils/indexedDb';
 import {
   aplicarDatosPuntoAFormularioCBLS,
+  estaDentroDelCBLSPorCoords,
   estimarHoldridgeIdPorAltitudCBLS,
   inferirCantonPorCoordsCBLS,
   normalizarAltitudCBLS,
@@ -603,6 +604,81 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       setElevationInput('2240');
       setHoldridgeZone('bp-MB');
       setLocality('');
+
+      // Solicitar automáticamente GPS forzado de alta precisión al iniciar un nuevo registro sin punto de mapa
+      let active = true;
+      setGpsStatus('Refinando GPS satelital de alta precisión…');
+      void obtenerGeolocalizacionForzadaCBLS()
+        .then((ubic) => {
+          if (!active) return;
+          const gpsAlt = ubic.altitud > 0 ? normalizarAltitudCBLS(ubic.altitud) : null;
+          const initialAlt =
+            gpsAlt !== null
+              ? gpsAlt
+              : (normalizarAltitudCBLS(
+                  estimateCblsElevationFromCoords(ubic.lat, ubic.lng),
+                ) ?? 1500);
+          const acc =
+            ubic.precisionMetros > 0
+              ? Math.max(1, Math.min(50000, ubic.precisionMetros))
+              : null;
+          const zone = estimarHoldridgeIdPorAltitudCBLS(initialAlt);
+          const insideCbls = estaDentroDelCBLSPorCoords(ubic.lat, ubic.lng);
+          const isCoarse = Boolean(
+            ubic.esAproximadaPorRed || (acc !== null && acc > 250),
+          );
+          setLatitude(ubic.lat);
+          setLongitude(ubic.lng);
+          setElevationM(initialAlt);
+          setElevationInput(String(initialAlt));
+          setElevationError(null);
+          setHoldridgeZone(zone);
+          if (insideCbls) {
+            setCanton(inferirCantonPorCoordsCBLS(ubic.lat, ubic.lng));
+          }
+          if (acc !== null) setGpsAccuracyM(String(acc));
+
+          const buildStatus = (altVal: number) => {
+            if (isCoarse) {
+              return `⚠ Señal aproximada por Wi-Fi/red (±${acc ?? '>250'} m)${
+                !insideCbls ? ' · Fuera del CBLS' : ''
+              }: ${ubic.lat.toFixed(5)}, ${ubic.lng.toFixed(5)} — verifica o ajusta en Mapa SIG`;
+            }
+            if (!insideCbls) {
+              return `GPS fuera del CBLS: ${ubic.lat.toFixed(5)}, ${ubic.lng.toFixed(5)} · ${altVal} m s.n.m.${
+                acc !== null ? ` (±${acc} m)` : ''
+              }`;
+            }
+            return `GPS exacto: ${ubic.lat.toFixed(6)}° N, ${ubic.lng.toFixed(6)}° W · ${altVal} m s.n.m.${
+              acc !== null ? ` (±${acc} m)` : ''
+            }`;
+          };
+
+          setGpsStatus(buildStatus(initialAlt));
+
+          if (gpsAlt === null) {
+            void obtenerAltitudRespaldoPorCoordsCBLS(ubic.lat, ubic.lng).then(
+              (resolved) => {
+                if (!active || !resolved || userEditedElevationRef.current) return;
+                setElevationM(resolved.altitud);
+                setElevationInput(String(resolved.altitud));
+                if (!userEditedZoneRef.current) {
+                  setHoldridgeZone(estimarHoldridgeIdPorAltitudCBLS(resolved.altitud));
+                }
+                setGpsStatus(buildStatus(resolved.altitud));
+              },
+            );
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          setGpsStatus(
+            'GPS no disponible ahora · Puedes usar "Capturar GPS satelital" o ingresar coordenadas.',
+          );
+        });
+      return () => {
+        active = false;
+      };
     }
   }, [open, editingSighting, initialSpeciesId, presetCoords, speciesList, currentUser]);
 
@@ -702,6 +778,31 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     e.target.value = '';
   };
 
+  const handleUnifiedGalleryMediaChange = (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.type.startsWith('image/')) {
+      setRemoveExistingPhoto(false);
+      handlePhotoFileChange(e);
+      return;
+    }
+    if (file.type.startsWith('video/')) {
+      setRemoveExistingVideo(false);
+      handleVideoFileChange(e);
+      return;
+    }
+    if (file.type.startsWith('audio/')) {
+      handleAudioFileChange(e);
+      return;
+    }
+    setMediaError(
+      'Formato no compatible. Selecciona una fotografía, video o archivo de audio.',
+    );
+    e.target.value = '';
+  };
+
   const handleStartAudioRecording = async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       setAudioRecorderStatus('Tu navegador no soporta grabación de micrófono');
@@ -741,7 +842,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         const sizeCheck = validarPesoMultimediaCBLS(blob, 'audio');
         if (!sizeCheck.ok) {
           setMediaError(sizeCheck.error);
-          setAudioRecorderStatus('Grabación excedió el peso máximo (10 MB)');
+          setAudioRecorderStatus('Grabación excedió el peso máximo (8 MB)');
         } else {
           setMediaError(null);
           setAudioBlob(blob);
@@ -785,7 +886,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   };
 
   const handleCaptureGps = () => {
-    setGpsStatus('Forzando lectura satelital WGS84 de alta precisión…');
+    setGpsStatus('Refinando lectura satelital WGS84 de alta precisión…');
     void obtenerGeolocalizacionForzadaCBLS()
       .then((ubic) => {
         const lat = ubic.lat;
@@ -798,10 +899,33 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               1500);
         const acc =
           ubic.precisionMetros > 0
-            ? Math.max(1, Math.min(5000, ubic.precisionMetros))
+            ? Math.max(1, Math.min(50000, ubic.precisionMetros))
             : null;
         const zone = estimarHoldridgeIdPorAltitudCBLS(initialAlt);
-        const inferredCanton = inferirCantonPorCoordsCBLS(lat, lon);
+        const insideCbls = estaDentroDelCBLSPorCoords(lat, lon);
+        const isCoarse = Boolean(
+          ubic.esAproximadaPorRed || (acc !== null && acc > 250),
+        );
+        const inferredCanton = insideCbls
+          ? inferirCantonPorCoordsCBLS(lat, lon)
+          : canton;
+
+        const buildStatus = (altVal: number) => {
+          if (isCoarse) {
+            return `⚠ Señal aproximada por Wi-Fi/red (±${acc ?? '>250'} m)${
+              !insideCbls ? ' · Fuera del CBLS' : ''
+            }: ${lat.toFixed(5)}, ${lon.toFixed(5)} — verifica o ajusta en Mapa SIG`;
+          }
+          if (!insideCbls) {
+            return `GPS fuera del CBLS: ${lat.toFixed(5)}, ${lon.toFixed(5)} · ${altVal} m s.n.m.${
+              acc !== null ? ` (±${acc} m)` : ''
+            }`;
+          }
+          return `GPS exacto: ${lat.toFixed(6)}° N, ${lon.toFixed(6)}° W · ${altVal} m s.n.m.${
+            acc !== null ? ` (±${acc} m)` : ''
+          }`;
+        };
+
         userEditedElevationRef.current = false;
         userEditedZoneRef.current = false;
         setLatitude(lat);
@@ -810,21 +934,19 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         setElevationInput(String(initialAlt));
         setElevationError(null);
         setHoldridgeZone(zone);
-        setCanton(inferredCanton);
+        if (insideCbls) {
+          setCanton(inferredCanton);
+        }
         if (acc !== null) {
           setGpsAccuracyM(String(acc));
         }
-        setGpsStatus(
-          `GPS exacto: ${lat.toFixed(6)}° N, ${lon.toFixed(6)}° W · ${initialAlt} m s.n.m.${
-            acc !== null ? ` (±${acc} m)` : ''
-          }`,
-        );
+        setGpsStatus(buildStatus(initialAlt));
         aplicarDatosPuntoAFormularioCBLS({
           lat,
           lng: lon,
           altitud: initialAlt,
           zonaVida: zone,
-          canton: inferredCanton,
+          canton: insideCbls ? inferredCanton : undefined,
           fuenteElevacion: gpsAlt !== null ? 'gps' : 'modelo',
           root: dialogRef.current,
         });
@@ -842,17 +964,13 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               if (!userEditedZoneRef.current) {
                 setHoldridgeZone(resolvedZone);
               }
-              setGpsStatus(
-                `GPS exacto: ${lat.toFixed(6)}° N, ${lon.toFixed(6)}° W · ${resolved.altitud} m s.n.m.${
-                  acc !== null ? ` (±${acc} m)` : ''
-                }`,
-              );
+              setGpsStatus(buildStatus(resolved.altitud));
               aplicarDatosPuntoAFormularioCBLS({
                 lat,
                 lng: lon,
                 altitud: resolved.altitud,
                 zonaVida: userEditedZoneRef.current ? undefined : resolvedZone,
-                canton: inferredCanton,
+                canton: insideCbls ? inferredCanton : undefined,
                 fuenteElevacion: resolved.fuente,
                 root: dialogRef.current,
               });
@@ -1721,9 +1839,20 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                 Foto, Video y Audio (cámara, grabadora o galería · offline)
               </span>
               <span className="font-mono text-[11px] text-secondary">
-                Fotos 1280 px · Video ≤25 MB · Audio ≤10 MB
+                Fotos 1280 px · Video ≤15 MB · Audio ≤8 MB
               </span>
             </div>
+
+            <label className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-500/45 bg-[#091a14] px-3 py-2 text-xs font-semibold text-emerald-100 transition hover:border-emerald-400 hover:bg-[#0b1f18]">
+              <ImagePlus className="h-4 w-4 text-emerald-300" />
+              Adjuntar foto, video o audio desde carrete / archivos
+              <input
+                type="file"
+                accept="image/*,video/*,audio/*"
+                onChange={handleUnifiedGalleryMediaChange}
+                className="sr-only"
+              />
+            </label>
 
             {mediaError && (
               <p

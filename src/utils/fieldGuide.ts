@@ -383,7 +383,8 @@ export function computeBrigadeChallenge(
   const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
 
   const recentSightings = sightings.filter((s) => {
-    const parsed = Date.parse(s.createdAt || s.observedDate || '');
+    if (s.estadoValidacion !== 'verificado') return false;
+    const parsed = Date.parse(s.fechaValidacion || s.createdAt || s.observedDate || '');
     if (!Number.isFinite(parsed)) return false;
     return now - parsed <= sevenDaysMs;
   });

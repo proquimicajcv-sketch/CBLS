@@ -57,15 +57,22 @@ import {
   obtenerCoordenadasVisiblesCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
 } from '../utils/locationPrivacy';
+import type { SightingMediaInput } from '../hooks/useCblsStore';
 import {
   countPendingSightingsForObserver,
-  countSightingsForObserver,
   countVerifiedSightingsForObserver,
 } from '../utils/ranks';
 import { BrigadeChallengeCard, BrigadistaRankCard } from './BrigadistaBadges';
+import {
+  CameraTrapBrigadePanel,
+  PortadaPeriodSummaryCard,
+} from './CameraTrapAndPeriodPanels';
 import { OfflineSpeciesCacheBar } from './EmergencyAndNotificationsUI';
 import { Button, SpecimenImage, Surface } from './ui';
-import { puedeEmitirAlertaEmergenciaCBLS } from '../utils/platformCore';
+import {
+  obtenerContadorPortadaEstrictoCBLS,
+  puedeEmitirAlertaEmergenciaCBLS,
+} from '../utils/platformCore';
 
 interface DashboardModuleProps {
   species: SpeciesRecord[];
@@ -96,6 +103,19 @@ interface DashboardModuleProps {
   onEditCoordinates?: (sighting: SightingEntry) => void;
   onDeleteSighting: (sightingId: string) => Promise<boolean> | void;
   onShareSighting: (sighting: SightingEntry, species: SpeciesRecord | null) => void;
+  onAddSighting: (
+    entry: Omit<SightingEntry, 'id' | 'occurrenceId' | 'synced' | 'createdAt'>,
+    mediaInput?: SightingMediaInput,
+  ) => Promise<void> | void;
+  onValidateSighting?: (
+    sightingId: string,
+    input: {
+      especieIdConfirmada?: string | null;
+      notaCurador?: string;
+      ocultarUbicacion?: boolean;
+      radioProteccionKm?: number;
+    },
+  ) => Promise<{ ok: boolean; error?: string }>;
   unreadNotificationsCount?: number;
   onOpenNotifications?: () => void;
   onOpenEmergencyAlert?: () => void;
@@ -130,6 +150,8 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   onEditCoordinates,
   onDeleteSighting,
   onShareSighting,
+  onAddSighting,
+  onValidateSighting,
   unreadNotificationsCount = 0,
   onOpenNotifications,
   onOpenEmergencyAlert,
@@ -147,7 +169,15 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
     Boolean(currentUser) &&
     (permisos.rol === ROLES_CBLS.ALIADO ||
       currentUser?.brigada === ALIADO_COMUNITARIO_LABEL);
-  const elevationDisplay = formatElevationAmplitude(sightings);
+  const portadaStrict = React.useMemo(
+    () => obtenerContadorPortadaEstrictoCBLS(sightings),
+    [sightings],
+  );
+  const elevationDisplay = formatElevationAmplitude(
+    portadaStrict.registrosVerificados,
+  );
+  const verifiedIndividualsCount =
+    portadaStrict.totalIndividuosVerificados ?? totalIndividuals;
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [stopAudioFn, setStopAudioFn] = useState<(() => void) | null>(null);
   const [activityTab, setActivityTab] = useState<'sightings' | 'history'>(
@@ -300,9 +330,12 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                               currentUser?.brigada !== COORDINADOR_GENERAL_LABEL
                             ? ' · Coordinador'
                             : !isCommunityMode &&
-                                permisos.rol === ROLES_CBLS.CURADOR
-                              ? ' · Curador'
-                              : ''}
+                                permisos.rol === ROLES_CBLS.DELEGADO_SECTOR
+                              ? ' · Delegado'
+                              : !isCommunityMode &&
+                                  permisos.rol === ROLES_CBLS.CURADOR
+                                ? ' · Curador'
+                                : ''}
                       </span>
                       {canApproveUsers && pendingBrigadistasCount > 0 && (
                         <span
@@ -417,6 +450,17 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     <Plus className="h-4 w-4 text-emerald-300" />
                     + Avistamiento completo
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = document.getElementById('camara-trampa-cbls');
+                      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-500/30 bg-[#071711]/90 px-4 py-2 text-xs font-semibold text-emerald-100 backdrop-blur-sm transition hover:border-emerald-300/60 hover:bg-[#0d241c] sm:text-sm"
+                  >
+                    <Camera className="h-4 w-4 text-emerald-300" />
+                    Cámara trampa
+                  </button>
                 </div>
               </div>
             </div>
@@ -452,31 +496,50 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
 
             <div className="flex flex-col items-center justify-center px-4 py-6 text-center">
               <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-[#B8EBD0]">
-                Avistamientos
+                Avistamientos Oficiales
               </span>
               <span className="mt-2 font-display text-4xl font-bold tabular-nums text-white drop-shadow sm:text-[2.75rem]">
-                {sightings.length.toLocaleString('es-CR')}
+                {portadaStrict.totalVerificadosPortada.toLocaleString('es-CR')}
               </span>
               <span className="mt-1.5 text-[11px] text-white/75">
-                {sightings.length === 0
-                  ? `Sin registros aún · ${HOLDRIDGE_ZONES.length} zonas Holdridge`
-                  : `Altitud: ${elevationDisplay.compactText}`}
+                {portadaStrict.totalPendientesInformativo > 0 ? (
+                  <>
+                    Verificados ·{' '}
+                    <span className="text-amber-200">
+                      {portadaStrict.totalPendientesInformativo} pendiente
+                      {portadaStrict.totalPendientesInformativo === 1 ? '' : 's'} sin sumar
+                    </span>
+                  </>
+                ) : portadaStrict.totalVerificadosPortada === 0 ? (
+                  `Sin verificados aún · ${HOLDRIDGE_ZONES.length} zonas Holdridge`
+                ) : (
+                  `Verificados · Altitud: ${elevationDisplay.compactText}`
+                )}
               </span>
             </div>
 
             <div className="flex flex-col items-center justify-center px-4 py-6 text-center">
               <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-white/75">
-                Individuos
+                Individuos Verificados
               </span>
               <span className="mt-2 font-display text-4xl font-bold tabular-nums text-white drop-shadow sm:text-[2.75rem]">
-                {totalIndividuals.toLocaleString('es-CR')}
+                {verifiedIndividualsCount.toLocaleString('es-CR')}
               </span>
               <span className="mt-1.5 text-[11px] text-white/75">
-                {totalIndividuals === 0
-                  ? 'Sin especímenes registrados aún'
-                  : totalIndividuals === 1
-                    ? '1 espécimen contabilizado en sitio'
-                    : 'especímenes contabilizados en sitio'}
+                {portadaStrict.totalIndividuosPendientes > 0 ? (
+                  <>
+                    Oficiales ·{' '}
+                    <span className="text-amber-200">
+                      {portadaStrict.totalIndividuosPendientes} en revisión sin sumar
+                    </span>
+                  </>
+                ) : verifiedIndividualsCount === 0 ? (
+                  'Sin especímenes verificados aún'
+                ) : verifiedIndividualsCount === 1 ? (
+                  '1 espécimen verificado en sitio'
+                ) : (
+                  'especímenes verificados en sitio'
+                )}
               </span>
             </div>
           </div>
@@ -752,6 +815,11 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
           </div>
         )}
 
+        <PortadaPeriodSummaryCard
+          sightings={sightings}
+          brigadistas={brigadistas}
+        />
+
         <BrigadeChallengeCard
           sightings={sightings}
           brigadistas={brigadistas}
@@ -770,25 +838,35 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                   <span className="text-[11px] font-bold uppercase tracking-wider text-teal-300">
                     Perfil Aliado Comunitario
                   </span>
-                  <span className="rounded-full border border-teal-400/40 bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-100">
-                    {ALIADO_COMUNITARIO_LABEL}
+                  <span className="text-[11px] font-medium text-teal-200/80">
+                    · {ALIADO_COMUNITARIO_LABEL}
                   </span>
                 </div>
                 <h4 className="mt-0.5 truncate text-base font-bold text-white">
                   {currentUser.observerName}
                 </h4>
                 <p className="mt-0.5 text-xs text-emerald-200/80">
-                  Tus avistamientos suman a la ciencia ciudadana del corredor y pasan a validación científica (sin participar en el escalafón oficial de brigadistas).
+                  Tus avistamientos suman a la ciencia ciudadana del corredor una vez verificados por curaduría (sin participar en el escalafón oficial de brigadistas).
                 </p>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-3 self-start sm:self-center">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-400/40 bg-teal-950/70 px-3 py-1 font-mono text-xs font-semibold tabular-nums text-teal-200">
-                {countSightingsForObserver(sightings, currentUser.observerName)}{' '}
-                {countSightingsForObserver(sightings, currentUser.observerName) === 1
-                  ? 'aporte'
-                  : 'aportes'}
+            <div className="flex shrink-0 flex-col items-start gap-0.5 self-start text-right sm:items-end sm:self-center">
+              <span className="font-mono text-sm font-bold tabular-nums text-teal-200">
+                {countVerifiedSightingsForObserver(sightings, currentUser.observerName)}{' '}
+                {countVerifiedSightingsForObserver(sightings, currentUser.observerName) === 1
+                  ? 'aporte verificado'
+                  : 'aportes verificados'}
               </span>
+              {countPendingSightingsForObserver(sightings, currentUser.observerName) > 0 && (
+                <span className="font-mono text-[11px] tabular-nums text-amber-200/85">
+                  {countPendingSightingsForObserver(sightings, currentUser.observerName)}{' '}
+                  pendiente
+                  {countPendingSightingsForObserver(sightings, currentUser.observerName) === 1
+                    ? ''
+                    : 's'}{' '}
+                  sin sumar
+                </span>
+              )}
             </div>
           </div>
         ) : (
@@ -810,6 +888,19 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
             onRequestSignIn={onRequestUserSession}
           />
         )}
+
+        {/* Sección dedicada de Cámara Trampa organizada por Brigada (Tarrazú / Dota / León Cortés) */}
+        <CameraTrapBrigadePanel
+          species={species}
+          sightings={sightings}
+          brigadistas={brigadistas}
+          currentUser={currentUser}
+          communityMode={isCommunityMode}
+          onRequestUserSession={onRequestUserSession}
+          onOpenSpeciesDetail={onOpenSpeciesDetail}
+          onAddSighting={onAddSighting}
+          onValidateSighting={onValidateSighting}
+        />
 
         {/* Seguridad en campo (SOS), Notificaciones y Paquete Offline de 370 especies */}
         <div className="space-y-3">
@@ -1229,7 +1320,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
 
           <div className="divide-y divide-border sm:grid sm:grid-cols-5 sm:divide-x sm:divide-y-0">
             {HOLDRIDGE_ZONES.map((zone) => {
-              const zoneSightings = sightings.filter(
+              const zoneSightings = portadaStrict.registrosVerificados.filter(
                 (o) => o.holdridgeZone === zone.id,
               );
               const zoneSightingCount = zoneSightings.length;

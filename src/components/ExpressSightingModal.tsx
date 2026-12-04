@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   Check,
   Compass,
@@ -9,6 +10,7 @@ import {
   MapPin,
   Mic,
   Search,
+  SlidersHorizontal,
   Square,
   Trash2,
   UserCheck,
@@ -38,6 +40,13 @@ import {
   generarNombreFotoTemporalCBLS,
 } from '../utils/expressPhoto';
 import {
+  estaDentroDelCBLSPorCoords,
+  getPuntoMapaActualCBLS,
+  inferirCantonPorCoordsCBLS,
+  obtenerAltitudRespaldoPorCoordsCBLS,
+  obtenerLugarPorCoordsCBLS,
+} from '../utils/mapPointSync';
+import {
   obtenerGeolocalizacionForzadaCBLS,
   procesarArchivoMultimediaCBLS,
   validarPesoMultimediaCBLS,
@@ -57,10 +66,41 @@ interface ExpressSightingModalProps {
   ) => Promise<void> | void;
 }
 
-function inferCantonFromCoords(lat: number, lng: number): SightingCanton {
-  if (lat > 9.69) return 'León Cortés Castro';
-  if (lng > -83.95) return 'Dota';
-  if (lng < -84.08) return 'Tarrazú';
+const CANTON_QUICK_ANCHORS: Record<
+  SightingCanton,
+  { lat: number; lng: number; alt: number; label: string }
+> = {
+  Tarrazú: {
+    lat: 9.6596,
+    lng: -84.0225,
+    alt: 1450,
+    label: 'San Marcos de Tarrazú',
+  },
+  Dota: {
+    lat: 9.6562,
+    lng: -83.9722,
+    alt: 1550,
+    label: 'Santa María de Dota',
+  },
+  'León Cortés Castro': {
+    lat: 9.6878,
+    lng: -84.0431,
+    alt: 1560,
+    label: 'San Pablo de León Cortés',
+  },
+  'Zona de amortiguamiento': {
+    lat: 9.5612,
+    lng: -83.8615,
+    alt: 2150,
+    label: 'Zona de amortiguamiento CBLS',
+  },
+};
+
+function brigadaToSightingCanton(brigada?: string): SightingCanton {
+  if (brigada === 'Tarrazú') return 'Tarrazú';
+  if (brigada === 'León Cortés' || brigada === 'León Cortés Castro') {
+    return 'León Cortés Castro';
+  }
   return 'Dota';
 }
 
@@ -81,11 +121,14 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const [unknownHint, setUnknownHint] = useState<string>('');
   const [quickNotes, setQuickNotes] = useState<string>('');
 
-  // GPS auto-capture
-  const [latitude, setLatitude] = useState<number>(9.5525);
-  const [longitude, setLongitude] = useState<number>(-83.8065);
-  const [elevationM, setElevationM] = useState<number>(2240);
-  const [holdridgeZone, setHoldridgeZone] = useState<HoldridgeZoneId>('bp-MB');
+  // GPS auto-capture & quick adjustment
+  const [latitude, setLatitude] = useState<number>(9.6562);
+  const [longitude, setLongitude] = useState<number>(-83.9722);
+  const [latInput, setLatInput] = useState<string>('9.65620');
+  const [lngInput, setLngInput] = useState<string>('-83.97220');
+  const [elevationM, setElevationM] = useState<number>(1550);
+  const [elevInput, setElevInput] = useState<string>('1550');
+  const [holdridgeZone, setHoldridgeZone] = useState<HoldridgeZoneId>('bmh-P');
   const [canton, setCanton] = useState<SightingCanton>('Dota');
   const [enCbls, setEnCbls] = useState<boolean>(true);
   const [corredorNombre, setCorredorNombre] = useState<string>(
@@ -95,6 +138,11 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const [gpsAccuracyM, setGpsAccuracyM] = useState<number | undefined>(undefined);
   const [gpsStatus, setGpsStatus] = useState<string>('Obteniendo ubicación GPS…');
   const [locating, setLocating] = useState<boolean>(false);
+  const [detectedPlaceName, setDetectedPlaceName] = useState<string | null>(null);
+  const [isCoarseNetworkGps, setIsCoarseNetworkGps] = useState<boolean>(false);
+  const [isOutsideCblsGps, setIsOutsideCblsGps] = useState<boolean>(false);
+  const [gpsSource, setGpsSource] = useState<'gps' | 'map' | 'manual' | 'fallback'>('gps');
+  const [showManualLocation, setShowManualLocation] = useState<boolean>(false);
 
   // Quick photo + compressed temporary field evidence for Curation
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -103,11 +151,11 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const [fotoNombreArchivo, setFotoNombreArchivo] = useState<string | null>(null);
   const [compressingPhoto, setCompressingPhoto] = useState<boolean>(false);
 
-  // Quick video (max 25 MB)
+  // Quick video (max 15 MB)
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null);
 
-  // Quick audio recorder or uploaded file (max 10 MB)
+  // Quick audio recorder or uploaded file (max 8 MB)
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordSeconds, setRecordSeconds] = useState<number>(0);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
@@ -119,23 +167,78 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
+  const gpsRequestIdRef = useRef<number>(0);
   const photoInputRef = useRef<HTMLInputElement>(null);
-  const photoGalleryInputRef = useRef<HTMLInputElement>(null);
+  const unifiedMediaInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const audioFileInputRef = useRef<HTMLInputElement>(null);
 
+  const applyCustomLocation = (
+    lat: number,
+    lng: number,
+    alt: number,
+    source: 'map' | 'manual' | 'fallback',
+    label?: string | null,
+    explicitCanton?: SightingCanton,
+  ) => {
+    gpsRequestIdRef.current += 1;
+    setLocating(false);
+    const clampedAlt = Math.max(0, Math.min(3820, Math.round(alt)));
+    const insideCbls = estaDentroDelCBLSPorCoords(lat, lng);
+    const resolvedCanton =
+      explicitCanton ?? (insideCbls ? inferirCantonPorCoordsCBLS(lat, lng) : canton);
+
+    setLatitude(lat);
+    setLongitude(lng);
+    setLatInput(lat.toFixed(5));
+    setLngInput(lng.toFixed(5));
+    setElevationM(clampedAlt);
+    setElevInput(String(clampedAlt));
+    setHoldridgeZone(detectHoldridgeZoneByElevation(clampedAlt));
+    if (insideCbls || explicitCanton) {
+      setCanton(resolvedCanton);
+    }
+    setGpsAccuracyM(undefined);
+    setIsCoarseNetworkGps(false);
+    setIsOutsideCblsGps(!insideCbls);
+    setGpsSource(source);
+    setDetectedPlaceName(label ?? null);
+    setGpsStatus(
+      `${lat.toFixed(5)}, ${lng.toFixed(5)} · ${clampedAlt.toLocaleString('es-CR')} m`,
+    );
+  };
+
   const fetchAutoGps = () => {
+    const reqId = ++gpsRequestIdRef.current;
+    const defaultCanton = brigadaToSightingCanton(currentUser?.brigada);
+    const defaultAnchor = CANTON_QUICK_ANCHORS[defaultCanton];
+
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsStatus('GPS no disponible · Se usará coordenada base del CBLS');
+      applyCustomLocation(
+        defaultAnchor.lat,
+        defaultAnchor.lng,
+        defaultAnchor.alt,
+        'fallback',
+        defaultAnchor.label,
+        defaultCanton,
+      );
+      setGpsStatus('GPS no disponible · Ajusta tu ubicación manualmente');
+      setShowManualLocation(true);
       return;
     }
+
     setLocating(true);
-    setGpsStatus('Forzando GPS de alta precisión…');
+    setGpsStatus('Refinando señal GPS satelital…');
     void obtenerGeolocalizacionForzadaCBLS()
       .then((ubic) => {
+        if (reqId !== gpsRequestIdRef.current) return;
         const lat = ubic.lat;
         const lng = ubic.lng;
         const acc = ubic.precisionMetros > 0 ? ubic.precisionMetros : undefined;
+        const insideCbls = estaDentroDelCBLSPorCoords(lat, lng);
+        const coarse = Boolean(
+          ubic.esAproximadaPorRed || (acc !== undefined && acc > 250),
+        );
         const elev =
           ubic.altitud > 0
             ? ubic.altitud
@@ -143,34 +246,87 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
 
         setLatitude(lat);
         setLongitude(lng);
+        setLatInput(lat.toFixed(5));
+        setLngInput(lng.toFixed(5));
         setElevationM(elev);
+        setElevInput(String(elev));
         setHoldridgeZone(detectHoldridgeZoneByElevation(elev));
-        setCanton(inferCantonFromCoords(lat, lng));
+        if (insideCbls) {
+          setCanton(inferirCantonPorCoordsCBLS(lat, lng));
+        }
         setGpsAccuracyM(acc);
+        setIsCoarseNetworkGps(coarse);
+        setIsOutsideCblsGps(!insideCbls);
+        setGpsSource('gps');
+        setDetectedPlaceName(null);
         setGpsStatus(
-          `${lat.toFixed(5)}, ${lng.toFixed(5)} · ${elev.toLocaleString('es-CR')} m${
-            acc !== undefined ? ` (±${acc} m)` : ''
-          }`,
+          `${lat.toFixed(5)}, ${lng.toFixed(5)} · ${elev.toLocaleString('es-CR')} m`,
         );
+
+        if (ubic.altitud <= 0) {
+          void obtenerAltitudRespaldoPorCoordsCBLS(lat, lng).then((resolved) => {
+            if (!resolved || reqId !== gpsRequestIdRef.current) return;
+            setElevationM(resolved.altitud);
+            setElevInput(String(resolved.altitud));
+            setHoldridgeZone(detectHoldridgeZoneByElevation(resolved.altitud));
+            setGpsStatus(
+              `${lat.toFixed(5)}, ${lng.toFixed(5)} · ${resolved.altitud.toLocaleString('es-CR')} m`,
+            );
+          });
+        }
+
+        void obtenerLugarPorCoordsCBLS(lat, lng).then((place) => {
+          if (!place || reqId !== gpsRequestIdRef.current) return;
+          setDetectedPlaceName(place);
+        });
       })
       .catch(() => {
-        setGpsStatus('Sin señal GPS ahora · Usando coordenada CBLS (editable luego)');
+        if (reqId !== gpsRequestIdRef.current) return;
+        applyCustomLocation(
+          defaultAnchor.lat,
+          defaultAnchor.lng,
+          defaultAnchor.alt,
+          'fallback',
+          defaultAnchor.label,
+          defaultCanton,
+        );
+        setGpsStatus('Sin señal GPS ahora · Ajusta tu sector o coordenadas');
+        setShowManualLocation(true);
       })
       .finally(() => {
-        setLocating(false);
+        if (reqId === gpsRequestIdRef.current) {
+          setLocating(false);
+        }
       });
   };
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      gpsRequestIdRef.current += 1;
+      return;
+    }
+    const defaultCanton = brigadaToSightingCanton(currentUser?.brigada);
+    const defaultAnchor = CANTON_QUICK_ANCHORS[defaultCanton];
     setSelectedSpeciesId(initialSpeciesId ?? '');
     setSpeciesSearch('');
     setUnknownMode(false);
     setUnknownHint('');
     setQuickNotes('');
+    setCanton(defaultCanton);
+    setLatitude(defaultAnchor.lat);
+    setLongitude(defaultAnchor.lng);
+    setLatInput(defaultAnchor.lat.toFixed(5));
+    setLngInput(defaultAnchor.lng.toFixed(5));
+    setElevationM(defaultAnchor.alt);
+    setElevInput(String(defaultAnchor.alt));
+    setHoldridgeZone(detectHoldridgeZoneByElevation(defaultAnchor.alt));
     setEnCbls(true);
     setCorredorNombre(CORREDORES_EXTERNOS_CR[0]);
     setSitioExterno('');
+    setDetectedPlaceName(null);
+    setIsCoarseNetworkGps(false);
+    setIsOutsideCblsGps(false);
+    setShowManualLocation(false);
     setPhotoFile(null);
     setPhotoPreviewUrl(null);
     setFotoTemporal(null);
@@ -294,6 +450,27 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
     setAudioBlob(file);
     setAudioPreviewUrl(URL.createObjectURL(file));
+    e.target.value = '';
+  };
+
+  const handleUnifiedMediaChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.type.startsWith('image/')) {
+      handlePhotoChange(e);
+      return;
+    }
+    if (file.type.startsWith('video/')) {
+      handleVideoChange(e);
+      return;
+    }
+    if (file.type.startsWith('audio/')) {
+      handleAudioFileChange(e);
+      return;
+    }
+    setAudioError(
+      'Formato no compatible. Selecciona una fotografía, video o archivo de audio.',
+    );
     e.target.value = '';
   };
 
@@ -425,7 +602,9 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
       const resolvedCorredor = enCbls
         ? NOMBRE_CORREDOR_CBLS
         : corredorNombre.trim() || 'Otro corredor de Costa Rica';
-      const resolvedSitioExterno = enCbls ? '' : sitioExterno.trim();
+      const resolvedSitioExterno = enCbls
+        ? ''
+        : sitioExterno.trim() || detectedPlaceName || '';
 
       await onSave(
         {
@@ -449,7 +628,9 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
           longitude,
           elevationM,
           locality: enCbls
-            ? `Campo Express · ${canton}`
+            ? detectedPlaceName && !isOutsideCblsGps
+              ? `${detectedPlaceName} · ${canton}`
+              : `Campo Express · ${canton}`
             : resolvedSitioExterno || resolvedCorredor,
           holdridgeZone,
           microhabitat: 'Pendiente de completar en edición',
@@ -511,45 +692,323 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <div className="space-y-4 overflow-y-auto px-5 py-4">
-            {/* Active Brigadista + Auto GPS Strip */}
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-800/60 bg-[#0b1f18] px-3 py-2.5">
-                <div className="min-w-0">
-                  <p className="text-[11px] text-emerald-300/75">Brigadista</p>
-                  <p className="truncate text-xs font-semibold text-white">
-                    {currentUser?.observerName || 'Sin identificar'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onRequestUserSession}
-                  className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-emerald-700/60 bg-[#071711] px-2 text-[11px] font-medium text-emerald-200 hover:border-emerald-400/60"
-                >
-                  <UserCheck className="h-3.5 w-3.5" />
-                  {currentUser ? 'Cambiar' : 'Ingresar'}
-                </button>
+            {/* Active Brigadista */}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-800/60 bg-[#0b1f18] px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-[11px] text-emerald-300/75">Brigadista</p>
+                <p className="truncate text-xs font-semibold text-white">
+                  {currentUser?.observerName || 'Sin identificar'}
+                </p>
               </div>
-
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-800/60 bg-[#0b1f18] px-3 py-2.5">
-                <div className="min-w-0">
-                  <p className="text-[11px] text-emerald-300/75">
-                    GPS · {canton}
-                  </p>
-                  <p className="truncate font-mono text-[11px] text-emerald-100">
-                    {gpsStatus}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={fetchAutoGps}
-                  disabled={locating}
-                  title="Actualizar GPS"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-emerald-700/60 bg-[#071711] text-emerald-300 hover:border-emerald-400/60 disabled:opacity-50"
-                >
-                  <Compass className={`h-4 w-4 ${locating ? 'animate-spin' : ''}`} />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={onRequestUserSession}
+                className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-emerald-700/60 bg-[#071711] px-2.5 text-[11px] font-medium text-emerald-200 hover:border-emerald-400/60"
+              >
+                <UserCheck className="h-3.5 w-3.5" />
+                {currentUser ? 'Cambiar' : 'Ingresar'}
+              </button>
             </div>
+
+            {/* Full-Width GPS & Quick Location Adjustment Card */}
+            {(() => {
+              const mapPoint = getPuntoMapaActualCBLS();
+              const hasMapPoint = mapPoint.lat !== null && mapPoint.lng !== null;
+              const gpsSourceLabel =
+                gpsSource === 'map'
+                  ? 'Mapa SIG'
+                  : gpsSource === 'manual'
+                    ? 'Ubicación ajustada'
+                    : gpsSource === 'fallback'
+                      ? 'Sector base'
+                      : 'GPS';
+              const gpsRegionLabel = isOutsideCblsGps
+                ? detectedPlaceName
+                  ? `Fuera del CBLS · ${detectedPlaceName}`
+                  : 'Fuera del CBLS'
+                : detectedPlaceName
+                  ? `${canton} · ${detectedPlaceName}`
+                  : canton;
+
+              const accuracyBadgeClass =
+                gpsAccuracyM === undefined
+                  ? ''
+                  : gpsAccuracyM <= 50
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                    : gpsAccuracyM <= 250
+                      ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                      : 'border-rose-400/50 bg-rose-500/15 text-rose-200';
+
+              return (
+                <div className="space-y-2.5 rounded-xl border border-emerald-800/60 bg-[#0b1f18] p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-[11px] font-medium text-emerald-300/85">
+                          {gpsSourceLabel} · {gpsRegionLabel}
+                        </p>
+                        {gpsAccuracyM !== undefined && (
+                          <span
+                            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${accuracyBadgeClass}`}
+                          >
+                            ±{gpsAccuracyM.toLocaleString('es-CR')} m
+                          </span>
+                        )}
+                      </div>
+                      <p className="break-words font-mono text-xs text-emerald-100">
+                        {gpsStatus}
+                      </p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowManualLocation((prev) => !prev)}
+                        aria-expanded={showManualLocation}
+                        className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition ${
+                          showManualLocation
+                            ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                            : 'border-emerald-700/60 bg-[#071711] text-emerald-200 hover:border-emerald-400/60'
+                        }`}
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        Ajustar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={fetchAutoGps}
+                        disabled={locating}
+                        title="Volver a leer GPS satelital"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-emerald-700/60 bg-[#071711] text-emerald-300 hover:border-emerald-400/60 disabled:opacity-50"
+                      >
+                        <Compass
+                          className={`h-4 w-4 ${locating ? 'animate-spin' : ''}`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  {(isCoarseNetworkGps || (isOutsideCblsGps && enCbls)) && (
+                    <div className="space-y-2 rounded-lg border border-amber-400/45 bg-amber-950/35 px-2.5 py-2 text-[11px] text-amber-100">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                        <div className="space-y-1">
+                          {isCoarseNetworkGps && (
+                            <p>
+                              Señal aproximada por Wi-Fi/red (error ±
+                              {gpsAccuracyM?.toLocaleString('es-CR') ?? '>250'} m). En
+                              computadora o interiores el navegador puede marcar el nodo de
+                              tu proveedor (p. ej. San José) en lugar de tu punto real.
+                            </p>
+                          )}
+                          {isOutsideCblsGps && enCbls && (
+                            <p>
+                              Las coordenadas detectadas caen fuera de los límites del CBLS
+                              {detectedPlaceName ? ` (${detectedPlaceName})` : ''}.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 pl-5">
+                        <button
+                          type="button"
+                          onClick={() => setShowManualLocation(true)}
+                          className="rounded-md border border-emerald-400/50 bg-emerald-500/20 px-2 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/30"
+                        >
+                          Ajustar ubicación en CBLS
+                        </button>
+                        {isOutsideCblsGps && enCbls && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEnCbls(false);
+                              if (!sitioExterno.trim() && detectedPlaceName) {
+                                setSitioExterno(detectedPlaceName);
+                              }
+                            }}
+                            className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
+                          >
+                            Cambiar a Fuera del CBLS
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {showManualLocation && (
+                    <div className="space-y-2.5 border-t border-emerald-800/60 pt-2.5">
+                      {hasMapPoint && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const mLat = mapPoint.lat!;
+                            const mLng = mapPoint.lng!;
+                            const mAlt =
+                              mapPoint.altitud ??
+                              estimateCblsElevationFromCoords(mLat, mLng);
+                            applyCustomLocation(
+                              mLat,
+                              mLng,
+                              mAlt,
+                              'map',
+                              mapPoint.localidad || null,
+                              mapPoint.canton ?? undefined,
+                            );
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-2 text-left text-xs font-semibold text-emerald-100 hover:bg-emerald-500/25"
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <MapPin className="h-3.5 w-3.5 text-emerald-300" />
+                            Usar último punto del Mapa SIG
+                          </span>
+                          <span className="font-mono text-[10px] text-emerald-200/85">
+                            {mapPoint.lat!.toFixed(4)}, {mapPoint.lng!.toFixed(4)}
+                          </span>
+                        </button>
+                      )}
+
+                      <div>
+                        <p className="mb-1.5 text-[11px] font-medium text-emerald-200/80">
+                          Ubicar rápido por cantón del CBLS:
+                        </p>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(
+                            ['Tarrazú', 'Dota', 'León Cortés Castro'] as SightingCanton[]
+                          ).map((c) => {
+                            const anchor = CANTON_QUICK_ANCHORS[c];
+                            const active = enCbls && !isOutsideCblsGps && canton === c;
+                            return (
+                              <button
+                                key={c}
+                                type="button"
+                                onClick={() => {
+                                  setEnCbls(true);
+                                  applyCustomLocation(
+                                    anchor.lat,
+                                    anchor.lng,
+                                    anchor.alt,
+                                    'manual',
+                                    anchor.label,
+                                    c,
+                                  );
+                                }}
+                                className={`rounded-lg border px-2 py-1.5 text-center text-[11px] font-semibold transition ${
+                                  active
+                                    ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                                    : 'border-emerald-800/70 bg-[#071711] text-emerald-200 hover:border-emerald-500/60'
+                                }`}
+                              >
+                                {c === 'León Cortés Castro' ? 'León Cortés' : c}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <label
+                            htmlFor="express-lat"
+                            className="mb-1 block text-[10px] font-medium text-emerald-300/80"
+                          >
+                            Latitud
+                          </label>
+                          <input
+                            id="express-lat"
+                            type="text"
+                            inputMode="decimal"
+                            value={latInput}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setLatInput(raw);
+                              const parsed = Number.parseFloat(raw.replace(',', '.'));
+                              if (Number.isFinite(parsed) && parsed >= -90 && parsed <= 90) {
+                                gpsRequestIdRef.current += 1;
+                                setLatitude(parsed);
+                                const inside = estaDentroDelCBLSPorCoords(parsed, longitude);
+                                setIsOutsideCblsGps(!inside);
+                                setIsCoarseNetworkGps(false);
+                                setGpsAccuracyM(undefined);
+                                setGpsSource('manual');
+                                setDetectedPlaceName(null);
+                                if (inside) setCanton(inferirCantonPorCoordsCBLS(parsed, longitude));
+                                setGpsStatus(
+                                  `${parsed.toFixed(5)}, ${longitude.toFixed(5)} · ${elevationM.toLocaleString('es-CR')} m`,
+                                );
+                              }
+                            }}
+                            className="w-full rounded-lg border border-emerald-800/80 bg-[#071711] px-2 py-1.5 font-mono text-xs text-emerald-50 focus:border-emerald-400 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="express-lng"
+                            className="mb-1 block text-[10px] font-medium text-emerald-300/80"
+                          >
+                            Longitud
+                          </label>
+                          <input
+                            id="express-lng"
+                            type="text"
+                            inputMode="decimal"
+                            value={lngInput}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setLngInput(raw);
+                              const parsed = Number.parseFloat(raw.replace(',', '.'));
+                              if (Number.isFinite(parsed) && parsed >= -180 && parsed <= 180) {
+                                gpsRequestIdRef.current += 1;
+                                setLongitude(parsed);
+                                const inside = estaDentroDelCBLSPorCoords(latitude, parsed);
+                                setIsOutsideCblsGps(!inside);
+                                setIsCoarseNetworkGps(false);
+                                setGpsAccuracyM(undefined);
+                                setGpsSource('manual');
+                                setDetectedPlaceName(null);
+                                if (inside) setCanton(inferirCantonPorCoordsCBLS(latitude, parsed));
+                                setGpsStatus(
+                                  `${latitude.toFixed(5)}, ${parsed.toFixed(5)} · ${elevationM.toLocaleString('es-CR')} m`,
+                                );
+                              }
+                            }}
+                            className="w-full rounded-lg border border-emerald-800/80 bg-[#071711] px-2 py-1.5 font-mono text-xs text-emerald-50 focus:border-emerald-400 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="express-elev"
+                            className="mb-1 block text-[10px] font-medium text-emerald-300/80"
+                          >
+                            Altitud (m)
+                          </label>
+                          <input
+                            id="express-elev"
+                            type="text"
+                            inputMode="numeric"
+                            value={elevInput}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setElevInput(raw);
+                              const parsed = Number.parseInt(raw, 10);
+                              if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 3820) {
+                                gpsRequestIdRef.current += 1;
+                                setElevationM(parsed);
+                                setHoldridgeZone(detectHoldridgeZoneByElevation(parsed));
+                                setGpsSource('manual');
+                                setGpsStatus(
+                                  `${latitude.toFixed(5)}, ${longitude.toFixed(5)} · ${parsed.toLocaleString('es-CR')} m`,
+                                );
+                              }
+                            }}
+                            className="w-full rounded-lg border border-emerald-800/80 bg-[#071711] px-2 py-1.5 font-mono text-xs text-emerald-50 focus:border-emerald-400 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Geographic Context Selector: Dentro del CBLS vs Otro corredor de CR */}
             <div className="space-y-2 rounded-xl border border-emerald-800/60 bg-[#091a14] p-3">
@@ -644,14 +1103,14 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
               )}
             </div>
 
-            {/* Quick Media Capture: Photo (Camera/Gallery), Video (<=25MB), Audio (Record/File <=10MB) */}
+            {/* Quick Media Capture: Photo (Camera/Gallery), Video (<=15MB), Audio (Record/File <=8MB) */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <p className="text-xs font-semibold text-emerald-100">
                   1. Evidencia rápida (foto, video o audio)
                 </p>
                 <span className="font-mono text-[10px] text-emerald-300/70">
-                  1280 px · Vid ≤25 MB · Aud ≤10 MB
+                  1280 px · Vid ≤15 MB · Aud ≤8 MB
                 </span>
               </div>
 
@@ -664,10 +1123,10 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                 className="hidden"
               />
               <input
-                ref={photoGalleryInputRef}
+                ref={unifiedMediaInputRef}
                 type="file"
-                accept="image/*"
-                onChange={handlePhotoChange}
+                accept="image/*,video/*,audio/*"
+                onChange={handleUnifiedMediaChange}
                 className="hidden"
               />
               <input
@@ -701,15 +1160,15 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => photoGalleryInputRef.current?.click()}
+                  onClick={() => unifiedMediaInputRef.current?.click()}
                   className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
-                    photoFile
+                    photoFile || videoFile || audioBlob
                       ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
                       : 'border-emerald-800/80 bg-[#0b1f18] text-emerald-100 hover:border-emerald-500/60'
                   }`}
                 >
                   <ImagePlus className="h-3.5 w-3.5 text-emerald-300" />
-                  Foto galería
+                  Carrete / Archivo
                 </button>
 
                 <button

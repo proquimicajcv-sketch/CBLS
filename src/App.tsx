@@ -842,7 +842,7 @@ export default function App() {
             <ModuleWildlifeBanner
               moduleId={activeModule}
               speciesCount={store.species.length}
-              sightingsCount={store.sightings.length}
+              sightingsCount={store.sightings.filter(esAvistamientoVerificado).length}
             />
           )}
 
@@ -884,6 +884,8 @@ export default function App() {
               onShareSighting={(sighting, sp) =>
                 setShareSightingState({ sighting, species: sp })
               }
+              onAddSighting={handleAddSightingWithRankCheck}
+              onValidateSighting={handleValidateSightingWithRankCheck}
             />
           )}
 

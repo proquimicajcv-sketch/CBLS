@@ -210,6 +210,8 @@ export interface SightingEntry {
   speciesId: string;
   individualCount: number;
   observationMethod?: SightingObservationMethod;
+  origen?: 'campo' | 'camara_trampa';
+  estacionId?: string;
   sourceDetail?: string;
   vitalStatus?: SightingVitalStatus;
   mortality?: SightingMortalityDetails;

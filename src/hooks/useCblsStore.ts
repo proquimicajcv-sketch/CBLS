@@ -91,6 +91,7 @@ import {
 } from '../utils/expressPhoto';
 import {
   agregarNotificacionCBLS,
+  esRegistroCamaraTrampaCBLS,
   puedeEmitirAlertaEmergenciaCBLS,
   puedeSupervisarAlertasCBLS,
   type UbicacionForzadaCBLS,
@@ -1832,7 +1833,10 @@ export function useCblsStore() {
   }, [pendingCloudWrites, species, sightings, outboxItems.length]);
 
   const totalIndividuals = useMemo(
-    () => sightings.reduce((sum, s) => sum + s.individualCount, 0),
+    () =>
+      sightings
+        .filter((s) => esAvistamientoVerificado(s))
+        .reduce((sum, s) => sum + s.individualCount, 0),
     [sightings],
   );
 
@@ -3105,6 +3109,35 @@ export function useCblsStore() {
         hadTemporaryPhoto ? 'Foto temporal liberada' : '',
       ].filter(Boolean);
 
+      const notifyAuthorOfValidation = () => {
+        const obsKey = normalizeBrigadistaKey(existing.observer);
+        const obsProfile = brigadistasRef.current.find(
+          (u) =>
+            normalizeBrigadistaKey(u.nombre) === obsKey &&
+            u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
+        );
+        if (!obsProfile) return;
+        const commonLabel = sp?.commonName || payload.nombreComun || 'especie';
+        const sciLabel = sp?.scientificName || payload.nombreCientifico || '';
+        const validatorRoleLabel = obtenerPermisosUsuarioCBLS(session).etiqueta;
+        const origenTexto = esRegistroCamaraTrampaCBLS(existing)
+          ? ' de cámara trampa'
+          : '';
+        const notifText =
+          `Tu observación${origenTexto} de ${commonLabel}${sciLabel ? ` (${sciLabel})` : ''} fue verificada por ${payload.validadoPor} (${validatorRoleLabel}). ¡Ya suma al contador oficial y a tu rango!` +
+          (payload.notaCurador ? ` Nota: ${payload.notaCurador}` : '');
+        const updatedObs: BrigadistaProfile = {
+          ...obsProfile,
+          notificaciones: agregarNotificacionCBLS(
+            obsProfile.notificaciones,
+            notifText,
+            'validacion',
+          ),
+          actualizadoEn: nowIso,
+        };
+        void persistBrigadistaProfile(updatedObs);
+      };
+
       if (isOfflineNow) {
         await enqueueOutbox({
           id: `outbox-si-val-${localEntry.id}`,
@@ -3120,6 +3153,7 @@ export function useCblsStore() {
           detailParts.join(' · '),
           payload.validadoPor,
         );
+        notifyAuthorOfValidation();
         setStatusMessage(
           `Validación guardada offline (${sp?.commonName || 'avistamiento'})${
             hadTemporaryPhoto ? ' y fotografía temporal eliminada para ahorrar espacio' : ''
@@ -3142,26 +3176,7 @@ export function useCblsStore() {
             hadTemporaryPhoto ? ' · Fotografía temporal eliminada para ahorrar espacio.' : '.'
           }`,
         );
-        // Notify observer internally about taxonomic verification
-        const obsKey = normalizeBrigadistaKey(existing.observer);
-        const obsProfile = brigadistasRef.current.find(
-          (u) =>
-            normalizeBrigadistaKey(u.nombre) === obsKey &&
-            u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
-        );
-        if (obsProfile) {
-          const notifText = `Tu avistamiento de ${sp?.commonName || payload.nombreComun || 'especie'} fue verificado por ${payload.validadoPor}. ¡Ya suma a tu rango!${payload.notaCurador ? ` Nota: ${payload.notaCurador}` : ''}`;
-          const updatedObs: BrigadistaProfile = {
-            ...obsProfile,
-            notificaciones: agregarNotificacionCBLS(
-              obsProfile.notificaciones,
-              notifText,
-              'validacion',
-            ),
-            actualizadoEn: nowIso,
-          };
-          void persistBrigadistaProfile(updatedObs);
-        }
+        notifyAuthorOfValidation();
         return { ok: true };
       } catch (err) {
         await enqueueOutbox({
@@ -3172,6 +3187,7 @@ export function useCblsStore() {
           createdAt: nowIso,
           retries: 0,
         });
+        notifyAuthorOfValidation();
         setStatusMessage(
           'Validación guardada localmente y encolada para sincronizar con Firebase.',
         );

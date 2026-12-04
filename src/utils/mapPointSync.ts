@@ -78,24 +78,80 @@ export function estimarZonaVidaPorAltitudCBLS(altitudMetros: number): string {
 }
 
 /**
+ * Verifica si unas coordenadas WGS84 están dentro de la envolvente geográfica
+ * del Corredor Biológico Los Santos (Tarrazú, Dota y León Cortés Castro).
+ */
+export function estaDentroDelCBLSPorCoords(lat: number, lng: number): boolean {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  return lat >= 9.42 && lat <= 9.77 && lng >= -84.22 && lng <= -83.68;
+}
+
+/**
  * Infiere el cantón más probable del Corredor Biológico Los Santos
- * (Tarrazú, Dota o León Cortés) a partir de coordenadas WGS84.
+ * (Tarrazú, Dota o León Cortés Castro) a partir de coordenadas WGS84.
  */
 export function inferirCantonPorCoordsCBLS(
   lat: number,
   lng: number,
 ): SightingCanton {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return 'Tarrazú';
-  // León Cortés Castro (San Pablo, Llano Bonito, San Andrés): cuadrante noroeste
-  if (lng <= -84.035 && lat >= 9.63) {
+  // León Cortés Castro (San Pablo, San Andrés, Llano Bonito, San Isidro): sector norte-noroeste
+  if (lat >= 9.675 && lng <= -83.995) {
     return 'León Cortés Castro';
   }
-  // Dota (Santa María, Copey, San Gerardo, Jardín): cuadrante este
+  if (lng <= -84.035 && lat >= 9.64) {
+    return 'León Cortés Castro';
+  }
+  // Dota (Santa María, Copey, San Gerardo, Jardín): sector este y sur-este
   if (lng >= -83.99) {
     return 'Dota';
   }
-  // Tarrazú (San Marcos, San Lorenzo, San Carlos): cuadrante central-oeste
+  // Tarrazú (San Marcos, San Lorenzo, San Carlos): sector central-oeste y sur-oeste
   return 'Tarrazú';
+}
+
+/**
+ * Consulta opcional y no bloqueante del nombre del lugar (cantón/distrito/provincia)
+ * para mostrar la ubicación real cuando el usuario está fuera del CBLS o desea confirmar el punto.
+ */
+export async function obtenerLugarPorCoordsCBLS(
+  lat: number,
+  lng: number,
+  timeoutMs = 3000,
+): Promise<string | null> {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+
+  try {
+    const resp = await fetchWithTimeout(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+        lat.toFixed(6),
+      )}&lon=${encodeURIComponent(lng.toFixed(6))}&zoom=13&addressdetails=1&accept-language=es`,
+      timeoutMs,
+    );
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as {
+      address?: {
+        village?: string;
+        town?: string;
+        city?: string;
+        suburb?: string;
+        municipality?: string;
+        county?: string;
+        state?: string;
+      };
+    };
+    const addr = data.address;
+    if (!addr) return null;
+    const parts = [
+      addr.village || addr.suburb || addr.town || addr.city,
+      addr.county || addr.municipality || addr.state,
+    ].filter((v): v is string => Boolean(v && v.trim()));
+    const unique = Array.from(new Set(parts));
+    return unique.length > 0 ? unique.join(', ') : null;
+  } catch {
+    return null;
+  }
 }
 
 async function fetchWithTimeout(

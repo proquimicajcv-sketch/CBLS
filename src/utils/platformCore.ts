@@ -21,8 +21,15 @@ export const SPECIES_IMAGE_CACHE_NAME = 'cbls-especies-v1';
 export const MAX_NOTIFICACIONES_USUARIO = 20;
 export const MAX_IMAGE_SIDE_PX = 1280;
 export const IMAGE_JPEG_QUALITY = 0.8;
-export const MAX_VIDEO_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
-export const MAX_AUDIO_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_VIDEO_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
+export const MAX_AUDIO_SIZE_BYTES = 8 * 1024 * 1024; // 8 MB
+
+export const LIMITES_MEDIA_CBLS = {
+  maxSidePx: MAX_IMAGE_SIDE_PX,
+  calidadJpeg: IMAGE_JPEG_QUALITY,
+  maxVideoMB: 15,
+  maxAudioMB: 8,
+} as const;
 
 export interface ResultadoMultimediaCBLS {
   tipo: 'imagen' | 'video' | 'audio';
@@ -164,35 +171,131 @@ export interface UbicacionForzadaCBLS {
   altitud: number;
   precisionMetros: number;
   timestamp: string;
+  esAproximadaPorRed?: boolean;
 }
 
 /**
- * Solicita geolocalización de alta precisión forzada (sin caché) para emergencias o campo.
+ * Solicita geolocalización de alta precisión forzada (sin caché) usando watchPosition
+ * para evitar aceptar la primera lectura gruesa por IP/Wi-Fi cuando el chip GPS aún
+ * está fijando satélites. Resuelve de inmediato si logra <= 35 m, o elige la mejor
+ * lectura recibida dentro de una ventana de refinamiento de 6 segundos.
  */
-export async function obtenerGeolocalizacionForzadaCBLS(): Promise<UbicacionForzadaCBLS> {
+export async function obtenerGeolocalizacionForzadaCBLS(
+  opciones?: { maxEsperaRefinamientoMs?: number; precisionObjetivoMetros?: number },
+): Promise<UbicacionForzadaCBLS> {
+  const maxRefinementMs = opciones?.maxEsperaRefinamientoMs ?? 6000;
+  const targetAccuracyM = opciones?.precisionObjetivoMetros ?? 35;
+
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
       reject(new Error('GPS no disponible en este dispositivo.'));
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
+    let settled = false;
+    let bestPosition: GeolocationPosition | null = null;
+    let watchId: number | null = null;
+    let refineTimer: number | null = null;
+    let hardTimer: number | null = null;
+
+    const cleanup = () => {
+      if (watchId !== null) {
+        try {
+          navigator.geolocation.clearWatch(watchId);
+        } catch {
+          // ignore clearWatch error
+        }
+        watchId = null;
+      }
+      if (refineTimer !== null) {
+        window.clearTimeout(refineTimer);
+        refineTimer = null;
+      }
+      if (hardTimer !== null) {
+        window.clearTimeout(hardTimer);
+        hardTimer = null;
+      }
+    };
+
+    const finalize = (pos: GeolocationPosition) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      const coords = pos.coords;
+      const precisionMetros = Math.round(coords.accuracy || 0);
+      resolve({
+        lat: Number(coords.latitude.toFixed(6)),
+        lng: Number(coords.longitude.toFixed(6)),
+        altitud:
+          typeof coords.altitude === 'number' && Number.isFinite(coords.altitude)
+            ? Math.round(coords.altitude)
+            : 0,
+        precisionMetros,
+        timestamp: new Date().toISOString(),
+        esAproximadaPorRed: precisionMetros > 250,
+      });
+    };
+
+    const fail = (err?: GeolocationPositionError) => {
+      if (settled) return;
+      if (bestPosition) {
+        finalize(bestPosition);
+        return;
+      }
+      settled = true;
+      cleanup();
+      const msg =
+        err?.code === 1
+          ? 'Permiso de ubicación denegado. Habilita el GPS para este sitio en tu navegador.'
+          : 'No se pudo obtener señal GPS. Activa la ubicación de alta precisión o ajusta el punto manualmente.';
+      reject(new Error(msg));
+    };
+
+    hardTimer = window.setTimeout(() => {
+      if (bestPosition) {
+        finalize(bestPosition);
+      } else {
+        fail();
+      }
+    }, 15000);
+
+    watchId = navigator.geolocation.watchPosition(
       (position) => {
-        const coords = position.coords;
-        resolve({
-          lat: Number(coords.latitude.toFixed(6)),
-          lng: Number(coords.longitude.toFixed(6)),
-          altitud: Math.round(coords.altitude || 0),
-          precisionMetros: Math.round(coords.accuracy || 0),
-          timestamp: new Date().toISOString(),
-        });
+        if (settled) return;
+        const acc =
+          typeof position.coords.accuracy === 'number' &&
+          Number.isFinite(position.coords.accuracy)
+            ? position.coords.accuracy
+            : 9999;
+
+        if (
+          !bestPosition ||
+          acc <
+            (typeof bestPosition.coords.accuracy === 'number'
+              ? bestPosition.coords.accuracy
+              : 9999)
+        ) {
+          bestPosition = position;
+        }
+
+        // Si ya tenemos una fijación satelital real (<= 35 m), resolver de inmediato
+        if (acc <= targetAccuracyM) {
+          finalize(bestPosition);
+          return;
+        }
+
+        // Si la primera lectura es gruesa (Wi-Fi / red / antena), dar unos segundos
+        // para que el GPS real entregue una mejor lectura antes de resolver
+        if (refineTimer === null) {
+          refineTimer = window.setTimeout(() => {
+            if (bestPosition) {
+              finalize(bestPosition);
+            }
+          }, maxRefinementMs);
+        }
       },
-      () => {
-        reject(
-          new Error(
-            'Error al obtener ubicación GPS. Asegúrate de activar el GPS y conceder permiso.',
-          ),
-        );
+      (err) => {
+        fail(err);
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
     );
@@ -469,5 +572,394 @@ export async function descargarPaqueteEspeciesOfflineCBLS(
     total: res.totales,
     exitosas: res.exitosas,
     fallidas: res.fallidas,
+  };
+}
+
+// =========================================================================
+// CONTADOR ESTRICTO DE PORTADA, PERIODOS (SEMANA/MES/TRIMESTRE) Y
+// CÁMARA TRAMPA POR BRIGADA
+// =========================================================================
+
+export type PeriodoConteoCBLS = 'semana' | 'mes' | 'trimestre';
+
+export const BRIGADAS_TERRITORIALES_CBLS = [
+  'Tarrazú',
+  'Dota',
+  'León Cortés',
+] as const;
+
+export type BrigadaTerritorialCBLS =
+  (typeof BRIGADAS_TERRITORIALES_CBLS)[number];
+
+export function esRegistroCamaraTrampaCBLS(reg: SightingEntry): boolean {
+  return (
+    reg.origen === 'camara_trampa' ||
+    reg.observationMethod === 'Cámara trampa'
+  );
+}
+
+export function resolverEstacionCamaraTrampaCBLS(reg: SightingEntry): string {
+  return String(reg.estacionId || reg.sourceDetail || '').trim();
+}
+
+export function resolverBrigadaRegistroCBLS(
+  reg: SightingEntry,
+  brigadistas: BrigadistaProfile[] = [],
+): BrigadaTerritorialCBLS | null {
+  if (
+    reg.brigadaUsuario === 'Tarrazú' ||
+    reg.brigadaUsuario === 'Dota' ||
+    reg.brigadaUsuario === 'León Cortés'
+  ) {
+    return reg.brigadaUsuario;
+  }
+
+  if (reg.canton === 'Tarrazú') return 'Tarrazú';
+  if (reg.canton === 'Dota') return 'Dota';
+  if (reg.canton === 'León Cortés Castro') return 'León Cortés';
+
+  if (brigadistas.length > 0 && reg.observer) {
+    const obsKey = reg.observer.trim().replace(/\s+/g, ' ').toLowerCase();
+    const matched = brigadistas.find(
+      (b) =>
+        b.estadoAprobacion !== 'eliminado' &&
+        b.nombre.trim().replace(/\s+/g, ' ').toLowerCase() === obsKey,
+    );
+    if (
+      matched &&
+      (matched.brigada === 'Tarrazú' ||
+        matched.brigada === 'Dota' ||
+        matched.brigada === 'León Cortés')
+    ) {
+      return matched.brigada;
+    }
+  }
+
+  return null;
+}
+
+export interface GrupoCamaraTrampaBrigadaCBLS {
+  brigada: BrigadaTerritorialCBLS;
+  verificados: SightingEntry[];
+  pendientes: SightingEntry[];
+  totalVerificados: number;
+  totalPendientes: number;
+}
+
+export function agruparCamarasTrampaPorBrigadaCBLS(
+  registros: SightingEntry[] = [],
+  brigadistas: BrigadistaProfile[] = [],
+): Record<BrigadaTerritorialCBLS, GrupoCamaraTrampaBrigadaCBLS> {
+  const mapa: Record<BrigadaTerritorialCBLS, GrupoCamaraTrampaBrigadaCBLS> = {
+    Tarrazú: {
+      brigada: 'Tarrazú',
+      verificados: [],
+      pendientes: [],
+      totalVerificados: 0,
+      totalPendientes: 0,
+    },
+    Dota: {
+      brigada: 'Dota',
+      verificados: [],
+      pendientes: [],
+      totalVerificados: 0,
+      totalPendientes: 0,
+    },
+    'León Cortés': {
+      brigada: 'León Cortés',
+      verificados: [],
+      pendientes: [],
+      totalVerificados: 0,
+      totalPendientes: 0,
+    },
+  };
+
+  for (const reg of registros) {
+    if (!esRegistroCamaraTrampaCBLS(reg)) continue;
+    const brigada = resolverBrigadaRegistroCBLS(reg, brigadistas) ?? 'Tarrazú';
+    if (reg.estadoValidacion === ESTADOS_VALIDACION_CBLS.VERIFICADO) {
+      mapa[brigada].verificados.push(reg);
+      mapa[brigada].totalVerificados += 1;
+    } else {
+      mapa[brigada].pendientes.push(reg);
+      mapa[brigada].totalPendientes += 1;
+    }
+  }
+
+  return mapa;
+}
+
+export interface ContadorPortadaEstrictoCBLS {
+  totalVerificadosPortada: number;
+  totalPendientesInformativo: number;
+  totalIndividuosVerificados: number;
+  totalIndividuosPendientes: number;
+  registrosVerificados: SightingEntry[];
+}
+
+/**
+ * Contador principal de portada: SOLO suma registros con estadoValidacion === "verificado".
+ * Los registros pendientes o sin validar se reportan aparte como informativo.
+ */
+export function obtenerContadorPortadaEstrictoCBLS(
+  todosLosRegistros: SightingEntry[] = [],
+  opciones: {
+    brigada?: BrigadaTerritorialCBLS | null;
+    soloCamaraTrampa?: boolean;
+    brigadistas?: BrigadistaProfile[];
+  } = {},
+): ContadorPortadaEstrictoCBLS {
+  const { brigada = null, soloCamaraTrampa = false, brigadistas = [] } = opciones;
+
+  const filtrados: SightingEntry[] = [];
+  const pendientes: SightingEntry[] = [];
+  let totalIndividuosVerificados = 0;
+  let totalIndividuosPendientes = 0;
+
+  for (const r of todosLosRegistros) {
+    if (soloCamaraTrampa && !esRegistroCamaraTrampaCBLS(r)) continue;
+    if (brigada) {
+      const regBrigada = resolverBrigadaRegistroCBLS(r, brigadistas);
+      if (regBrigada !== brigada) continue;
+    }
+
+    const ind = Math.max(1, Number(r.individualCount) || 1);
+    if (r.estadoValidacion === ESTADOS_VALIDACION_CBLS.VERIFICADO) {
+      filtrados.push(r);
+      totalIndividuosVerificados += ind;
+    } else {
+      pendientes.push(r);
+      totalIndividuosPendientes += ind;
+    }
+  }
+
+  return {
+    totalVerificadosPortada: filtrados.length,
+    totalPendientesInformativo: pendientes.length,
+    totalIndividuosVerificados,
+    totalIndividuosPendientes,
+    registrosVerificados: filtrados,
+  };
+}
+
+export function obtenerClavePeriodoCBLS(
+  fechaIso?: string | null,
+  periodo: PeriodoConteoCBLS = 'mes',
+): string {
+  if (!fechaIso) return 'sin-fecha';
+  const normalized =
+    fechaIso.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(fechaIso)
+      ? `${fechaIso}T12:00:00Z`
+      : fechaIso;
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return 'sin-fecha';
+
+  const anio = d.getUTCFullYear();
+  if (periodo === 'trimestre') {
+    const q = Math.floor(d.getUTCMonth() / 3) + 1;
+    return `${anio}-T${q}`;
+  }
+  if (periodo === 'semana') {
+    const inicioAnio = new Date(Date.UTC(anio, 0, 1));
+    const dias = Math.floor((d.getTime() - inicioAnio.getTime()) / 86400000);
+    const semana = Math.max(1, Math.ceil((dias + inicioAnio.getUTCDay() + 1) / 7));
+    return `${anio}-S${String(semana).padStart(2, '0')}`;
+  }
+  const mes = String(d.getUTCMonth() + 1).padStart(2, '0');
+  return `${anio}-${mes}`;
+}
+
+const MESES_CORTOS_ES = [
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
+];
+
+export function formatearEtiquetaPeriodoCBLS(
+  clave: string,
+  periodo: PeriodoConteoCBLS,
+): string {
+  if (!clave || clave === 'sin-fecha') return 'Sin fecha';
+  if (periodo === 'trimestre') {
+    const m = /^(\d{4})-T(\d)$/.exec(clave);
+    return m ? `Trim. ${m[2]} · ${m[1]}` : clave;
+  }
+  if (periodo === 'semana') {
+    const m = /^(\d{4})-S(\d{2})$/.exec(clave);
+    return m ? `Sem. ${Number(m[2])} · ${m[1]}` : clave;
+  }
+  const m = /^(\d{4})-(\d{2})$/.exec(clave);
+  if (m) {
+    const idx = Number(m[2]) - 1;
+    return `${MESES_CORTOS_ES[idx] || m[2]} ${m[1]}`;
+  }
+  return clave;
+}
+
+export function contarVerificadosPorPeriodoCBLS(
+  todosLosRegistros: SightingEntry[] = [],
+  periodo: PeriodoConteoCBLS = 'mes',
+  opciones: {
+    brigada?: BrigadaTerritorialCBLS | null;
+    soloCamaraTrampa?: boolean;
+    brigadistas?: BrigadistaProfile[];
+  } = {},
+): Record<string, number> {
+  const { brigada = null, soloCamaraTrampa = false, brigadistas = [] } = opciones;
+  const conteos: Record<string, number> = {};
+
+  for (const reg of todosLosRegistros) {
+    if (reg.estadoValidacion !== ESTADOS_VALIDACION_CBLS.VERIFICADO) continue;
+    if (soloCamaraTrampa && !esRegistroCamaraTrampaCBLS(reg)) continue;
+    if (brigada) {
+      const regBrigada = resolverBrigadaRegistroCBLS(reg, brigadistas);
+      if (regBrigada !== brigada) continue;
+    }
+
+    const fechaRef = reg.fechaValidacion || reg.observedDate || reg.createdAt;
+    const clave = obtenerClavePeriodoCBLS(fechaRef, periodo);
+    conteos[clave] = (conteos[clave] || 0) + 1;
+  }
+
+  return conteos;
+}
+
+export interface ResumenPortadaCBLS {
+  periodo: PeriodoConteoCBLS;
+  brigadaFiltro: BrigadaTerritorialCBLS | 'Todas';
+  totalOficialVerificado: number;
+  pendientesSinSumar: number;
+  clavePeriodoActual: string;
+  etiquetaPeriodoActual: string;
+  totalPeriodoActual: number;
+  seriePeriodos: Array<{
+    periodo: string;
+    etiqueta: string;
+    verificados: number;
+  }>;
+  porBrigadaEnPeriodoActual: Array<{
+    brigada: BrigadaTerritorialCBLS;
+    verificadosPeriodo: number;
+    verificadosTotal: number;
+    pendientesTotal: number;
+  }>;
+}
+
+export function construirResumenPortadaCBLS(
+  todosLosRegistros: SightingEntry[] = [],
+  periodo: PeriodoConteoCBLS = 'mes',
+  brigadaFiltro: BrigadaTerritorialCBLS | null = null,
+  brigadistas: BrigadistaProfile[] = [],
+): ResumenPortadaCBLS {
+  const estadoGeneral = obtenerContadorPortadaEstrictoCBLS(todosLosRegistros, {
+    brigada: brigadaFiltro,
+    brigadistas,
+  });
+
+  const desglosePeriodo = contarVerificadosPorPeriodoCBLS(
+    todosLosRegistros,
+    periodo,
+    { brigada: brigadaFiltro, brigadistas },
+  );
+
+  const claveCalendarioActual = obtenerClavePeriodoCBLS(
+    new Date().toISOString(),
+    periodo,
+  );
+  const clavesSet = new Set<string>(Object.keys(desglosePeriodo));
+  clavesSet.add(claveCalendarioActual);
+  const clavesOrdenadas = Array.from(clavesSet)
+    .filter((k) => k !== 'sin-fecha')
+    .sort();
+
+  const totalPeriodoActual = desglosePeriodo[claveCalendarioActual] || 0;
+
+  const porBrigadaEnPeriodoActual = BRIGADAS_TERRITORIALES_CBLS.map((brigada) => {
+    const estadoB = obtenerContadorPortadaEstrictoCBLS(todosLosRegistros, {
+      brigada,
+      brigadistas,
+    });
+    const desgloseB = contarVerificadosPorPeriodoCBLS(
+      todosLosRegistros,
+      periodo,
+      { brigada, brigadistas },
+    );
+    return {
+      brigada,
+      verificadosPeriodo: desgloseB[claveCalendarioActual] || 0,
+      verificadosTotal: estadoB.totalVerificadosPortada,
+      pendientesTotal: estadoB.totalPendientesInformativo,
+    };
+  });
+
+  return {
+    periodo,
+    brigadaFiltro: brigadaFiltro || 'Todas',
+    totalOficialVerificado: estadoGeneral.totalVerificadosPortada,
+    pendientesSinSumar: estadoGeneral.totalPendientesInformativo,
+    clavePeriodoActual: claveCalendarioActual,
+    etiquetaPeriodoActual: formatearEtiquetaPeriodoCBLS(
+      claveCalendarioActual,
+      periodo,
+    ),
+    totalPeriodoActual,
+    seriePeriodos: clavesOrdenadas.slice(-6).map((clave) => ({
+      periodo: clave,
+      etiqueta: formatearEtiquetaPeriodoCBLS(clave, periodo),
+      verificados: desglosePeriodo[clave] || 0,
+    })),
+    porBrigadaEnPeriodoActual,
+  };
+}
+
+export interface PanelCamaraTrampaCBLS {
+  brigadas: Array<{
+    brigada: BrigadaTerritorialCBLS;
+    totalVerificados: number;
+    totalPendientes: number;
+  }>;
+  brigadaActiva: BrigadaTerritorialCBLS;
+  registrosVerificados: SightingEntry[];
+  registrosPendientes: SightingEntry[];
+  totalGlobalVerificados: number;
+  totalGlobalPendientes: number;
+}
+
+export function construirPanelCamaraTrampaCBLS(
+  todosLosRegistros: SightingEntry[] = [],
+  brigadaSeleccionada: BrigadaTerritorialCBLS = 'Tarrazú',
+  brigadistas: BrigadistaProfile[] = [],
+): PanelCamaraTrampaCBLS {
+  const agrupado = agruparCamarasTrampaPorBrigadaCBLS(
+    todosLosRegistros,
+    brigadistas,
+  );
+  const brigadaActiva: BrigadaTerritorialCBLS =
+    BRIGADAS_TERRITORIALES_CBLS.includes(brigadaSeleccionada)
+      ? brigadaSeleccionada
+      : 'Tarrazú';
+
+  const brigadas = BRIGADAS_TERRITORIALES_CBLS.map((nombreBrigada) => ({
+    brigada: nombreBrigada,
+    totalVerificados: agrupado[nombreBrigada].totalVerificados,
+    totalPendientes: agrupado[nombreBrigada].totalPendientes,
+  }));
+
+  return {
+    brigadas,
+    brigadaActiva,
+    registrosVerificados: agrupado[brigadaActiva].verificados,
+    registrosPendientes: agrupado[brigadaActiva].pendientes,
+    totalGlobalVerificados: brigadas.reduce((a, b) => a + b.totalVerificados, 0),
+    totalGlobalPendientes: brigadas.reduce((a, b) => a + b.totalPendientes, 0),
   };
 }
