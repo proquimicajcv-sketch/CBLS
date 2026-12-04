@@ -407,18 +407,7 @@ export interface ResultadoPrecargaImagenesCBLS {
   fallidas: number;
 }
 
-/**
- * Precarga y almacena fotografías de especies en Cache Storage (`cbls-especies-v1`)
- * para consulta 100% offline en campo.
- */
-export async function precargarImagenesCBLS(
-  listaEspecies: SpeciesRecord[] = [],
-  onProgress?: (estado: ResultadoPrecargaImagenesCBLS) => void,
-): Promise<ResultadoPrecargaImagenesCBLS> {
-  if (typeof window === 'undefined' || !('caches' in window)) {
-    return { totales: 0, procesadas: 0, exitosas: 0, fallidas: 0 };
-  }
-
+function collectSpeciesImageUrls(listaEspecies: SpeciesRecord[] = []): string[] {
   const urlsSet = new Set<string>();
   listaEspecies.forEach((especie) => {
     const mainUrl = (especie.photoUrl || '').trim();
@@ -426,8 +415,25 @@ export async function precargarImagenesCBLS(
     if (mainUrl && !mainUrl.startsWith('data:')) urlsSet.add(mainUrl);
     if (macroUrl && !macroUrl.startsWith('data:')) urlsSet.add(macroUrl);
   });
+  return Array.from(urlsSet);
+}
 
-  const urls = Array.from(urlsSet);
+/**
+ * Precarga y almacena fotografías de especies en Cache Storage (`cbls-especies-v1`)
+ * para consulta 100% offline en campo. Con `forceRefresh: true` re-descarga las
+ * imágenes actualizadas (evitando caché HTTP vieja) y limpia URLs obsoletas.
+ */
+export async function precargarImagenesCBLS(
+  listaEspecies: SpeciesRecord[] = [],
+  onProgress?: (estado: ResultadoPrecargaImagenesCBLS) => void,
+  options?: { forceRefresh?: boolean },
+): Promise<ResultadoPrecargaImagenesCBLS> {
+  if (typeof window === 'undefined' || !('caches' in window)) {
+    return { totales: 0, procesadas: 0, exitosas: 0, fallidas: 0 };
+  }
+
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const urls = collectSpeciesImageUrls(listaEspecies);
   const resultados: ResultadoPrecargaImagenesCBLS = {
     totales: urls.length,
     procesadas: 0,
@@ -441,6 +447,39 @@ export async function precargarImagenesCBLS(
   }
 
   const cache = await caches.open(SPECIES_IMAGE_CACHE_NAME);
+
+  // Prune stale image entries that no longer exist in the active catalog
+  try {
+    const validFullUrls = new Set(
+      urls.map((u) => {
+        try {
+          return new URL(u, window.location.origin).href;
+        } catch {
+          return u;
+        }
+      }),
+    );
+    const existingRequests = await cache.keys();
+    await Promise.all(
+      existingRequests.map((req) =>
+        !validFullUrls.has(req.url) ? cache.delete(req) : Promise.resolve(false),
+      ),
+    );
+  } catch {
+    // ignore cleanup errors
+  }
+
+  if (forceRefresh) {
+    offlineBlobUrlMemoryCache.forEach((blobUrl) => {
+      try {
+        URL.revokeObjectURL(blobUrl);
+      } catch {
+        // ignore
+      }
+    });
+    offlineBlobUrlMemoryCache.clear();
+  }
+
   const BATCH_SIZE = 6;
 
   for (let i = 0; i < urls.length; i += BATCH_SIZE) {
@@ -448,15 +487,18 @@ export async function precargarImagenesCBLS(
     await Promise.allSettled(
       batch.map(async (url) => {
         try {
-          const alreadyCached = await cache.match(url);
-          if (alreadyCached) {
-            resultados.exitosas++;
-            return;
+          if (!forceRefresh) {
+            const alreadyCached = await cache.match(url);
+            if (alreadyCached && (alreadyCached.ok || alreadyCached.type === 'opaque')) {
+              resultados.exitosas++;
+              return;
+            }
           }
           const isSameOrigin =
             url.startsWith('/') || url.startsWith(window.location.origin);
           const respuesta = await fetch(url, {
             mode: isSameOrigin ? 'same-origin' : 'cors',
+            cache: forceRefresh ? 'reload' : 'no-cache',
           });
           if (respuesta.ok || respuesta.type === 'opaque') {
             await cache.put(url, respuesta.clone());
@@ -467,7 +509,10 @@ export async function precargarImagenesCBLS(
         } catch {
           // Fallback no-cors for external hosts that lack CORS headers so opaque images still work in <img> offline
           try {
-            const opaqueResp = await fetch(url, { mode: 'no-cors' });
+            const opaqueResp = await fetch(url, {
+              mode: 'no-cors',
+              cache: forceRefresh ? 'reload' : 'default',
+            });
             if (opaqueResp && (opaqueResp.ok || opaqueResp.type === 'opaque')) {
               await cache.put(url, opaqueResp.clone());
               resultados.exitosas++;
@@ -486,6 +531,38 @@ export async function precargarImagenesCBLS(
   }
 
   return resultados;
+}
+
+export async function contarEstadoCacheEspeciesCBLS(
+  listaEspecies: SpeciesRecord[] = [],
+): Promise<{ totalUrls: number; cachedCount: number; missingCount: number }> {
+  const urls = collectSpeciesImageUrls(listaEspecies);
+  if (typeof window === 'undefined' || !('caches' in window) || urls.length === 0) {
+    return { totalUrls: urls.length, cachedCount: 0, missingCount: urls.length };
+  }
+  try {
+    const hasCache = await caches.has(SPECIES_IMAGE_CACHE_NAME);
+    if (!hasCache) {
+      return { totalUrls: urls.length, cachedCount: 0, missingCount: urls.length };
+    }
+    const cache = await caches.open(SPECIES_IMAGE_CACHE_NAME);
+    let cachedCount = 0;
+    await Promise.all(
+      urls.map(async (url) => {
+        const hit = await cache.match(url);
+        if (hit && (hit.ok || hit.type === 'opaque')) {
+          cachedCount += 1;
+        }
+      }),
+    );
+    return {
+      totalUrls: urls.length,
+      cachedCount,
+      missingCount: Math.max(0, urls.length - cachedCount),
+    };
+  } catch {
+    return { totalUrls: urls.length, cachedCount: 0, missingCount: urls.length };
+  }
 }
 
 export async function contarImagenesEnCacheCBLS(): Promise<number> {
@@ -554,19 +631,24 @@ export async function descargarPaqueteEspeciesOfflineCBLS(
     exitosas: number;
     fallidas: number;
   }) => void,
+  options?: { forceRefresh?: boolean },
 ): Promise<{ total: number; exitosas: number; fallidas: number }> {
   if (typeof window === 'undefined' || !('caches' in window)) {
     throw new Error('El caché sin conexión no está disponible en este navegador.');
   }
 
-  const res = await precargarImagenesCBLS(listaEspecies, (estado) => {
-    onProgreso?.({
-      procesadas: estado.procesadas,
-      total: estado.totales,
-      exitosas: estado.exitosas,
-      fallidas: estado.fallidas,
-    });
-  });
+  const res = await precargarImagenesCBLS(
+    listaEspecies,
+    (estado) => {
+      onProgreso?.({
+        procesadas: estado.procesadas,
+        total: estado.totales,
+        exitosas: estado.exitosas,
+        fallidas: estado.fallidas,
+      });
+    },
+    options,
+  );
 
   return {
     total: res.totales,

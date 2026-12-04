@@ -930,8 +930,8 @@ export function toFirestoreBrigadistaPayload(
   } else if (Array.isArray(raw.notificaciones)) {
     payload.notificaciones = [];
   }
-  if (raw.esBaseInicial !== undefined) {
-    payload.esBaseInicial = Boolean(raw.esBaseInicial);
+  if (raw.esBaseInicial === true) {
+    payload.esBaseInicial = true;
   }
 
   return stripUndefinedAndBinary(payload);

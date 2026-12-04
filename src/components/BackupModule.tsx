@@ -28,6 +28,7 @@ import type {
   UserSession,
 } from '../types/cbls';
 import { AdminPinModal } from './AdminPinModal';
+import { OfflineSpeciesCacheBar } from './EmergencyAndNotificationsUI';
 import { Button, Surface, textareaClassName } from './ui';
 
 interface BackupModuleProps {
@@ -228,18 +229,30 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
                 <RefreshCw className="h-4 w-4" />
                 Actualizar app
               </Button>
-            ) : onCheckAppUpdate ? (
-              <Button
-                tone="secondary"
-                disabled={effectiveOffline || checkingUpdate}
-                onClick={() => void handleCheckUpdate()}
-              >
-                <RefreshCw
-                  className={`h-4 w-4 ${checkingUpdate ? 'animate-spin' : ''}`}
-                />
-                {checkingUpdate ? 'Verificando...' : 'Buscar actualización'}
-              </Button>
-            ) : null}
+            ) : (
+              <>
+                {onCheckAppUpdate && (
+                  <Button
+                    tone="secondary"
+                    disabled={effectiveOffline || checkingUpdate}
+                    onClick={() => void handleCheckUpdate()}
+                  >
+                    <RefreshCw
+                      className={`h-4 w-4 ${checkingUpdate ? 'animate-spin' : ''}`}
+                    />
+                    {checkingUpdate ? 'Verificando...' : 'Buscar actualización'}
+                  </Button>
+                )}
+                {onApplyPwaUpdate && !effectiveOffline && (
+                  <Button
+                    tone="quiet"
+                    onClick={onApplyPwaUpdate}
+                  >
+                    Recargar app
+                  </Button>
+                )}
+              </>
+            )}
 
             <Button
               tone={offlineAutonomousMode ? 'coral' : 'secondary'}
@@ -323,6 +336,9 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
           </div>
         </div>
       </Surface>
+
+      {/* Offline Species Images Cache & Force-Refresh */}
+      <OfflineSpeciesCacheBar species={species} />
 
       {/* Per-File Local Media Sync Diagnostics */}
       {pendingMediaCaptures.length > 0 && (

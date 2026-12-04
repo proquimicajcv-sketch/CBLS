@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import {defineConfig, loadEnv, type Plugin} from 'vite';
 
-function cblsServiceWorkerPrecachePlugin(): Plugin {
+function cblsServiceWorkerPrecachePlugin(buildHash: string): Plugin {
   return {
     name: 'cbls-sw-precache',
     apply: 'build',
@@ -48,7 +48,6 @@ function cblsServiceWorkerPrecachePlugin(): Plugin {
 
       walk(outDir);
       const uniqueUrls = Array.from(new Set(discoveredUrls)).sort();
-      const buildHash = `v${Date.now().toString(36)}`;
 
       let swContent = fs.readFileSync(swPath, 'utf8');
       swContent = swContent
@@ -80,6 +79,7 @@ function cblsServiceWorkerPrecachePlugin(): Plugin {
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, process.cwd(), '');
+  const buildHash = mode === 'production' ? `v${Date.now().toString(36)}` : 'dev-live';
   const mapsApiKey =
     env.VITE_GOOGLE_MAPS_API_KEY ||
     env.GOOGLE_MAPS_API_KEY ||
@@ -94,9 +94,10 @@ export default defineConfig(({mode}) => {
     '';
 
   return {
-    plugins: [react(), tailwindcss(), cblsServiceWorkerPrecachePlugin()],
+    plugins: [react(), tailwindcss(), cblsServiceWorkerPrecachePlugin(buildHash)],
     define: {
       __GOOGLE_MAPS_API_KEY__: JSON.stringify(mapsApiKey),
+      __CBLS_BUILD_HASH__: JSON.stringify(buildHash),
     },
     resolve: {
       alias: {

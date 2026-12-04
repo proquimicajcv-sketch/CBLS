@@ -587,9 +587,24 @@ export function mergeBrigadistasWithBase(
       const duplicateByNameId = idByName.get(key);
       if (duplicateByNameId && duplicateByNameId !== raw.id && byId.has(duplicateByNameId)) {
         const prev = byId.get(duplicateByNameId)!;
-        const newerIsRaw = (raw.actualizadoEn || '') >= (prev.actualizadoEn || '');
-        if (newerIsRaw) {
-          byId.set(duplicateByNameId, { ...raw, id: duplicateByNameId });
+        const statusPriority = (status?: string) =>
+          status === ESTADOS_APROBACION_CBLS.APROBADO
+            ? 3
+            : status === ESTADOS_APROBACION_CBLS.RECHAZADO
+              ? 2
+              : status === ESTADOS_APROBACION_CBLS.ELIMINADO
+                ? 2
+                : 1;
+        const rawPriority = statusPriority(raw.estadoAprobacion);
+        const prevPriority = statusPriority(prev.estadoAprobacion);
+        const rawWins =
+          rawPriority > prevPriority ||
+          (rawPriority === prevPriority &&
+            (raw.actualizadoEn || '') > (prev.actualizadoEn || ''));
+        if (rawWins) {
+          byId.delete(duplicateByNameId);
+          byId.set(raw.id, raw);
+          idByName.set(key, raw.id);
         }
       } else {
         byId.set(raw.id, raw);

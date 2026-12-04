@@ -5,6 +5,7 @@ import {
   disableNetwork,
   doc,
   enableNetwork,
+  getDoc,
   getDocsFromServer,
   onSnapshot,
   query,
@@ -375,6 +376,7 @@ export function useCblsStore() {
 
   const brigadistasRef = useRef<BrigadistaProfile[]>(brigadistas);
   brigadistasRef.current = brigadistas;
+  const rawCloudBrigadistasRef = useRef<BrigadistaProfile[]>([]);
 
   const outboxRef = useRef<OfflineOutboxItem[]>([]);
   outboxRef.current = outboxItems;
@@ -475,13 +477,14 @@ export function useCblsStore() {
     [],
   );
 
-  // Force-fetch live species & sightings directly from Firestore server
-  // so iOS Safari PWAs never stay pinned to an older persistentLocalCache snapshot.
+  // Force-fetch live species, sightings & brigadistas directly from Firestore server
+  // so iOS Safari PWAs never stay pinned to an older persistentLocalCache snapshot
+  // and brigadista approvals synchronize immediately across all devices.
   const refreshCatalogFromServer = useCallback(
-    async (force = false): Promise<{ speciesCount: number; sightingsCount: number } | null> => {
+    async (force = false): Promise<{ speciesCount: number; sightingsCount: number; brigadistasCount: number } | null> => {
       if (offlineAutonomousRef.current || !navigator.onLine) return null;
       const now = Date.now();
-      if (!force && now - lastServerCatalogSyncRef.current < 30_000) {
+      if (!force && now - lastServerCatalogSyncRef.current < 25_000) {
         return null;
       }
       lastServerCatalogSyncRef.current = now;
@@ -496,10 +499,21 @@ export function useCblsStore() {
           collection(db, 'sightings'),
           where('individualCount', '>=', 1),
         );
+        const brigadistasQuery = query(
+          collection(db, 'brigadistas'),
+          where('brigada', 'in', [
+            'Tarrazú',
+            'Dota',
+            'León Cortés',
+            COORDINADOR_GENERAL_LABEL,
+            ALIADO_COMUNITARIO_LABEL,
+          ]),
+        );
 
-        const [spSnap, siSnap] = await Promise.all([
+        const [spSnap, siSnap, brSnap] = await Promise.all([
           getDocsFromServer(speciesQuery),
           getDocsFromServer(sightingsQuery),
+          getDocsFromServer(brigadistasQuery),
         ]);
 
         const cloudSpecies = spSnap.docs.map((d) => ({
@@ -520,19 +534,27 @@ export function useCblsStore() {
             };
           })
           .filter((s) => s.microhabitat !== 'Registro primario al catalogar la especie');
+        const cloudBrigadistas = brSnap.docs.map((d) => d.data() as BrigadistaProfile);
+
+        rawCloudBrigadistasRef.current = cloudBrigadistas;
 
         const mergedSp = mergePendingSpecies(cloudSpecies, outboxRef.current);
         const mergedSi = mergePendingSightings(cloudSightings, outboxRef.current);
+        const mergedBr = mergePendingBrigadistas(cloudBrigadistas, outboxRef.current);
 
         setSpecies(mergedSp);
         setSightings(mergedSi);
+        setBrigadistas(mergedBr);
+        brigadistasRef.current = mergedBr;
         setCloudConnected(true);
         setLastSavedIso(new Date().toISOString());
         syncIdbMirror({ species: mergedSp, sightings: mergedSi });
+        void idbReplaceBrigadistas(mergedBr).catch(() => undefined);
 
         return {
           speciesCount: mergedSp.length,
           sightingsCount: mergedSi.length,
+          brigadistasCount: mergedBr.length,
         };
       } catch (err) {
         console.warn('No se pudo refrescar el catálogo desde el servidor:', err);
@@ -763,8 +785,34 @@ export function useCblsStore() {
                 syncedRecords += 1;
               } else if (item.kind === 'brigadista_upsert') {
                 const rawBr = item.payload as BrigadistaProfile;
-                const cleanBr = toFirestoreBrigadistaPayload(rawBr);
-                await setDoc(doc(db, 'brigadistas', cleanBr.id), cleanBr);
+                let cleanBr = toFirestoreBrigadistaPayload(rawBr);
+                const brRef = doc(db, 'brigadistas', cleanBr.id);
+                const existingSnap = await getDoc(brRef).catch(() => null);
+                if (existingSnap && existingSnap.exists()) {
+                  const existingData = existingSnap.data() as Partial<BrigadistaProfile>;
+                  // If another device already approved/updated this profile more recently, keep server state and clear stale pending outbox item
+                  const serverAlreadyApproved =
+                    existingData.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO &&
+                    cleanBr.estadoAprobacion === ESTADOS_APROBACION_CBLS.PENDIENTE;
+                  if (serverAlreadyApproved) {
+                    await idbSaveBrigadista(existingData as BrigadistaProfile);
+                    await idbRemoveOutboxItem(item.id);
+                    syncedRecords += 1;
+                    continue;
+                  }
+                  cleanBr = toFirestoreBrigadistaPayload({
+                    ...rawBr,
+                    id: existingData.id || cleanBr.id,
+                    creadoEn: existingData.creadoEn || cleanBr.creadoEn,
+                    isAdmin:
+                      typeof existingData.isAdmin === 'boolean'
+                        ? existingData.isAdmin
+                        : cleanBr.isAdmin,
+                    esBaseInicial:
+                      existingData.esBaseInicial === true ? true : undefined,
+                  });
+                }
+                await setDoc(brRef, cleanBr);
                 await idbSaveBrigadista(cleanBr);
                 await idbRemoveOutboxItem(item.id);
                 syncedRecords += 1;
@@ -1007,8 +1055,16 @@ export function useCblsStore() {
       }
     };
 
+    const onPageShow = () => {
+      if (navigator.onLine && !offlineAutonomousRef.current) {
+        void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
+        void refreshCatalogFromServer(true);
+      }
+    };
+
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    window.addEventListener('pageshow', onPageShow);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     const speciesQuery = query(
@@ -1182,6 +1238,7 @@ export function useCblsStore() {
       brigadistasQuery,
       (snapshot) => {
         const cloudUsers = snapshot.docs.map((d) => d.data() as BrigadistaProfile);
+        rawCloudBrigadistasRef.current = cloudUsers;
         const merged = mergePendingBrigadistas(cloudUsers, outboxRef.current);
         setBrigadistas(merged);
         brigadistasRef.current = merged;
@@ -1247,6 +1304,7 @@ export function useCblsStore() {
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      window.removeEventListener('pageshow', onPageShow);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       unsubSpecies();
       unsubSightings();
@@ -1414,8 +1472,10 @@ export function useCblsStore() {
   }, [userSession, brigadistas]);
 
   const persistBrigadistaProfile = useCallback(
-    async (profile: BrigadistaProfile): Promise<void> => {
-      const clean = toFirestoreBrigadistaPayload(profile);
+    async (
+      profile: BrigadistaProfile,
+    ): Promise<{ ok: boolean; syncedCloud: boolean; error?: string }> => {
+      let clean = toFirestoreBrigadistaPayload(profile);
       await idbSaveBrigadista(clean).catch(() => undefined);
 
       setBrigadistas((prev) => {
@@ -1438,21 +1498,49 @@ export function useCblsStore() {
           createdAt: clean.actualizadoEn,
           retries: 0,
         });
-        return;
+        return { ok: true, syncedCloud: false };
       }
 
       try {
-        await setDoc(doc(db, 'brigadistas', clean.id), clean);
+        const brRef = doc(db, 'brigadistas', clean.id);
+        const existingSnap = await getDoc(brRef).catch(() => null);
+        if (existingSnap && existingSnap.exists()) {
+          const existingData = existingSnap.data() as Partial<BrigadistaProfile>;
+          clean = toFirestoreBrigadistaPayload({
+            ...profile,
+            id: existingData.id || clean.id,
+            creadoEn: existingData.creadoEn || clean.creadoEn,
+            isAdmin:
+              typeof existingData.isAdmin === 'boolean'
+                ? existingData.isAdmin
+                : clean.isAdmin,
+            esBaseInicial:
+              existingData.esBaseInicial === true ? true : undefined,
+          });
+        }
+        await setDoc(brRef, clean);
+        await idbSaveBrigadista(clean).catch(() => undefined);
+        await idbRemoveOutboxItem(`outbox-usr-${clean.id}`).catch(() => undefined);
+        const remainingOutbox = await idbGetAllOutboxItems().catch(() => outboxRef.current);
+        outboxRef.current = remainingOutbox;
+        setOutboxItems(remainingOutbox);
+        return { ok: true, syncedCloud: true };
       } catch (err) {
-        console.warn('Perfil de brigadista guardado en cola offline:', err);
+        const formatted = formatFirebaseSyncError(err);
+        console.warn('Perfil de brigadista guardado en cola offline:', formatted);
         await enqueueOutbox({
           id: `outbox-usr-${clean.id}`,
           kind: 'brigadista_upsert',
           entityId: clean.id,
           payload: clean,
           createdAt: clean.actualizadoEn,
-          retries: 0,
+          retries: 1,
+          lastError: formatted.message,
         });
+        setStorageError(
+          `No se pudo guardar el perfil de ${clean.nombre} en Firebase: ${formatted.message}`,
+        );
+        return { ok: false, syncedCloud: false, error: formatted.message };
       }
     },
     [enqueueOutbox],
@@ -1658,7 +1746,36 @@ export function useCblsStore() {
               }
             : target;
 
-        await persistBrigadistaProfile(targetWithNotif);
+        // Also update any duplicate cloud documents sharing the exact same normalized name
+        // (e.g. if a user submitted their request twice from different devices) so NO other
+        // admin or coordinator ever sees the request pending again.
+        const normTargetName = normalizeBrigadistaKey(targetWithNotif.nombre);
+        const duplicateCloudDocs = rawCloudBrigadistasRef.current.filter(
+          (u) =>
+            u.id !== targetWithNotif.id &&
+            normalizeBrigadistaKey(u.nombre) === normTargetName &&
+            u.estadoAprobacion === ESTADOS_APROBACION_CBLS.PENDIENTE,
+        );
+
+        const primaryRes = await persistBrigadistaProfile(targetWithNotif);
+
+        for (const dup of duplicateCloudDocs) {
+          await persistBrigadistaProfile({
+            ...dup,
+            estadoAprobacion: nuevoEstado,
+            aprobadoPor:
+              nuevoEstado === ESTADOS_APROBACION_CBLS.APROBADO ? actorTag : null,
+            actualizadoEn: targetWithNotif.actualizadoEn,
+          });
+        }
+
+        if (!primaryRes.ok && primaryRes.error) {
+          return {
+            ok: false,
+            error: `No se pudo confirmar en Firebase: ${primaryRes.error}`,
+          };
+        }
+
         await appendCloudChangeLog(
           'Gestionó brigadista',
           `${target.nombre} (${formatBrigadaLabel(target.brigada)})`,
@@ -1667,10 +1784,18 @@ export function useCblsStore() {
             : `Solicitud rechazada por ${actorTag}`,
           session?.observerName,
         );
+
+        if (primaryRes.syncedCloud) {
+          void refreshCatalogFromServer(true);
+        }
+
+        setStorageError(null);
         setStatusMessage(
           nuevoEstado === ESTADOS_APROBACION_CBLS.APROBADO
-            ? `Ingreso aprobado: ${target.nombre} ya puede iniciar sesión (${formatBrigadaLabel(target.brigada)}).`
-            : `Solicitud de ${target.nombre} marcada como rechazada.`,
+            ? primaryRes.syncedCloud
+              ? `Ingreso aprobado y sincronizado en todos los dispositivos: ${target.nombre} ya puede iniciar sesión (${formatBrigadaLabel(target.brigada)}).`
+              : `Ingreso aprobado localmente (sin señal): se sincronizará con todos los dispositivos al reconectar.`
+            : `Solicitud de ${target.nombre} marcada como rechazada en todos los dispositivos.`,
         );
         return { ok: true };
       } catch (err) {
@@ -1680,7 +1805,7 @@ export function useCblsStore() {
         };
       }
     },
-    [persistBrigadistaProfile, appendCloudChangeLog],
+    [persistBrigadistaProfile, appendCloudChangeLog, refreshCatalogFromServer],
   );
 
   const resetBrigadistaPin = useCallback(

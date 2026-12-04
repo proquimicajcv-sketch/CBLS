@@ -22,7 +22,7 @@ import type {
 } from '../types/cbls';
 import { formatBrigadaLabel } from '../utils/brigadistas';
 import {
-  contarImagenesEnCacheCBLS,
+  contarEstadoCacheEspeciesCBLS,
   descargarPaqueteEspeciesOfflineCBLS,
   obtenerGeolocalizacionForzadaCBLS,
   type UbicacionForzadaCBLS,
@@ -588,6 +588,8 @@ export const OfflineSpeciesCacheBar: React.FC<{
   species: SpeciesRecord[];
 }> = ({ species }) => {
   const [cachedCount, setCachedCount] = useState<number>(0);
+  const [totalUrls, setTotalUrls] = useState<number>(species.length);
+  const [missingCount, setMissingCount] = useState<number>(0);
   const [running, setRunning] = useState<boolean>(false);
   const [autoPreloadEnabled, setAutoPreloadEnabled] = useState<boolean>(() => {
     try {
@@ -603,60 +605,73 @@ export const OfflineSpeciesCacheBar: React.FC<{
     exitosas: number;
     fallidas: number;
   } | null>(null);
-  const autoTriggeredRef = React.useRef<boolean>(false);
+  const lastAutoPreloadSignatureRef = React.useRef<string>('');
 
-  const runPreload = React.useCallback(async () => {
-    if (running || species.length === 0) return;
-    setRunning(true);
-    try {
-      const res = await descargarPaqueteEspeciesOfflineCBLS(species, (state) => {
-        setProgress(state);
-      });
-      setProgress({
-        procesadas: res.total,
-        total: res.total,
-        exitosas: res.exitosas,
-        fallidas: res.fallidas,
-      });
-      const totalNow = await contarImagenesEnCacheCBLS();
-      setCachedCount(totalNow);
-    } catch {
-      // Ignore cache API errors in restricted environments
-    } finally {
-      setRunning(false);
-    }
-  }, [running, species]);
+  const runPreload = React.useCallback(
+    async (forceRefresh = false) => {
+      if (running || species.length === 0) return;
+      setRunning(true);
+      try {
+        const res = await descargarPaqueteEspeciesOfflineCBLS(
+          species,
+          (state) => {
+            setProgress(state);
+          },
+          { forceRefresh },
+        );
+        setProgress({
+          procesadas: res.total,
+          total: res.total,
+          exitosas: res.exitosas,
+          fallidas: res.fallidas,
+        });
+        const statusNow = await contarEstadoCacheEspeciesCBLS(species);
+        setCachedCount(statusNow.cachedCount);
+        setTotalUrls(statusNow.totalUrls);
+        setMissingCount(statusNow.missingCount);
+      } catch {
+        // Ignore cache API errors in restricted environments
+      } finally {
+        setRunning(false);
+      }
+    },
+    [running, species],
+  );
 
   useEffect(() => {
     let active = true;
-    void contarImagenesEnCacheCBLS().then((count) => {
+    void contarEstadoCacheEspeciesCBLS(species).then((status) => {
       if (!active) return;
-      setCachedCount(count);
+      setCachedCount(status.cachedCount);
+      setTotalUrls(status.totalUrls);
+      setMissingCount(status.missingCount);
+
       const navConn = (
         navigator as Navigator & { connection?: { saveData?: boolean } }
       ).connection;
+      const sig = `${species.length}:${status.missingCount}`;
       const shouldAutoPreload =
         autoPreloadEnabled &&
-        !autoTriggeredRef.current &&
+        status.missingCount > 0 &&
+        lastAutoPreloadSignatureRef.current !== sig &&
         typeof navigator !== 'undefined' &&
         navigator.onLine &&
         !navConn?.saveData &&
-        species.length > 0 &&
-        count < Math.floor(species.length * 0.85);
+        species.length > 0;
 
       if (shouldAutoPreload) {
-        autoTriggeredRef.current = true;
+        lastAutoPreloadSignatureRef.current = sig;
         window.setTimeout(() => {
           if (active && navigator.onLine) {
-            void runPreload();
+            void runPreload(false);
           }
-        }, 3000);
+        }, 2000);
       }
     });
     return () => {
       active = false;
     };
-  }, [autoPreloadEnabled, species.length, runPreload]);
+  }, [autoPreloadEnabled, species, runPreload]);
 
   const toggleAutoPreload = () => {
     setAutoPreloadEnabled((prev) => {
@@ -684,14 +699,16 @@ export const OfflineSpeciesCacheBar: React.FC<{
           </span>
           <div className="min-w-0">
             <p className="text-xs font-semibold text-white">
-              Caché offline de fotografías ({species.length} especies · ~55 MB aprox.)
+              Caché offline de fotografías ({species.length} especies)
             </p>
             <p className="mt-0.5 text-[11px] text-emerald-300/75">
               {running && progress
-                ? `Descargando ${progress.procesadas}/${progress.total} imágenes (${progress.exitosas} guardadas en caché local)...`
-                : cachedCount > 0
-                  ? `${cachedCount} fotografías almacenadas localmente con lectura prioritaria sin internet.`
-                  : `Descarga las imágenes del catálogo para consultar especies sin señal en el corredor.`}
+                ? `Descargando ${progress.procesadas}/${progress.total} imágenes (${progress.exitosas} actualizadas en caché)...`
+                : missingCount > 0
+                  ? `${cachedCount}/${totalUrls} fotos guardadas · faltan ${missingCount} imágenes nuevas por descargar.`
+                  : cachedCount > 0
+                    ? `${cachedCount}/${totalUrls} fotografías actualizadas y listas para uso 100% offline.`
+                    : `Descarga las imágenes del catálogo para consultar especies sin señal en el corredor.`}
             </p>
             <label className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-emerald-200/80">
               <input
@@ -700,7 +717,7 @@ export const OfflineSpeciesCacheBar: React.FC<{
                 onChange={toggleAutoPreload}
                 className="h-3.5 w-3.5 rounded border-emerald-700 bg-[#071711] accent-emerald-400"
               />
-              Precarga automática en segundo plano al tener señal
+              Descargar automáticamente imágenes nuevas al tener señal
             </label>
           </div>
         </div>
@@ -708,7 +725,7 @@ export const OfflineSpeciesCacheBar: React.FC<{
         <button
           type="button"
           disabled={running || species.length === 0}
-          onClick={() => void runPreload()}
+          onClick={() => void runPreload(true)}
           className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-60"
         >
           {running ? (
@@ -718,9 +735,11 @@ export const OfflineSpeciesCacheBar: React.FC<{
           )}
           {running
             ? `${pct}%`
-            : cachedCount > 0
-              ? 'Actualizar caché offline'
-              : 'Descargar paquete offline'}
+            : missingCount > 0
+              ? `Descargar ${missingCount} nuevas`
+              : cachedCount > 0
+                ? 'Actualizar imágenes'
+                : 'Descargar paquete offline'}
         </button>
       </div>
 

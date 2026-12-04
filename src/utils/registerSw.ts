@@ -1,9 +1,19 @@
+declare const __CBLS_BUILD_HASH__: string | undefined;
+
 export interface PwaUpdateState {
   updateAvailable: boolean;
   updating: boolean;
+  currentBuildHash?: string;
   detectedBuildHash?: string;
   reason?: string;
 }
+
+const COMPILED_BUILD_HASH =
+  typeof __CBLS_BUILD_HASH__ === 'string' &&
+  __CBLS_BUILD_HASH__.trim() &&
+  __CBLS_BUILD_HASH__ !== 'dev-live'
+    ? __CBLS_BUILD_HASH__.trim()
+    : null;
 
 type PwaUpdateListener = (state: PwaUpdateState) => void;
 
@@ -11,10 +21,11 @@ const listeners = new Set<PwaUpdateListener>();
 let currentState: PwaUpdateState = {
   updateAvailable: false,
   updating: false,
+  currentBuildHash: COMPILED_BUILD_HASH || 'dev',
 };
 
 let activeRegistration: ServiceWorkerRegistration | null = null;
-let initialBuildHash: string | null = null;
+let initialBuildHash: string | null = COMPILED_BUILD_HASH;
 let initialized = false;
 let reloadTriggered = false;
 
@@ -105,10 +116,13 @@ export async function applyPwaUpdate(): Promise<void> {
   emitState({ updating: true });
 
   try {
-    if (activeRegistration) {
-      await activeRegistration.update().catch(() => undefined);
-      if (activeRegistration.waiting) {
-        activeRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations().catch(() => []);
+      for (const reg of regs) {
+        await reg.update().catch(() => undefined);
+        if (reg.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
       }
     }
 
@@ -117,7 +131,9 @@ export async function applyPwaUpdate(): Promise<void> {
       const keys = await caches.keys().catch(() => []);
       await Promise.all(
         keys.map((key) =>
-          key.startsWith('bitacora-cbls-') ? caches.delete(key) : Promise.resolve(false),
+          key !== 'cbls-especies-v1' && key.startsWith('bitacora-cbls-')
+            ? caches.delete(key)
+            : Promise.resolve(false),
         ),
       );
     }
@@ -173,10 +189,17 @@ export function registerServiceWorker(): void {
   const register = () => {
     const hadController = Boolean(navigator.serviceWorker.controller);
 
-    // Capture initial build hash for version comparison on resume (especially iOS Safari)
+    // Compare deployed version.json against compile-time build hash immediately on startup
     void fetchRemoteBuildHash().then((hash) => {
-      if (hash && !initialBuildHash) {
+      if (!hash) return;
+      if (!initialBuildHash) {
         initialBuildHash = hash;
+      } else if (hash !== initialBuildHash) {
+        emitState({
+          updateAvailable: true,
+          detectedBuildHash: hash,
+          reason: 'Se publicó una versión más reciente de Bitácora CBLS.',
+        });
       }
     });
 

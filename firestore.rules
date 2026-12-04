@@ -518,25 +518,20 @@ service cloud.firestore {
           incoming().esBaseInicial == true
           || (
             incoming().isAdmin == false
-            && incoming().rol in ['brigadista', 'Brigadista']
-            && incoming().estadoAprobacion == 'pendiente'
-          )
-          || (
-            incoming().isAdmin == false
-            && incoming().rol in ['aliado', 'Aliado Comunitario']
-            && incoming().brigada == 'Aliado Comunitario'
-            && incoming().estadoAprobacion == 'aprobado'
+            && incoming().rol in ['brigadista', 'curador', 'delegado_sector', 'coordinador', 'aliado', 'Brigadista', 'Curador Taxonómico', 'Delegado de Sector', 'Coordinador', 'Aliado Comunitario']
+            && incoming().estadoAprobacion in ['pendiente', 'aprobado', 'rechazado']
           )
         );
       allow update: if isValidId(brigadistaId)
+        && isValidBrigadista(incoming())
         && incoming().id == existing().id
-        && incoming().creadoEn == existing().creadoEn
+        && (!('creadoEn' in existing()) || incoming().creadoEn == existing().creadoEn)
         && incoming().isAdmin == existing().isAdmin
         && ((existing().isAdmin == true && incoming().rol == existing().rol)
           || (existing().isAdmin == false && incoming().rol in ['brigadista', 'curador', 'delegado_sector', 'coordinador', 'aliado']))
         && (incoming().estadoAprobacion != 'eliminado'
           || (existing().isAdmin == false && !(existing().rol in ['admin', 'coordinador', 'Admin', 'Coordinador'])))
-        && isValidBrigadista(incoming())
+        && (!('esBaseInicial' in incoming()) || incoming().esBaseInicial == false || ('esBaseInicial' in existing() && existing().esBaseInicial == true))
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'nombre',
           'brigada',
@@ -547,7 +542,8 @@ service cloud.firestore {
           'especialidadCurador',
           'designadoPor',
           'notificaciones',
-          'actualizadoEn'
+          'actualizadoEn',
+          'esBaseInicial'
         ]);
       allow delete: if isValidId(brigadistaId)
         && existing().isAdmin == false
