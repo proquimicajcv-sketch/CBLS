@@ -16,8 +16,10 @@ import {
 import {
   db,
   deleteSightingStoragePhotoIfOwned,
+  encodePhotoBlobToFirestoreDataUrl,
   formatFirebaseSyncError,
   handleFirestoreError,
+  isFirebaseStorageUnavailableError,
   OperationType,
   sanitizeFirestoreId,
   toFirestoreBrigadistaPayload,
@@ -135,6 +137,94 @@ import {
 
 const SESSION_STORAGE_KEY = 'cbls_active_observer_session';
 const CLOUD_MIGRATED_KEY = 'cbls_firestore_migrated_v1';
+
+// Known broken/rate-limited/hotlink-blocked external species photos replaced by verified local assets
+const BROKEN_SPECIES_PHOTO_REPAIRS: Record<
+  string,
+  { brokenMatch: string; replacementUrl: string }
+> = {
+  'sp-1795026022399': {
+    brokenMatch: 'upload.wikimedia.org',
+    replacementUrl: '/species/eugenes-spectabilis.jpg',
+  },
+  'sp-cbls-100-duellmanohyla-uranochroa': {
+    brokenMatch: 'researchgate.net',
+    replacementUrl: '/species/duellmanohyla-uranochroa.jpg',
+  },
+  'sp-1795401273692': {
+    brokenMatch: 'researchgate.net',
+    replacementUrl: '/species/erythrolamprus-bizona.jpg',
+  },
+  'sp-1795092843229': {
+    brokenMatch: 'aquaportail.com',
+    replacementUrl: '/species/dynastes-hercules.jpg',
+  },
+};
+
+function normalizeSpeciesNameKey(value?: string | null): string {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeSpeciesPhotoRecord(sp: SpeciesRecord): SpeciesRecord {
+  const repair = BROKEN_SPECIES_PHOTO_REPAIRS[sp.id];
+  if (
+    repair &&
+    typeof sp.photoUrl === 'string' &&
+    sp.photoUrl.toLowerCase().includes(repair.brokenMatch)
+  ) {
+    return {
+      ...sp,
+      photoUrl: repair.replacementUrl,
+    };
+  }
+  return sp;
+}
+
+const CATALOG_CURATED_ADDITIONS: SpeciesRecord[] = [
+  {
+    id: 'sp-cbls-268-mimus-gilvus',
+    catalogCode: 'CBLS-SP-268',
+    scientificName: 'Mimus gilvus',
+    commonName: 'Sinsonte tropical',
+    taxon: 'Aves',
+    iucn: 'LC',
+    medicalAlert: false,
+    curationStatus: 'Validado',
+    isSample: true,
+    photoUrl: 'https://cdn.download.ams.birds.cornell.edu/api/v2/asset/39877161/320',
+    photoTag: 'Vista general',
+    bioacoustics: {
+      hasCall: true,
+      dominantFreqKhz: 3.4,
+      pulsePattern: 'whistle',
+      notes:
+        'Canto muy variado, melodioso y prolongado compuesto por frases repetidas 2 a 4 veces seguidas, combinando silbidos claros, trinos y ocasionales imitaciones vocales de otras aves; canta con frecuencia desde perchas expuestas, cables o copas bajas al amanecer y ocasionalmente en noches con luna llena. Llamado de alerta áspero tipo “chack” o “tchak”.',
+    },
+    activityCycle: 'Diurna',
+    ecology: {
+      chromaticsAnatomy:
+        'Ave paseriforme esbelta de la familia Mimidae (longitud aprox. 23–25 cm; peso ~48–56 g). Plumaje gris cenizo uniforme en dorso, coronilla y rabadilla, con ceja blanquecina fina, brida oscura que cruza el ojo de iris amarillo pálido a ambarino y partes inferiores gris blanquecino limpio. Alas pardo negruzcas con dos barras alares blancas estrechas y cola notablemente larga, escalonada y negruzca con puntas blancas muy visibles en vuelo. Pico negruzco delgado y ligeramente curvado hacia abajo; patas largas y negruzcas. Ambos sexos son similares.',
+      ethologyBehavior:
+        'Diurna, muy activa, conspicua y marcadamente territorial. Habita zonas abiertas y semiabiertas, bordes de bosque, matorrales, cafetales con sombra rala, potreros arbolados, jardines y áreas periurbanas desde tierras bajas hasta ~2 000–2 300 m s. n. m., en expansión progresiva por valles intermontanos y sectores de conectividad del Corredor Biológico Los Santos. Se desplaza con carreras rápidas sobre el suelo deteniéndose con la cola levantada y desplegando brevemente las alas para espantar insectos.',
+      courtshipReproduction:
+        'Anida principalmente entre febrero y agosto (puede realizar dos o más nidadas por temporada). Ambos miembros de la pareja defienden vigorosamente el territorio frente a intrusos y depredadores. Construyen un nido voluminoso en forma de copa abierta con ramitas espinosas, raicillas y fibras finas en arbustos densos, cercas vivas o árboles bajos (1–5 m). La puesta típica es de 2 a 3 huevos azul verdoso pálido con motas pardo rojizas; la hembra incuba ~13–15 días y ambos padres alimentan a los pichones.',
+      interIntraRelations:
+        'Omnívora oportunista que consume insectos (ortópteros, escarabajos, hormigas, larvas), arañas, pequeños lagartos y una amplia variedad de frutos carnosos y bayas (Solanaceae, Melastomataceae, moras y frutales de finca). Cumple un papel ecológico relevante como controladora de artrópodos en cafetales y dispersora de semillas pioneras en bordes y áreas en regeneración del corredor biológico.',
+      confirmedReferences:
+        'Stiles, F. G. & Skutch, A. F. (1989). A Guide to the Birds of Costa Rica. Cornell University Press. | Garrigues, R. & Dean, R. (2014). The Birds of Costa Rica: A Field Guide (2nd ed.). Zona Tropical / Cornell University Press. | BirdLife International / IUCN Red List (2020). Mimus gilvus (Categoría: LC). | Cornell Lab of Ornithology — Macaulay Library (ML39877161).',
+    },
+    featuredNote:
+      'Familia Mimidae · Ave gris esbelta de cola larga con puntas blancas y canto muy variado, presente en bordes abiertos, cafetales y zonas periurbanas del CBLS.',
+    updatedAt: '2026-12-05T23:20:00.000Z',
+    synced: true,
+    creatorName: 'Jorge C',
+  },
+];
 
 export interface SightingMediaInput {
   photoFile?: File | null;
@@ -387,6 +477,8 @@ export function useCblsStore() {
   const syncInFlightRef = useRef<Promise<SyncDiagnosticSummary> | null>(null);
   const lastServerCatalogSyncRef = useRef<number>(0);
   const migrationRanRef = useRef(false);
+  const catalogMaintenanceRanRef = useRef(false);
+  const storageBucketUnavailableRef = useRef(false);
   const cleanedVerifiedPhotosRef = useRef<Set<string>>(new Set());
   const idbMirrorReadyRef = useRef(false);
   const initialIdbPromiseRef = useRef<Promise<{
@@ -415,6 +507,19 @@ export function useCblsStore() {
       // ignore
     }
   }, []);
+
+  const discardPendingMediaCapture = useCallback(
+    async (captureId: string) => {
+      try {
+        await idbDeleteMediaCapture(captureId);
+        await refreshMediaStats();
+        setStatusMessage('Archivo multimedia local descartado de la cola de sincronización.');
+      } catch {
+        setStorageError('No se pudo descartar el archivo multimedia local.');
+      }
+    },
+    [refreshMediaStats],
+  );
 
   // Load local IndexedDB snapshot + outbox + media stats immediately on boot
   const reloadFromIdb = useCallback(async () => {
@@ -446,7 +551,9 @@ export function useCblsStore() {
         const cleanSi = siList.filter(
           (s) => s.microhabitat !== 'Registro primario al catalogar la especie',
         );
-        const mergedSp = mergePendingSpecies(spList, queued);
+        const mergedSp = mergePendingSpecies(spList, queued).map(
+          normalizeSpeciesPhotoRecord,
+        );
         const mergedSi = mergePendingSightings(cleanSi, queued);
         const mergedCh = mergePendingChangeLogs(history, queued);
         const mergedBr = mergePendingBrigadistas(localBrigadistas, queued);
@@ -516,11 +623,13 @@ export function useCblsStore() {
           getDocsFromServer(brigadistasQuery),
         ]);
 
-        const cloudSpecies = spSnap.docs.map((d) => ({
-          ...(d.data() as SpeciesRecord),
-          isSample: true,
-          synced: true,
-        }));
+        const cloudSpecies = spSnap.docs.map((d) =>
+          normalizeSpeciesPhotoRecord({
+            ...(d.data() as SpeciesRecord),
+            isSample: true,
+            synced: true,
+          }),
+        );
         const cloudSightings = siSnap.docs
           .map((d) => {
             const data = d.data() as SightingEntry;
@@ -547,6 +656,9 @@ export function useCblsStore() {
         setBrigadistas(mergedBr);
         brigadistasRef.current = mergedBr;
         setCloudConnected(true);
+        setStorageError((prev) =>
+          prev && prev.includes('Error de lectura en tiempo real') ? null : prev,
+        );
         setLastSavedIso(new Date().toISOString());
         syncIdbMirror({ species: mergedSp, sightings: mergedSi });
         void idbReplaceBrigadistas(mergedBr).catch(() => undefined);
@@ -564,11 +676,121 @@ export function useCblsStore() {
     [syncIdbMirror],
   );
 
-  // Uploads a single LocalMediaCapture with compression/size check and records exact Firebase error in IndexedDB
+  // One-time idempotent repair of broken/403 species photo URLs + deduplicated curated additions
+  const runCloudCatalogMaintenance = useCallback(
+    async (rawCloudSpecies: SpeciesRecord[]) => {
+      if (catalogMaintenanceRanRef.current || !navigator.onLine || offlineAutonomousRef.current) {
+        return;
+      }
+      catalogMaintenanceRanRef.current = true;
+      const nowIso = new Date().toISOString();
+
+      try {
+        // 1. Repair known broken/403 external photos directly in Firestore so every device reaches 100% cache
+        for (const sp of rawCloudSpecies) {
+          const repair = BROKEN_SPECIES_PHOTO_REPAIRS[sp.id];
+          if (
+            repair &&
+            typeof sp.photoUrl === 'string' &&
+            sp.photoUrl.toLowerCase().includes(repair.brokenMatch)
+          ) {
+            const repaired = toFirestoreSpeciesPayload(
+              { ...sp, photoUrl: repair.replacementUrl, updatedAt: nowIso },
+              nowIso,
+            );
+            await setDoc(doc(db, 'species', repaired.id), repaired).catch((err) => {
+              console.warn('No se pudo reparar foto de especie en Firestore:', sp.id, err);
+            });
+          }
+        }
+
+        // 2. Insert curated catalog additions strictly deduplicated by scientificName & commonName
+        const existingSci = new Set(
+          rawCloudSpecies.map((s) => normalizeSpeciesNameKey(s.scientificName)),
+        );
+        const existingCom = new Set(
+          rawCloudSpecies.map((s) => normalizeSpeciesNameKey(s.commonName)),
+        );
+        const existingIds = new Set(rawCloudSpecies.map((s) => s.id));
+
+        for (const candidate of CATALOG_CURATED_ADDITIONS) {
+          const sciKey = normalizeSpeciesNameKey(candidate.scientificName);
+          const comKey = normalizeSpeciesNameKey(candidate.commonName);
+          if (
+            existingIds.has(candidate.id) ||
+            existingSci.has(sciKey) ||
+            existingCom.has(comKey)
+          ) {
+            continue;
+          }
+          const cleanCandidate = toFirestoreSpeciesPayload(
+            { ...candidate, updatedAt: nowIso },
+            nowIso,
+          );
+          await setDoc(doc(db, 'species', cleanCandidate.id), cleanCandidate).catch((err) => {
+            console.warn('No se pudo insertar especie curada en Firestore:', candidate.id, err);
+          });
+        }
+      } catch (err) {
+        console.warn('Mantenimiento de catálogo omitido:', err);
+      }
+    },
+    [],
+  );
+
+  // Uploads a single LocalMediaCapture with compression/size check and Firestore photo fallback
+  // when Firebase Storage bucket is unavailable (storage/unknown or 404).
   const uploadSingleMediaWithTracking = useCallback(
     async (
       capture: LocalMediaCapture,
-    ): Promise<{ ok: boolean; url?: string; errorCode?: string; errorMessage?: string }> => {
+      options?: { skipStorageIfKnownUnavailable?: boolean },
+    ): Promise<{
+      ok: boolean;
+      url?: string;
+      firestoreFotoTemporal?: string;
+      storageUnavailable?: boolean;
+      errorCode?: string;
+      errorMessage?: string;
+    }> => {
+      if (capture.uploadedUrl) {
+        return { ok: true, url: capture.uploadedUrl };
+      }
+
+      const tryPhotoFirestoreFallback = async (): Promise<{
+        ok: boolean;
+        firestoreFotoTemporal?: string;
+        storageUnavailable: boolean;
+        errorCode?: string;
+        errorMessage?: string;
+      }> => {
+        if (capture.kind === 'photo' && capture.blob && capture.blob.size > 0) {
+          const compactDataUrl = await encodePhotoBlobToFirestoreDataUrl(capture.blob);
+          if (compactDataUrl) {
+            return {
+              ok: true,
+              firestoreFotoTemporal: compactDataUrl,
+              storageUnavailable: true,
+            };
+          }
+        }
+        return {
+          ok: false,
+          storageUnavailable: true,
+          errorCode: 'storage/unavailable',
+          errorMessage:
+            capture.kind === 'photo'
+              ? 'No se pudo comprimir la fotografía para respaldo directo en Firestore.'
+              : 'Firebase Storage no está habilitado en este proyecto; este video/audio permanece guardado localmente en este dispositivo.',
+        };
+      };
+
+      if (
+        options?.skipStorageIfKnownUnavailable !== false &&
+        storageBucketUnavailableRef.current
+      ) {
+        return tryPhotoFirestoreFallback();
+      }
+
       const result = await uploadSightingMediaCapture(capture);
       if (result.ok && result.url) {
         if (result.updatedCapture) {
@@ -587,6 +809,21 @@ export function useCblsStore() {
       const errorCode = result.errorCode || 'sync-error';
       const errorMessage =
         result.errorMessage || `No se pudo subir "${capture.fileName}".`;
+
+      if (isFirebaseStorageUnavailableError(errorCode, errorMessage)) {
+        storageBucketUnavailableRef.current = true;
+        const fallback = await tryPhotoFirestoreFallback();
+        if (fallback.ok && fallback.firestoreFotoTemporal) {
+          return fallback;
+        }
+        await idbUpdateMediaSyncStatus(capture.id, {
+          errorCode: fallback.errorCode || 'storage/unavailable',
+          lastError: fallback.errorMessage || errorMessage,
+          retries: (capture.retries || 0) + 1,
+          lastAttemptAt: new Date().toISOString(),
+        }).catch(() => undefined);
+        return fallback;
+      }
 
       await idbUpdateMediaSyncStatus(capture.id, {
         ...(result.updatedCapture
@@ -694,14 +931,18 @@ export function useCblsStore() {
                 let nextPhotoUrl = rawSi.photoUrl;
                 let nextVideoUrl = rawSi.videoUrl;
                 let nextAudioUrl = rawSi.audioUrl;
+                let nextFotoTemporal = rawSi.fotoTemporal;
+                let syncedPhotoViaFirestoreId: string | null = null;
 
                 // Upload each attached media file in its own try/catch so a slow/failed file never blocks the sighting
                 const mediaSlots: Array<{
+                  kind: 'photo' | 'video' | 'audio';
                   localId?: string;
                   currentUrl?: string;
                   apply: (url: string) => void;
                 }> = [
                   {
+                    kind: 'photo',
                     localId: rawSi.localPhotoId,
                     currentUrl: nextPhotoUrl,
                     apply: (url) => {
@@ -709,6 +950,7 @@ export function useCblsStore() {
                     },
                   },
                   {
+                    kind: 'video',
                     localId: rawSi.localVideoId,
                     currentUrl: nextVideoUrl,
                     apply: (url) => {
@@ -716,6 +958,7 @@ export function useCblsStore() {
                     },
                   },
                   {
+                    kind: 'audio',
                     localId: rawSi.localAudioId,
                     currentUrl: nextAudioUrl,
                     apply: (url) => {
@@ -730,11 +973,27 @@ export function useCblsStore() {
                   try {
                     const cap = await idbGetMediaCapture(slot.localId);
                     if (!cap) continue;
+                    // If this photo is already embedded in fotoTemporal and Storage is unavailable, sync via Firestore directly
+                    if (
+                      slot.kind === 'photo' &&
+                      nextFotoTemporal &&
+                      storageBucketUnavailableRef.current
+                    ) {
+                      syncedPhotoViaFirestoreId = cap.id;
+                      continue;
+                    }
                     const uploadRes = await uploadSingleMediaWithTracking(cap);
                     if (uploadRes.ok && uploadRes.url) {
                       slot.apply(uploadRes.url);
                       syncedMedia += 1;
-                    } else {
+                    } else if (uploadRes.ok && uploadRes.firestoreFotoTemporal) {
+                      nextFotoTemporal = nextFotoTemporal || uploadRes.firestoreFotoTemporal;
+                      syncedPhotoViaFirestoreId = cap.id;
+                      syncedMedia += 1;
+                    } else if (slot.kind === 'photo' && nextFotoTemporal && uploadRes.storageUnavailable) {
+                      syncedPhotoViaFirestoreId = cap.id;
+                      syncedMedia += 1;
+                    } else if (!uploadRes.storageUnavailable) {
                       failedMedia += 1;
                       recordError(uploadRes.errorCode, uploadRes.errorMessage);
                     }
@@ -750,8 +1009,15 @@ export function useCblsStore() {
                   photoUrl: nextPhotoUrl,
                   videoUrl: nextVideoUrl,
                   audioUrl: nextAudioUrl,
+                  fotoTemporal: nextFotoTemporal,
                 });
                 await setDoc(doc(db, 'sightings', cleanSi.id), cleanSi);
+                if (syncedPhotoViaFirestoreId) {
+                  await idbUpdateMediaUploadedUrl(
+                    syncedPhotoViaFirestoreId,
+                    'firestore:fotoTemporal',
+                  ).catch(() => undefined);
+                }
                 await idbSaveSighting({ ...cleanSi, synced: true });
                 await idbRemoveOutboxItem(item.id);
                 syncedRecords += 1;
@@ -830,7 +1096,7 @@ export function useCblsStore() {
             }
           }
 
-          // Phase B: Sequential retry of standalone local media captures not yet uploaded to Storage
+          // Phase B: Sequential retry of standalone local media captures (with Firestore fallback & verified/orphan cleanup)
           const freshCaptures = await idbGetAllMediaCaptures().catch(
             () => [] as LocalMediaCapture[],
           );
@@ -854,10 +1120,36 @@ export function useCblsStore() {
               if (!navigator.onLine || offlineAutonomousRef.current) break;
 
               try {
+                const parentSighting = knownSightings.get(cap.sightingId);
+
+                // Auto-resolve photos that are already verified, already synced in Firestore fotoTemporal/photoUrl, or orphaned
+                if (cap.kind === 'photo') {
+                  if (!parentSighting && knownSightings.size > 0) {
+                    await idbDeleteMediaCapture(cap.id).catch(() => undefined);
+                    syncedMedia += 1;
+                    continue;
+                  }
+                  if (parentSighting && esAvistamientoVerificado(parentSighting)) {
+                    await idbDeleteMediaCapture(cap.id).catch(() => undefined);
+                    syncedMedia += 1;
+                    continue;
+                  }
+                  if (
+                    parentSighting &&
+                    (parentSighting.photoUrl || parentSighting.fotoTemporal)
+                  ) {
+                    await idbUpdateMediaUploadedUrl(
+                      cap.id,
+                      parentSighting.photoUrl || 'firestore:fotoTemporal',
+                    ).catch(() => undefined);
+                    syncedMedia += 1;
+                    continue;
+                  }
+                }
+
                 const uploadRes = await uploadSingleMediaWithTracking(cap);
                 if (uploadRes.ok && uploadRes.url) {
                   syncedMedia += 1;
-                  const parentSighting = knownSightings.get(cap.sightingId);
                   if (parentSighting) {
                     const patchedSighting: SightingEntry = {
                       ...parentSighting,
@@ -879,7 +1171,25 @@ export function useCblsStore() {
                       );
                     }
                   }
-                } else {
+                } else if (uploadRes.ok && uploadRes.firestoreFotoTemporal) {
+                  if (parentSighting) {
+                    const patchedSighting: SightingEntry = {
+                      ...parentSighting,
+                      fotoTemporal: uploadRes.firestoreFotoTemporal,
+                      fotoNombreArchivo:
+                        parentSighting.fotoNombreArchivo || cap.fileName,
+                    };
+                    knownSightings.set(parentSighting.id, patchedSighting);
+                    const cleanSi = toFirestoreSightingPayload(patchedSighting);
+                    await setDoc(doc(db, 'sightings', cleanSi.id), cleanSi);
+                    await idbSaveSighting({ ...cleanSi, synced: true });
+                  }
+                  await idbUpdateMediaUploadedUrl(
+                    cap.id,
+                    'firestore:fotoTemporal',
+                  ).catch(() => undefined);
+                  syncedMedia += 1;
+                } else if (!uploadRes.storageUnavailable) {
                   failedMedia += 1;
                   recordError(uploadRes.errorCode, uploadRes.errorMessage);
                 }
@@ -1101,222 +1411,381 @@ export function useCblsStore() {
     const pendingCounts = { sp: 0, si: 0 };
     const updatePending = () => setPendingCloudWrites(pendingCounts.sp + pendingCounts.si);
 
-    const unsubSpecies = onSnapshot(
-      speciesQuery,
-      { includeMetadataChanges: true },
-      (snapshot) => {
-        const items = snapshot.docs.map((d) => {
-          const data = d.data() as SpeciesRecord;
-          return {
-            ...data,
-            isSample: true,
-            synced: !d.metadata.hasPendingWrites,
-          };
-        });
+    let disposed = false;
+    const retryTimers: number[] = [];
+    const activeUnsubs = new Set<() => void>();
+    const reconnectHooks: Array<() => void> = [];
 
-        pendingCounts.sp = snapshot.docs.filter((d) => d.metadata.hasPendingWrites).length;
-        updatePending();
-        setCloudConnected(!snapshot.metadata.fromCache);
-
-        const merged = mergePendingSpecies(items, outboxRef.current);
-        setSpecies(merged);
-        setLastSavedIso(new Date().toISOString());
-        syncIdbMirror({ species: merged });
-
-        if (!snapshot.metadata.fromCache) {
-          void migrateLegacyLocalRecordsIfNeeded(items);
-        }
+    const subscribeResilient = (
+      attach: (onError: (error: unknown) => void, onHealthy: () => void) => () => void,
+      options?: {
+        label: string;
+        onPermanentError?: (error: unknown) => void;
       },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'species');
-        } catch (err) {
-          setStorageError(
-            err instanceof Error && err.message.includes('Quota exceeded')
-              ? 'Cuota diaria de Firestore alcanzada. Intenta de nuevo mañana.'
-              : 'Error de lectura en tiempo real de especies.',
-          );
+    ) => {
+      let currentUnsub: (() => void) | null = null;
+      let attempts = 0;
+      let isDetached = false;
+
+      const clearCurrent = () => {
+        if (currentUnsub) {
+          activeUnsubs.delete(currentUnsub);
+          try {
+            currentUnsub();
+          } catch {
+            // ignore
+          }
+          currentUnsub = null;
         }
+      };
+
+      const connect = () => {
+        if (disposed) return;
+        clearCurrent();
+        isDetached = false;
+        const unsub = attach(
+          (error) => {
+            if (disposed) return;
+            clearCurrent();
+            isDetached = true;
+            const formatted = formatFirebaseSyncError(error);
+            const isQuotaOrPerm =
+              formatted.code === 'permission-denied' ||
+              formatted.code === 'resource-exhausted' ||
+              formatted.message.includes('Quota exceeded');
+
+            if (isQuotaOrPerm || attempts >= 4) {
+              options?.onPermanentError?.(error);
+              return;
+            }
+            attempts += 1;
+            const delayMs = Math.min(12_000, 1500 * Math.pow(2, attempts - 1));
+            const timer = window.setTimeout(() => {
+              if (!disposed && !offlineAutonomousRef.current) {
+                connect();
+              }
+            }, delayMs);
+            retryTimers.push(timer);
+          },
+          () => {
+            attempts = 0;
+          },
+        );
+        currentUnsub = unsub;
+        activeUnsubs.add(unsub);
+      };
+
+      connect();
+      reconnectHooks.push(() => {
+        if (isDetached && !disposed && !offlineAutonomousRef.current) {
+          attempts = 0;
+          connect();
+        }
+      });
+    };
+
+    const onReconnectListeners = () => {
+      if (navigator.onLine && !offlineAutonomousRef.current) {
+        reconnectHooks.forEach((fn) => fn());
+      }
+    };
+    window.addEventListener('online', onReconnectListeners);
+    document.addEventListener('visibilitychange', onReconnectListeners);
+
+    subscribeResilient(
+      (onError, onHealthy) =>
+        onSnapshot(
+          speciesQuery,
+          { includeMetadataChanges: true },
+          (snapshot) => {
+            const rawItems = snapshot.docs.map((d) => ({
+              ...(d.data() as SpeciesRecord),
+              isSample: true,
+              synced: !d.metadata.hasPendingWrites,
+            }));
+            const items = rawItems.map(normalizeSpeciesPhotoRecord);
+
+            pendingCounts.sp = snapshot.docs.filter((d) => d.metadata.hasPendingWrites).length;
+            updatePending();
+            setCloudConnected(!snapshot.metadata.fromCache);
+            if (!snapshot.metadata.fromCache) {
+              onHealthy();
+              setStorageError((prev) =>
+                prev && prev.includes('Error de lectura en tiempo real de especies')
+                  ? null
+                  : prev,
+              );
+            }
+
+            const merged = mergePendingSpecies(items, outboxRef.current);
+            setSpecies(merged);
+            setLastSavedIso(new Date().toISOString());
+            syncIdbMirror({ species: merged });
+
+            if (!snapshot.metadata.fromCache) {
+              void migrateLegacyLocalRecordsIfNeeded(items);
+              void runCloudCatalogMaintenance(rawItems);
+            }
+          },
+          onError,
+        ),
+      {
+        label: 'species',
+        onPermanentError: (error) => {
+          try {
+            handleFirestoreError(error, OperationType.LIST, 'species');
+          } catch (err) {
+            const formatted = formatFirebaseSyncError(error);
+            setStorageError(
+              err instanceof Error && err.message.includes('Quota exceeded')
+                ? 'Cuota diaria de Firestore alcanzada. Intenta de nuevo mañana.'
+                : `Error de lectura en tiempo real de especies (${formatted.code}).`,
+            );
+          }
+        },
       },
     );
 
-    const unsubSightings = onSnapshot(
-      sightingsQuery,
-      { includeMetadataChanges: true },
-      (snapshot) => {
-        const items = snapshot.docs
-          .map((d) => {
-            const data = d.data() as SightingEntry;
-            const isPorId =
-              data.esPorIdentificar === true ||
-              data.speciesId === UNIDENTIFIED_SPECIES_ID;
-            return {
-              ...data,
-              especieId: isPorId ? null : data.speciesId,
-              synced: !d.metadata.hasPendingWrites,
-            };
-          })
-          .filter((s) => s.microhabitat !== 'Registro primario al catalogar la especie');
+    subscribeResilient(
+      (onError, onHealthy) =>
+        onSnapshot(
+          sightingsQuery,
+          { includeMetadataChanges: true },
+          (snapshot) => {
+            const items = snapshot.docs
+              .map((d) => {
+                const data = d.data() as SightingEntry;
+                const isPorId =
+                  data.esPorIdentificar === true ||
+                  data.speciesId === UNIDENTIFIED_SPECIES_ID;
+                return {
+                  ...data,
+                  especieId: isPorId ? null : data.speciesId,
+                  synced: !d.metadata.hasPendingWrites,
+                };
+              })
+              .filter((s) => s.microhabitat !== 'Registro primario al catalogar la especie');
 
-        pendingCounts.si = snapshot.docs.filter((d) => d.metadata.hasPendingWrites).length;
-        updatePending();
+            pendingCounts.si = snapshot.docs.filter((d) => d.metadata.hasPendingWrites).length;
+            updatePending();
+            if (!snapshot.metadata.fromCache) {
+              onHealthy();
+              setStorageError((prev) =>
+                prev && prev.includes('Error de lectura en tiempo real de avistamientos')
+                  ? null
+                  : prev,
+              );
+            }
 
-        const merged = mergePendingSightings(items, outboxRef.current);
-        setSightings(merged);
-        syncIdbMirror({ sightings: merged });
+            const merged = mergePendingSightings(items, outboxRef.current);
+            setSightings(merged);
+            syncIdbMirror({ sightings: merged });
 
-        // Auto-free temporary photo blobs from local IndexedDB on any device once a sighting is verified
-        const verifiedWithoutPhoto = items.filter(
-          (s) =>
-            esAvistamientoVerificado(s) &&
-            !s.fotoTemporal &&
-            !s.localPhotoId &&
-            !cleanedVerifiedPhotosRef.current.has(s.id),
-        );
-        if (verifiedWithoutPhoto.length > 0) {
-          void (async () => {
-            let freedAny = false;
-            for (const s of verifiedWithoutPhoto) {
-              cleanedVerifiedPhotosRef.current.add(s.id);
-              const caps = await idbGetMediaBySighting(s.id).catch(() => []);
-              for (const cap of caps) {
-                if (cap.kind === 'photo') {
-                  await idbDeleteMediaCapture(cap.id).catch(() => undefined);
-                  freedAny = true;
+            // Auto-free temporary photo blobs from local IndexedDB on any device once a sighting is verified
+            // OR already synced via fotoTemporal/photoUrl so verified/synced sightings never stay stuck in local queue
+            const sightingsToClean = items.filter(
+              (s) =>
+                !cleanedVerifiedPhotosRef.current.has(s.id) &&
+                (esAvistamientoVerificado(s) || Boolean(s.fotoTemporal || s.photoUrl)),
+            );
+            if (sightingsToClean.length > 0) {
+              void (async () => {
+                let changedAny = false;
+                for (const s of sightingsToClean) {
+                  cleanedVerifiedPhotosRef.current.add(s.id);
+                  const caps = await idbGetMediaBySighting(s.id).catch(() => []);
+                  for (const cap of caps) {
+                    if (cap.kind !== 'photo') continue;
+                    if (esAvistamientoVerificado(s)) {
+                      await idbDeleteMediaCapture(cap.id).catch(() => undefined);
+                      changedAny = true;
+                    } else if (!cap.uploadedUrl && (s.fotoTemporal || s.photoUrl)) {
+                      await idbUpdateMediaUploadedUrl(
+                        cap.id,
+                        s.photoUrl || 'firestore:fotoTemporal',
+                      ).catch(() => undefined);
+                      changedAny = true;
+                    }
+                  }
+                }
+                if (changedAny) {
+                  void refreshMediaStats();
+                }
+              })();
+            }
+          },
+          onError,
+        ),
+      {
+        label: 'sightings',
+        onPermanentError: (error) => {
+          try {
+            handleFirestoreError(error, OperationType.LIST, 'sightings');
+          } catch {
+            const formatted = formatFirebaseSyncError(error);
+            setStorageError(
+              `Error de lectura en tiempo real de avistamientos (${formatted.code}).`,
+            );
+          }
+        },
+      },
+    );
+
+    subscribeResilient(
+      (onError, onHealthy) =>
+        onSnapshot(
+          changelogsQuery,
+          (snapshot) => {
+            onHealthy();
+            const items = snapshot.docs.map((d) => d.data() as ChangeLogEntry);
+            const merged = mergePendingChangeLogs(items, outboxRef.current);
+            setChangeLogs(merged);
+            syncIdbMirror({ changeLogs: merged });
+          },
+          onError,
+        ),
+      {
+        label: 'changelogs',
+        onPermanentError: (error) => {
+          try {
+            handleFirestoreError(error, OperationType.LIST, 'changelogs');
+          } catch {
+            // keep UI running
+          }
+        },
+      },
+    );
+
+    subscribeResilient(
+      (onError, onHealthy) =>
+        onSnapshot(
+          synclogsQuery,
+          (snapshot) => {
+            onHealthy();
+            const items = snapshot.docs.map((d) => d.data() as SyncBatchLog);
+            setSyncLogs(items);
+            syncIdbMirror({ syncLogs: items });
+          },
+          onError,
+        ),
+      {
+        label: 'synclogs',
+        onPermanentError: (error) => {
+          try {
+            handleFirestoreError(error, OperationType.LIST, 'synclogs');
+          } catch {
+            // keep UI running
+          }
+        },
+      },
+    );
+
+    subscribeResilient(
+      (onError, onHealthy) =>
+        onSnapshot(
+          brigadistasQuery,
+          (snapshot) => {
+            onHealthy();
+            const cloudUsers = snapshot.docs.map((d) => d.data() as BrigadistaProfile);
+            rawCloudBrigadistasRef.current = cloudUsers;
+            const merged = mergePendingBrigadistas(cloudUsers, outboxRef.current);
+            setBrigadistas(merged);
+            brigadistasRef.current = merged;
+            void idbReplaceBrigadistas(merged).catch(() => undefined);
+
+            // Silently migrate legacy cloud ErikS record from any cantonal brigade to Coordinador General
+            if (!snapshot.metadata.fromCache) {
+              const staleCloudErik = cloudUsers.find(
+                (u) =>
+                  normalizeBrigadistaKey(u.nombre) === 'eriks' &&
+                  u.brigada !== COORDINADOR_GENERAL_LABEL,
+              );
+              if (staleCloudErik) {
+                const normalizedErik = merged.find(
+                  (u) => normalizeBrigadistaKey(u.nombre) === 'eriks',
+                );
+                if (normalizedErik) {
+                  const docId = sanitizeFirestoreId(staleCloudErik.id || normalizedErik.id, 'usr');
+                  void setDoc(
+                    doc(db, 'brigadistas', docId),
+                    toFirestoreBrigadistaPayload({
+                      ...normalizedErik,
+                      id: docId,
+                      brigada: COORDINADOR_GENERAL_LABEL,
+                    }),
+                    { merge: true },
+                  ).catch(() => undefined);
                 }
               }
             }
-            if (freedAny) {
-              void refreshMediaStats();
-            }
-          })();
-        }
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'sightings');
-        } catch {
-          setStorageError('Error de lectura en tiempo real de avistamientos.');
-        }
-      },
-    );
-
-    const unsubChangeLogs = onSnapshot(
-      changelogsQuery,
-      (snapshot) => {
-        const items = snapshot.docs.map((d) => d.data() as ChangeLogEntry);
-        const merged = mergePendingChangeLogs(items, outboxRef.current);
-        setChangeLogs(merged);
-        syncIdbMirror({ changeLogs: merged });
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'changelogs');
-        } catch {
-          // keep UI running
-        }
-      },
-    );
-
-    const unsubSyncLogs = onSnapshot(
-      synclogsQuery,
-      (snapshot) => {
-        const items = snapshot.docs.map((d) => d.data() as SyncBatchLog);
-        setSyncLogs(items);
-        syncIdbMirror({ syncLogs: items });
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'synclogs');
-        } catch {
-          // keep UI running
-        }
-      },
-    );
-
-    const unsubBrigadistas = onSnapshot(
-      brigadistasQuery,
-      (snapshot) => {
-        const cloudUsers = snapshot.docs.map((d) => d.data() as BrigadistaProfile);
-        rawCloudBrigadistasRef.current = cloudUsers;
-        const merged = mergePendingBrigadistas(cloudUsers, outboxRef.current);
-        setBrigadistas(merged);
-        brigadistasRef.current = merged;
-        void idbReplaceBrigadistas(merged).catch(() => undefined);
-
-        // Silently migrate legacy cloud ErikS record from any cantonal brigade to Coordinador General
-        if (!snapshot.metadata.fromCache) {
-          const staleCloudErik = cloudUsers.find(
-            (u) =>
-              normalizeBrigadistaKey(u.nombre) === 'eriks' &&
-              u.brigada !== COORDINADOR_GENERAL_LABEL,
-          );
-          if (staleCloudErik) {
-            const normalizedErik = merged.find(
-              (u) => normalizeBrigadistaKey(u.nombre) === 'eriks',
-            );
-            if (normalizedErik) {
-              const docId = sanitizeFirestoreId(staleCloudErik.id || normalizedErik.id, 'usr');
-              void setDoc(
-                doc(db, 'brigadistas', docId),
-                toFirestoreBrigadistaPayload({
-                  ...normalizedErik,
-                  id: docId,
-                  brigada: COORDINADOR_GENERAL_LABEL,
-                }),
-                { merge: true },
-              ).catch(() => undefined);
-            }
+          },
+          onError,
+        ),
+      {
+        label: 'brigadistas',
+        onPermanentError: (error) => {
+          try {
+            handleFirestoreError(error, OperationType.LIST, 'brigadistas');
+          } catch {
+            // keep UI running with local IndexedDB + base users
           }
-        }
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'brigadistas');
-        } catch {
-          // keep UI running with local IndexedDB + base users
-        }
+        },
       },
     );
 
-    const unsubAlertas = onSnapshot(
-      alertasQuery,
-      (snapshot) => {
-        const cloudAlertas = snapshot.docs
-          .map((d) => d.data() as AlertaEmergenciaCBLS)
-          .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
-        setEmergencyAlerts(cloudAlertas);
-        try {
-          localStorage.setItem('cbls_alertas', JSON.stringify(cloudAlertas.slice(0, 50)));
-        } catch {
-          // ignore localStorage quota errors
-        }
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, 'alertas');
-        } catch {
-          // keep local alerts available offline
-        }
+    subscribeResilient(
+      (onError, onHealthy) =>
+        onSnapshot(
+          alertasQuery,
+          (snapshot) => {
+            onHealthy();
+            const cloudAlertas = snapshot.docs
+              .map((d) => d.data() as AlertaEmergenciaCBLS)
+              .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+            setEmergencyAlerts(cloudAlertas);
+            try {
+              localStorage.setItem('cbls_alertas', JSON.stringify(cloudAlertas.slice(0, 50)));
+            } catch {
+              // ignore localStorage quota errors
+            }
+          },
+          onError,
+        ),
+      {
+        label: 'alertas',
+        onPermanentError: (error) => {
+          try {
+            handleFirestoreError(error, OperationType.LIST, 'alertas');
+          } catch {
+            // keep local alerts available offline
+          }
+        },
       },
     );
 
     return () => {
+      disposed = true;
+      retryTimers.forEach((t) => window.clearTimeout(t));
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('pageshow', onPageShow);
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      unsubSpecies();
-      unsubSightings();
-      unsubChangeLogs();
-      unsubSyncLogs();
-      unsubBrigadistas();
-      unsubAlertas();
+      window.removeEventListener('online', onReconnectListeners);
+      document.removeEventListener('visibilitychange', onReconnectListeners);
+      activeUnsubs.forEach((u) => {
+        try {
+          u();
+        } catch {
+          // ignore
+        }
+      });
+      activeUnsubs.clear();
     };
   }, [
     reloadFromIdb,
     syncIdbMirror,
     migrateLegacyLocalRecordsIfNeeded,
+    runCloudCatalogMaintenance,
     syncOfflineOutboxToFirebase,
     refreshCatalogFromServer,
     refreshMediaStats,
@@ -2669,21 +3138,32 @@ export function useCblsStore() {
         return;
       }
 
-      // Online path: upload each media file individually with error tracking, then write Firestore
+      // Online path: upload each media file individually with Firestore fallback, then write Firestore
       try {
         let finalPhotoUrl = basePayload.photoUrl;
         let finalVideoUrl = basePayload.videoUrl;
         let finalAudioUrl = basePayload.audioUrl;
+        let finalFotoTemporal = basePayload.fotoTemporal;
+        let syncedPhotoViaFirestoreId: string | null = null;
         let mediaErrorNote: string | null = null;
 
         if (localPhotoId && !finalPhotoUrl) {
           const cap = await idbGetMediaCapture(localPhotoId);
           if (cap) {
-            const res = await uploadSingleMediaWithTracking(cap);
-            if (res.ok && res.url) {
-              finalPhotoUrl = res.url;
-            } else if (!mediaErrorNote && res.errorMessage) {
-              mediaErrorNote = res.errorMessage;
+            if (finalFotoTemporal && storageBucketUnavailableRef.current) {
+              syncedPhotoViaFirestoreId = cap.id;
+            } else {
+              const res = await uploadSingleMediaWithTracking(cap);
+              if (res.ok && res.url) {
+                finalPhotoUrl = res.url;
+              } else if (res.ok && res.firestoreFotoTemporal) {
+                finalFotoTemporal = finalFotoTemporal || res.firestoreFotoTemporal;
+                syncedPhotoViaFirestoreId = cap.id;
+              } else if (finalFotoTemporal && res.storageUnavailable) {
+                syncedPhotoViaFirestoreId = cap.id;
+              } else if (!mediaErrorNote && res.errorMessage && !res.storageUnavailable) {
+                mediaErrorNote = res.errorMessage;
+              }
             }
           }
         }
@@ -2693,7 +3173,7 @@ export function useCblsStore() {
             const res = await uploadSingleMediaWithTracking(cap);
             if (res.ok && res.url) {
               finalVideoUrl = res.url;
-            } else if (!mediaErrorNote && res.errorMessage) {
+            } else if (!mediaErrorNote && res.errorMessage && !res.storageUnavailable) {
               mediaErrorNote = res.errorMessage;
             }
           }
@@ -2704,22 +3184,28 @@ export function useCblsStore() {
             const res = await uploadSingleMediaWithTracking(cap);
             if (res.ok && res.url) {
               finalAudioUrl = res.url;
-            } else if (!mediaErrorNote && res.errorMessage) {
+            } else if (!mediaErrorNote && res.errorMessage && !res.storageUnavailable) {
               mediaErrorNote = res.errorMessage;
             }
           }
         }
-
-        await refreshMediaStats();
 
         const cloudPayload = toFirestoreSightingPayload({
           ...basePayload,
           photoUrl: finalPhotoUrl,
           videoUrl: finalVideoUrl,
           audioUrl: finalAudioUrl,
+          fotoTemporal: finalFotoTemporal,
         });
 
         await setDoc(doc(db, 'sightings', cloudPayload.id), cloudPayload);
+        if (syncedPhotoViaFirestoreId || (localPhotoId && cloudPayload.fotoTemporal)) {
+          await idbUpdateMediaUploadedUrl(
+            syncedPhotoViaFirestoreId || localPhotoId!,
+            'firestore:fotoTemporal',
+          ).catch(() => undefined);
+        }
+        await refreshMediaStats();
         await idbSaveSighting({ ...cloudPayload, synced: true }).catch(() => undefined);
         if (mediaErrorNote) {
           setStorageError(
@@ -2999,16 +3485,27 @@ export function useCblsStore() {
         let finalPhotoUrl = basePayload.photoUrl;
         let finalVideoUrl = basePayload.videoUrl;
         let finalAudioUrl = basePayload.audioUrl;
+        let finalFotoTemporal = basePayload.fotoTemporal;
+        let syncedPhotoViaFirestoreId: string | null = null;
         let mediaErrorNote: string | null = null;
 
         if (nextLocalPhotoId && !finalPhotoUrl) {
           const cap = await idbGetMediaCapture(nextLocalPhotoId);
           if (cap) {
-            const res = await uploadSingleMediaWithTracking(cap);
-            if (res.ok && res.url) {
-              finalPhotoUrl = res.url;
-            } else if (!mediaErrorNote && res.errorMessage) {
-              mediaErrorNote = res.errorMessage;
+            if (finalFotoTemporal && storageBucketUnavailableRef.current) {
+              syncedPhotoViaFirestoreId = cap.id;
+            } else {
+              const res = await uploadSingleMediaWithTracking(cap);
+              if (res.ok && res.url) {
+                finalPhotoUrl = res.url;
+              } else if (res.ok && res.firestoreFotoTemporal) {
+                finalFotoTemporal = finalFotoTemporal || res.firestoreFotoTemporal;
+                syncedPhotoViaFirestoreId = cap.id;
+              } else if (finalFotoTemporal && res.storageUnavailable) {
+                syncedPhotoViaFirestoreId = cap.id;
+              } else if (!mediaErrorNote && res.errorMessage && !res.storageUnavailable) {
+                mediaErrorNote = res.errorMessage;
+              }
             }
           }
         }
@@ -3018,7 +3515,7 @@ export function useCblsStore() {
             const res = await uploadSingleMediaWithTracking(cap);
             if (res.ok && res.url) {
               finalVideoUrl = res.url;
-            } else if (!mediaErrorNote && res.errorMessage) {
+            } else if (!mediaErrorNote && res.errorMessage && !res.storageUnavailable) {
               mediaErrorNote = res.errorMessage;
             }
           }
@@ -3029,22 +3526,28 @@ export function useCblsStore() {
             const res = await uploadSingleMediaWithTracking(cap);
             if (res.ok && res.url) {
               finalAudioUrl = res.url;
-            } else if (!mediaErrorNote && res.errorMessage) {
+            } else if (!mediaErrorNote && res.errorMessage && !res.storageUnavailable) {
               mediaErrorNote = res.errorMessage;
             }
           }
         }
-
-        await refreshMediaStats();
 
         const cloudPayload = toFirestoreSightingPayload({
           ...basePayload,
           photoUrl: finalPhotoUrl,
           videoUrl: finalVideoUrl,
           audioUrl: finalAudioUrl,
+          fotoTemporal: finalFotoTemporal,
         });
 
         await setDoc(doc(db, 'sightings', cloudPayload.id), cloudPayload);
+        if (syncedPhotoViaFirestoreId || (nextLocalPhotoId && cloudPayload.fotoTemporal)) {
+          await idbUpdateMediaUploadedUrl(
+            syncedPhotoViaFirestoreId || nextLocalPhotoId!,
+            'firestore:fotoTemporal',
+          ).catch(() => undefined);
+        }
+        await refreshMediaStats();
         await idbSaveSighting({ ...cloudPayload, synced: true }).catch(() => undefined);
         if (mediaErrorNote) {
           setStorageError(
@@ -4165,6 +4668,7 @@ export function useCblsStore() {
     outboxCount: outboxItems.length,
     localMediaStats,
     pendingMediaCaptures,
+    discardPendingMediaCapture,
     lastSyncDiagnostic,
     isAutoSyncing,
     userSession,

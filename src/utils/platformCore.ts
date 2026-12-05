@@ -482,6 +482,20 @@ export async function precargarImagenesCBLS(
 
   const BATCH_SIZE = 6;
 
+  const fetchWithTimeout = async (
+    input: string,
+    init: RequestInit,
+    timeoutMs = 8000,
+  ): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(input, { ...init, signal: controller.signal });
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
   for (let i = 0; i < urls.length; i += BATCH_SIZE) {
     const batch = urls.slice(i, i + BATCH_SIZE);
     await Promise.allSettled(
@@ -496,7 +510,7 @@ export async function precargarImagenesCBLS(
           }
           const isSameOrigin =
             url.startsWith('/') || url.startsWith(window.location.origin);
-          const respuesta = await fetch(url, {
+          const respuesta = await fetchWithTimeout(url, {
             mode: isSameOrigin ? 'same-origin' : 'cors',
             cache: forceRefresh ? 'reload' : 'no-cache',
           });
@@ -509,7 +523,7 @@ export async function precargarImagenesCBLS(
         } catch {
           // Fallback no-cors for external hosts that lack CORS headers so opaque images still work in <img> offline
           try {
-            const opaqueResp = await fetch(url, {
+            const opaqueResp = await fetchWithTimeout(url, {
               mode: 'no-cors',
               cache: forceRefresh ? 'reload' : 'default',
             });

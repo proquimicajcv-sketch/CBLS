@@ -1074,6 +1074,7 @@ export default function App() {
               outboxCount={store.outboxCount}
               localMediaStats={store.localMediaStats}
               pendingMediaCaptures={store.pendingMediaCaptures}
+              onDiscardPendingMedia={(id) => void store.discardPendingMediaCapture(id)}
               lastSyncDiagnostic={store.lastSyncDiagnostic}
               storageError={store.storageError}
               pwaUpdateAvailable={pwaUpdate.updateAvailable}

@@ -45,6 +45,7 @@ interface BackupModuleProps {
   outboxCount?: number;
   localMediaStats?: { count: number; totalBytes: number };
   pendingMediaCaptures?: LocalMediaCapture[];
+  onDiscardPendingMedia?: (captureId: string) => void;
   lastSyncDiagnostic?: SyncDiagnosticSummary | null;
   storageError?: string | null;
   pwaUpdateAvailable?: boolean;
@@ -75,6 +76,7 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
   outboxCount = 0,
   localMediaStats = { count: 0, totalBytes: 0 },
   pendingMediaCaptures = [],
+  onDiscardPendingMedia,
   lastSyncDiagnostic = null,
   storageError = null,
   pwaUpdateAvailable = false,
@@ -402,15 +404,27 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
                       </p>
                     )}
                   </div>
-                  <div className="shrink-0 text-right font-mono text-[11px] text-muted">
-                    {cap.retries ? <p>Intentos: {cap.retries}</p> : <p>Pendiente</p>}
-                    {cap.lastAttemptAt && (
-                      <p>
-                        {new Date(cap.lastAttemptAt).toLocaleTimeString('es-CR', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </p>
+                  <div className="flex shrink-0 items-center gap-3 text-right font-mono text-[11px] text-muted">
+                    <div>
+                      {cap.retries ? <p>Intentos: {cap.retries}</p> : <p>Pendiente</p>}
+                      {cap.lastAttemptAt && (
+                        <p>
+                          {new Date(cap.lastAttemptAt).toLocaleTimeString('es-CR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </p>
+                      )}
+                    </div>
+                    {onDiscardPendingMedia && (
+                      <button
+                        type="button"
+                        onClick={() => onDiscardPendingMedia(cap.id)}
+                        className="rounded-lg border border-border px-2 py-1 font-sans text-[11px] text-muted transition-colors hover:border-coral/50 hover:text-coral"
+                        title="Quitar de la cola local"
+                      >
+                        Quitar
+                      </button>
                     )}
                   </div>
                 </div>

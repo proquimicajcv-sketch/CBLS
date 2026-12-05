@@ -31,6 +31,7 @@ const app = initializeApp(firebaseConfig);
 export const db = initializeFirestore(
   app,
   {
+    experimentalAutoDetectLongPolling: true,
     localCache: persistentLocalCache({
       tabManager: persistentMultipleTabManager(),
     }),
@@ -224,10 +225,15 @@ export function formatFirebaseSyncError(error: unknown): FormattedFirebaseError 
       message: `Cuota o límite de almacenamiento alcanzado en Firebase (${code}).`,
     };
   }
-  if (code === 'storage/object-not-found' || code === 'storage/bucket-not-found' || code === 'storage/project-not-found') {
+  if (
+    code === 'storage/unknown' ||
+    code === 'storage/object-not-found' ||
+    code === 'storage/bucket-not-found' ||
+    code === 'storage/project-not-found'
+  ) {
     return {
       code,
-      message: `Bucket de Firebase Storage no disponible (${code}).`,
+      message: `Firebase Storage no está habilitado en este proyecto (${code}). Las fotografías se sincronizan directamente vía Firestore.`,
     };
   }
   if (code === 'unavailable') {
@@ -252,6 +258,25 @@ export function formatFirebaseSyncError(error: unknown): FormattedFirebaseError 
     code,
     message: `Error de Firebase (${code}): ${rawMessage.slice(0, 160)}`,
   };
+}
+
+export function isFirebaseStorageUnavailableError(
+  code?: string,
+  message?: string,
+): boolean {
+  const c = String(code || '').toLowerCase();
+  const m = String(message || '').toLowerCase();
+  return (
+    c === 'storage/unknown' ||
+    c === 'storage/bucket-not-found' ||
+    c === 'storage/project-not-found' ||
+    c === 'storage/unauthorized' ||
+    c === 'storage/unauthenticated' ||
+    m.includes('storage/unknown') ||
+    m.includes('bucket') ||
+    m.includes('server response') ||
+    m.includes('no está habilitado')
+  );
 }
 
 export function toFirestoreSpeciesPayload(
@@ -670,6 +695,54 @@ async function compressPhotoBlobForUpload(
   } catch {
     return null;
   }
+}
+
+function blobToDataUrl(blob: Blob): Promise<string | null> {
+  return new Promise((resolve) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = () =>
+        resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Encodes a photo Blob into a compact JPEG Data URL (<= 480 KB chars) suitable for
+ * syncing in Firestore `fotoTemporal` when Firebase Storage bucket is not enabled.
+ */
+export async function encodePhotoBlobToFirestoreDataUrl(
+  blob: Blob,
+): Promise<string | null> {
+  const MAX_DATA_URL_CHARS = 480_000;
+  const attempts: Array<{ maxDim: number; quality: number }> = [
+    { maxDim: 1024, quality: 0.78 },
+    { maxDim: 840, quality: 0.68 },
+    { maxDim: 640, quality: 0.58 },
+  ];
+
+  for (const step of attempts) {
+    const compressed = await compressPhotoBlobForUpload(
+      blob,
+      step.maxDim,
+      step.quality,
+    );
+    const candidate = compressed || blob;
+    const dataUrl = await blobToDataUrl(candidate);
+    if (
+      dataUrl &&
+      dataUrl.startsWith('data:image/') &&
+      dataUrl.length <= MAX_DATA_URL_CHARS
+    ) {
+      return dataUrl;
+    }
+  }
+
+  return null;
 }
 
 /**
