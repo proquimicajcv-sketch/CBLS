@@ -224,6 +224,157 @@ const CATALOG_CURATED_ADDITIONS: SpeciesRecord[] = [
     synced: true,
     creatorName: 'Jorge C',
   },
+  {
+    id: 'sp-cbls-269-ebrietas-anacreon',
+    catalogCode: 'CBLS-SP-269',
+    scientificName: 'Ebrietas anacreon',
+    commonName: 'Mariposa saltarín',
+    taxon: 'Insectos',
+    iucn: 'LC',
+    medicalAlert: false,
+    curationStatus: 'Validado',
+    isSample: true,
+    photoUrl:
+      'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTOBOVme0cxb6VbVGO3ute88Kb4qtMKL7YscrXtmxE77dET0Mb6HLo8v20&s=10',
+    photoTag: 'Vista general',
+    bioacoustics: {
+      hasCall: false,
+      notes: 'No aplica (Sin canto; lepidóptero diurno silencioso).',
+    },
+    activityCycle: 'Diurna',
+    ecology: {
+      chromaticsAnatomy:
+        'Mariposa diurna de la familia Hesperiidae (subfamilia Pyrginae, saltarines de alas extendidas; envergadura alar aprox. 30–36 mm). Presenta alas de color pardo oscuro a marrón chocolate con un patrón críptico de bandas transversales más oscuras, manchas difusas negruzcas y un leve brillo violáceo o grisáceo en el dorso según la incidencia de la luz. Cabeza ancha característica de los hespéridos, ojos grandes oscuros y antenas gruesas con ápice curvo en forma de gancho. Suele posarse con las alas completamente abiertas y aplanadas contra la superficie.',
+      ethologyBehavior:
+        'Diurna, de vuelo rápido, bajo y errático típico de los saltarines. Habita claros de bosque húmedo y premontano, bordes de senderos, quebradas sombreadas, matorrales en regeneración y cafetales diversificados desde tierras bajas hasta ~1 800 m s. n. m., incluyendo zonas de conectividad del Corredor Biológico Los Santos. Los adultos se posan con frecuencia en el envés o haz de hojas bajas, sobre suelo húmedo y en flores silvestres, mostrando comportamiento territorial al defender perchas soleadas.',
+      courtshipReproduction:
+        'Presenta metamorfosis completa (huevo, larva, pupa y adulto) con varias generaciones a lo largo del año en Costa Rica. Las hembras ovipositan de forma aislada sobre hojas tiernas de plantas hospederas principalmente de la familia Malpighiaceae (como especies de Stigmaphyllon, Heteropterys y Byrsonima). Las orugas construyen refugios doblando y uniendo segmentos foliares con seda, donde permanecen ocultas durante el día y se alimentan de noche antes de pupar dentro del refugio foliar.',
+      interIntraRelations:
+        'Los adultos se alimentan de néctar de flores de sotobosque y bordes (Asteraceae, Verbenaceae, Rubiaceae) y con frecuencia realizan «puddling» en barro húmedo, arenas de quebrada o excremento de aves para obtener sales minerales. Contribuye a la polinización local y sirve de presa para aves insectívoras, arañas y reptiles de sotobosque.',
+      confirmedReferences:
+        'Janzen, D. H. & Hallwachs, W. Area de Conservación Guanacaste (ACG) Caterpillar & Butterfly Inventory — Ebrietas anacreon (Hesperiidae). | Chacón, I. & Montero, J. (2007). Mariposas de Costa Rica / Butterflies and Moths of Costa Rica. Editorial INBio. | Butterflies of America / Warren, A. D. et al. Ebrietas anacreon (Staudinger, 1876).',
+    },
+    featuredNote:
+      'Familia Hesperiidae · Saltarín pardo críptico de bordes húmedos y senderos del CBLS que reposa con las alas extendidas y visita flores y suelo húmedo.',
+    updatedAt: '2026-12-05T23:48:00.000Z',
+    synced: true,
+    creatorName: 'Jorge C',
+  },
+  {
+    id: 'sp-cbls-270-oreothlypis-gutturalis',
+    catalogCode: 'CBLS-SP-270',
+    scientificName: 'Oreothlypis gutturalis',
+    commonName: 'Reinita garganta de fuego / Reinita flamígera',
+    taxon: 'Aves',
+    iucn: 'LC',
+    medicalAlert: false,
+    curationStatus: 'Validado',
+    isSample: true,
+    photoUrl: 'https://cdn.download.ams.birds.cornell.edu/api/v2/asset/245195141/320',
+    photoTag: 'Vista general',
+    bioacoustics: {
+      hasCall: true,
+      dominantFreqKhz: 6.2,
+      pulsePattern: 'chirp',
+      notes:
+        'Emite un canto zumbante y fino de notas agudas descendentes o vibrantes (“bzzz-tzi-tzi-tzi” o trino eléctrico suave) y frecuentes llamados de contacto agudos y secos (“tsip”, “chit”) mientras forrajea activamente en el dosel y bandadas mixtas de altura.',
+    },
+    activityCycle: 'Diurna',
+    ecology: {
+      chromaticsAnatomy:
+        'Reinita montana endémica de las tierras altas de Costa Rica y el oeste de Panamá perteneciente a la familia Parulidae (longitud aprox. 12 cm; peso ~9–11 g). Plumaje inconfundible: dorso, coronilla y flancos gris pizarra azulado con un parche triangular negro intenso en la espalda superior y máscara facial oscura, contrastando con una brillante garganta y pecho superior naranja fuego a escarlata llameante; abdomen blanquecino. Pico fino y puntiagudo negro; la hembra muestra un tono anaranjado ligeramente más tenue y menor extensión del parche negro dorsal.',
+      ethologyBehavior:
+        'Diurna, muy activa e inquieta; residente estricta de bosques nubosos montanos, robledales de Quercus, bordes de bosque de altura y subpáramo entre 2 100 y 3 400 m s. n. m. (descendiendo ocasionalmente hasta ~1 500–1 800 m en época lluviosa) en la Cordillera de Talamanca y sectores altos del Corredor Biológico Los Santos (Dota, Cerro de la Muerte y cabeceras de Tarrazú). Forrajea entre el estrato medio y el dosel revisando musgos, bromelias, líquenes y follaje terminal, y suele liderar o acompañar bandadas mixtas de altura.',
+      courtshipReproduction:
+        'Se reproduce entre marzo y junio (final de estación seca e inicios de lluvias). Construye un nido compacto en forma de copa con musgo, fibras vegetales y raicillas finas, bien oculto entre epífitas, musgo colgante de robles o en taludes musgosos cubiertos por helechos y vegetación densa. La puesta habitual es de 2 huevos blancos con finas motas pardas; ambos progenitores participan en la crianza y defensa territorial.',
+      interIntraRelations:
+        'Principalmente insectívora (orugas, escarabajos pequeños, arañas y otros artrópodos de epífitas y follaje), complementando ocasionalmente su dieta con pequeñas bayas montanas y néctar de flores de altura. Es una especie indicadora clave de la integridad del bosque nuboso y los robledales de Talamanca.',
+      confirmedReferences:
+        'Stiles, F. G. & Skutch, A. F. (1989). A Guide to the Birds of Costa Rica. Cornell University Press. | Garrigues, R. & Dean, R. (2014). The Birds of Costa Rica: A Field Guide (2nd ed.). Zona Tropical / Cornell University Press. | BirdLife International / IUCN Red List (2020). Oreothlypis gutturalis (Categoría: LC). | Cornell Lab of Ornithology — Macaulay Library (ML245195141).',
+    },
+    featuredNote:
+      'Endémica regional de Costa Rica y oeste de Panamá (Parulidae) · Inconfundible en robledales y bosques nubosos altos de Los Santos por su garganta naranja fuego sobre plumaje gris pizarra.',
+    updatedAt: '2026-12-05T23:48:00.000Z',
+    synced: true,
+    creatorName: 'Jorge C',
+  },
+  {
+    id: 'sp-cbls-271-campylopterus-hemileucurus',
+    catalogCode: 'CBLS-SP-271',
+    scientificName: 'Campylopterus hemileucurus',
+    commonName: 'Colibrí ala de sable violáceo',
+    taxon: 'Aves',
+    iucn: 'LC',
+    medicalAlert: false,
+    curationStatus: 'Validado',
+    isSample: true,
+    photoUrl:
+      'https://media.istockphoto.com/id/2247775893/es/foto/ala-de-sable-viol%C3%A1ceo.jpg?s=612x612&w=0&k=20&c=35vTOHmKmh0PY3sf45v6_mD-HOivMrpjj7-c8X_1yHE=',
+    photoTag: 'Vista general',
+    bioacoustics: {
+      hasCall: true,
+      dominantFreqKhz: 5.4,
+      pulsePattern: 'chirp',
+      notes:
+        'Emite notas agudas, potentes y metálicas (“tzip”, “chip” o “skee”) en vuelo y durante persecuciones territoriales; en época reproductiva los machos forman asambleas vocales (leks) en el sotobosque emitiendo series repetitivas y penetrantes de chirridos agudos.',
+    },
+    activityCycle: 'Diurna',
+    ecology: {
+      chromaticsAnatomy:
+        'Uno de los colibríes más grandes y robustos de Centroamérica, perteneciente a la familia Trochilidae (longitud aprox. 15 cm; peso ~9–12 g). Presenta notable dimorfismo sexual: el macho adulto exhibe cabeza, cuello y partes inferiores de un intenso azul violáceo iridiscente, dorso verde esmeralda oscuro y raquis ensanchados en las plumas primarias externas (característica «ala de sable»); la hembra es verde metálico arriba con partes inferiores grisáceas y garganta violeta brillante. Ambos sexos comparten un pico negro largo, grueso y marcadamente decurvado, mancha blanca postocular y cola ancha con las tres plumas externas ampliamente terminadas en blanco.',
+      ethologyBehavior:
+        'Diurna, vigorosa y frecuentemente territorial o de recorrido en ruta («traplining»). Habita el sotobosque y bordes de bosques húmedos premontanos y montanos bajos, quebradas boscosas, cafetales con sombra densa y plantaciones de banano/heliconias entre 400 y 2 400 m s. n. m., con presencia habitual en quebradas húmedas y laderas del Corredor Biológico Los Santos (Tarrazú, Dota y León Cortés). Realiza desplazamientos altitudinales estacionales siguiendo la floración.',
+      courtshipReproduction:
+        'Anida principalmente durante la estación lluviosa (de mayo a noviembre). Los machos se congregan en leks en el sotobosque para vocalizar y exhibirse; tras el apareamiento la hembra construye sola un nido en forma de copa profunda y voluminosa con musgo verde, fibras vegetales y telaraña, suspendido con frecuencia sobre arroyos o quebradas en ramas bajas. Pone 2 huevos blancos incubados durante ~19–21 días.',
+      interIntraRelations:
+        'Nectarívoro clave adaptado por su pico curvo y robusto a flores tubulares grandes como Heliconia, Musa, Cephaelis/Palicourea, Centropogon, Malvaviscus y Ericaceae, complementando su dieta proteica con pequeños insectos y arañas capturados al vuelo o del follaje. Cumple una función vital como polinizador de larga distancia en bosques fragmentados del corredor biológico.',
+      confirmedReferences:
+        'Stiles, F. G. & Skutch, A. F. (1989). A Guide to the Birds of Costa Rica. Cornell University Press. | Garrigues, R. & Dean, R. (2014). The Birds of Costa Rica: A Field Guide (2nd ed.). Zona Tropical / Cornell University Press. | BirdLife International / IUCN Red List (2020). Campylopterus hemileucurus (Categoría: LC).',
+    },
+    featuredNote:
+      'Familia Trochilidae · El colibrí más grande del sotobosque húmedo de Los Santos, inconfundible por su plumaje azul violáceo iridiscente, pico largo decurvado y puntas caudales blancas.',
+    updatedAt: '2026-12-05T23:48:00.000Z',
+    synced: true,
+    creatorName: 'Jorge C',
+  },
+  {
+    id: 'sp-cbls-272-setophaga-pitiayumi',
+    catalogCode: 'CBLS-SP-272',
+    scientificName: 'Setophaga pitiayumi',
+    commonName: 'Parula tropical / Reinita tropical (Tropical Parula)',
+    taxon: 'Aves',
+    iucn: 'LC',
+    medicalAlert: false,
+    curationStatus: 'Validado',
+    isSample: true,
+    photoUrl: 'https://cdn.download.ams.birds.cornell.edu/api/v2/asset/386925251/900',
+    photoTag: 'Vista general',
+    bioacoustics: {
+      hasCall: true,
+      dominantFreqKhz: 6.4,
+      pulsePattern: 'chirp',
+      notes:
+        'Emite un canto zumbante, fino y ascendente terminado en una nota breve o pequeño trino seco (“zeeeee-zip” o trino eléctrico agudo), además de llamados de contacto cortos y agudos (“tsip”, “chit”) desde la copa de los árboles mientras acompaña bandadas mixtas.',
+    },
+    activityCycle: 'Diurna',
+    ecology: {
+      chromaticsAnatomy:
+        'Pequeña reinita residente de la familia Parulidae (longitud aprox. 10.5–11 cm; peso ~7–8 g). Presenta partes superiores gris azulado brillante con un característico parche triangular verde oliva amarillento en el centro de la espalda y dos barras alares blancas bien definidas; garganta y pecho amarillo intenso con un matiz anaranjado o rojizo en el centro del pecho (especialmente en el macho), degradando hacia abdomen blanquecino. El macho adulto exhibe máscara negruzca en las bridas y alrededor del ojo sin anillo ocular blanco; pico fino bicolor con mandíbula inferior amarillenta.',
+      ethologyBehavior:
+        'Diurna, muy ágil e inquieta; residente común en el dosel y subdosel de bosques húmedos y premontanos, bosques de galería, bordes arbolados, árboles cubiertos de epífitas y cafetales sombreados desde tierras bajas hasta ~2 000–2 200 m s. n. m. en las estribaciones y valles del Corredor Biológico Los Santos (Tarrazú, Dota y León Cortés). Forrajea activamente entre ramas finas, follaje terminal y epífitas, colgándose ágilmente de las hojas y participando con frecuencia en bandadas mixtas.',
+      courtshipReproduction:
+        'Se reproduce principalmente entre marzo y julio (fin de la estación seca e inicios de la lluviosa). Construye un nido globular o en bolsa colgante con entrada lateral, tejido con musgos, líquenes colgantes (barba de viejo / epífitas), fibras vegetales y telaraña, suspendido a mediana o gran altura en ramas frondosas (3–15 m). La puesta típica es de 2 huevos blancos con finas motas pardo rojizas; ambos progenitores cuidan a los pichones.',
+      interIntraRelations:
+        'Principalmente insectívora, especializada en capturar orugas, pequeños escarabajos, cigarras diminutas, arañas y otros artrópodos del dosel y epífitas, complementando ocasionalmente su dieta con bayas diminutas y néctar. Actúa como controladora natural de insectos fitófagos en copas de árboles de sombra y fragmentos boscosos del corredor.',
+      confirmedReferences:
+        'Stiles, F. G. & Skutch, A. F. (1989). A Guide to the Birds of Costa Rica. Cornell University Press. | Garrigues, R. & Dean, R. (2014). The Birds of Costa Rica: A Field Guide (2nd ed.). Zona Tropical / Cornell University Press. | BirdLife International / IUCN Red List (2020). Setophaga pitiayumi (Categoría: LC). | Cornell Lab of Ornithology — Macaulay Library (ML386925251).',
+    },
+    featuredNote:
+      'Familia Parulidae · Pequeña reinita de dosel gris azulada con espalda verde oliva, dos barras alares blancas y pecho amarillo anaranjado, habitual en bosques húmedos y cafetales sombreados del CBLS.',
+    updatedAt: '2026-12-05T23:52:00.000Z',
+    synced: true,
+    creatorName: 'Jorge C',
+  },
 ];
 
 export interface SightingMediaInput {
