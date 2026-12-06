@@ -85,6 +85,14 @@ import {
   MIGRATORY_BIRDS_CBLS_CATALOG,
   MIGRATORY_STATUS_BY_SCIENTIFIC_NAME,
 } from '../utils/migratoryBirdsCatalog';
+import { NATIONAL_SPECIES_CBLS_CATALOG } from '../utils/nationalSpeciesCatalog';
+import {
+  AMBITO_REGISTRO_CBLS,
+  esAvistamientoOficialCBLS,
+  evaluarAlertaRangoGeograficoCBLS,
+  REGION_CBLS_DEFAULT,
+  resolverAmbitoRegistroCBLS,
+} from '../utils/biogeographicRegion';
 import {
   calcularCentroAproximado1KmCBLS,
   DEFAULT_PROTECTION_RADIUS_KM,
@@ -865,64 +873,83 @@ export function useCblsStore() {
           }
         }
 
-        // 2. Backfill ONLY `estatusMigratorio` on pre-existing matching species without altering prior fields
-        const toBackfill: Array<{ id: string; estatusMigratorio: EstatusMigratorioCBLS }> = [];
+        // 2. Backfill `estatusMigratorio` and `regionBiogeografica` on pre-existing species without altering prior fields
+        const toBackfill: Array<{
+          id: string;
+          patch: Record<string, string>;
+        }> = [];
         for (const sp of rawCloudSpecies) {
-          if (sp.estatusMigratorio) continue;
-          const sciKey = normalizeSpeciesNameKey(sp.scientificName);
-          const expectedStatus = MIGRATORY_STATUS_BY_SCIENTIFIC_NAME[sciKey];
-          if (expectedStatus) {
-            toBackfill.push({ id: sp.id, estatusMigratorio: expectedStatus });
+          const patch: Record<string, string> = {};
+          if (!sp.estatusMigratorio) {
+            const sciKey = normalizeSpeciesNameKey(sp.scientificName);
+            const expectedStatus = MIGRATORY_STATUS_BY_SCIENTIFIC_NAME[sciKey];
+            if (expectedStatus) {
+              patch.estatusMigratorio = expectedStatus;
+            }
+          }
+          if (!sp.regionBiogeografica) {
+            patch.regionBiogeografica = REGION_CBLS_DEFAULT;
+          }
+          if (Object.keys(patch).length > 0) {
+            toBackfill.push({ id: sp.id, patch });
           }
         }
         for (let i = 0; i < toBackfill.length; i += 40) {
           const chunk = toBackfill.slice(i, i + 40);
           const batch = writeBatch(db);
           for (const item of chunk) {
-            batch.update(doc(db, 'species', item.id), {
-              estatusMigratorio: item.estatusMigratorio,
-            });
+            batch.update(doc(db, 'species', item.id), item.patch);
           }
           await batch.commit().catch(async () => {
             for (const item of chunk) {
-              await updateDoc(doc(db, 'species', item.id), {
-                estatusMigratorio: item.estatusMigratorio,
-              }).catch((err) => {
-                console.warn('No se pudo actualizar estatusMigratorio en Firestore:', item.id, err);
+              await updateDoc(doc(db, 'species', item.id), item.patch).catch((err) => {
+                console.warn('No se pudo actualizar metadatos de especie en Firestore:', item.id, err);
               });
             }
           });
         }
 
-        // 3. Insert curated + migratory catalog additions strictly deduplicated by id, scientificName & commonName
+        // 3. Insert curated + migratory + national catalog additions strictly deduplicated
+        const SCIENTIFIC_SYNONYM_ALIASES: Record<string, string> = {
+          'boa imperato': 'boa imperator',
+          'mazama temama': 'mazama americana',
+        };
+        const canonicalSciKey = (raw: string): string => {
+          const key = normalizeSpeciesNameKey(raw);
+          return SCIENTIFIC_SYNONYM_ALIASES[key] || key;
+        };
+
         const existingSci = new Set(
-          rawCloudSpecies.map((s) => normalizeSpeciesNameKey(s.scientificName)),
+          rawCloudSpecies.map((s) => canonicalSciKey(s.scientificName)),
         );
-        const existingCom = new Set<string>();
+        const existingFullCom = new Set(
+          rawCloudSpecies.map((s) => normalizeSpeciesNameKey(s.commonName)).filter(Boolean),
+        );
+        const existingComParts = new Set<string>();
         for (const s of rawCloudSpecies) {
           const full = normalizeSpeciesNameKey(s.commonName);
-          if (full) existingCom.add(full);
+          if (full) existingComParts.add(full);
           for (const part of String(s.commonName || '').split('/')) {
             const p = normalizeSpeciesNameKey(part);
-            if (p) existingCom.add(p);
+            if (p) existingComParts.add(p);
           }
         }
         const existingIds = new Set(rawCloudSpecies.map((s) => s.id));
 
-        const allAdditions = [
+        const localAdditions = [
           ...CATALOG_CURATED_ADDITIONS,
           ...MIGRATORY_BIRDS_CBLS_CATALOG,
         ];
         const toInsert: SpeciesRecord[] = [];
-        for (const candidate of allAdditions) {
-          const sciKey = normalizeSpeciesNameKey(candidate.scientificName);
+        for (const candidate of localAdditions) {
+          const sciKey = canonicalSciKey(candidate.scientificName);
           const comKey = normalizeSpeciesNameKey(candidate.commonName);
           const comParts = String(candidate.commonName || '')
             .split('/')
             .map((p) => normalizeSpeciesNameKey(p))
             .filter(Boolean);
           const dupByCommon =
-            existingCom.has(comKey) || comParts.some((p) => existingCom.has(p));
+            existingComParts.has(comKey) || comParts.some((p) => existingComParts.has(p));
           if (
             existingIds.has(candidate.id) ||
             existingSci.has(sciKey) ||
@@ -932,7 +959,27 @@ export function useCblsStore() {
           }
           existingIds.add(candidate.id);
           existingSci.add(sciKey);
-          existingCom.add(comKey);
+          existingFullCom.add(comKey);
+          existingComParts.add(comKey);
+          toInsert.push(
+            toFirestoreSpeciesPayload({ ...candidate, updatedAt: nowIso }, nowIso),
+          );
+        }
+
+        // National catalog additions: deduplicate by id, canonical scientificName, and exact full commonName
+        for (const candidate of NATIONAL_SPECIES_CBLS_CATALOG) {
+          const sciKey = canonicalSciKey(candidate.scientificName);
+          const comKey = normalizeSpeciesNameKey(candidate.commonName);
+          if (
+            existingIds.has(candidate.id) ||
+            existingSci.has(sciKey) ||
+            existingFullCom.has(comKey)
+          ) {
+            continue;
+          }
+          existingIds.add(candidate.id);
+          existingSci.add(sciKey);
+          existingFullCom.add(comKey);
           toInsert.push(
             toFirestoreSpeciesPayload({ ...candidate, updatedAt: nowIso }, nowIso),
           );
@@ -3125,7 +3172,7 @@ export function useCblsStore() {
   const totalIndividuals = useMemo(
     () =>
       sightings
-        .filter((s) => esAvistamientoVerificado(s))
+        .filter((s) => esAvistamientoOficialCBLS(s))
         .reduce((sum, s) => sum + s.individualCount, 0),
     [sightings],
   );
@@ -3491,8 +3538,50 @@ export function useCblsStore() {
             activeSession?.brigada ||
             resolveBrigadaForObserver(cleanEntry.observer, brigadistasRef.current);
 
+      const resolvedAmbito =
+        cleanEntry.ambitoRegistro ??
+        (cleanEntry.enCbls === false
+          ? AMBITO_REGISTRO_CBLS.EXTERNO
+          : cleanEntry.enCbls === true
+            ? AMBITO_REGISTRO_CBLS.CBLS
+            : resolverAmbitoRegistroCBLS({
+                enCbls: cleanEntry.enCbls,
+                corredorNombre: cleanEntry.corredorNombre,
+                sitioExterno: cleanEntry.sitioExterno,
+                canton: cleanEntry.canton,
+                brigadaUsuario: resolvedBrigada,
+                latitude: cleanEntry.latitude,
+                longitude: cleanEntry.longitude,
+              }));
+      const resolvedEnCbls = resolvedAmbito === AMBITO_REGISTRO_CBLS.CBLS;
+
+      const preSp = esAvistamientoPorIdentificar(cleanEntry)
+        ? undefined
+        : species.find((s) => s.id === cleanEntry.speciesId);
+      const rangeAlert = evaluarAlertaRangoGeograficoCBLS({
+        species: preSp,
+        regionBiogeografica: cleanEntry.regionBiogeografica,
+        ambitoRegistro: resolvedAmbito,
+        enCbls: resolvedEnCbls,
+        canton: cleanEntry.canton,
+        brigadaUsuario: resolvedBrigada,
+        latitude: cleanEntry.latitude,
+        longitude: cleanEntry.longitude,
+      });
+
       const basePayload = toFirestoreSightingPayload({
         ...cleanEntry,
+        ambitoRegistro: resolvedAmbito,
+        enCbls: resolvedEnCbls,
+        regionBiogeografica: rangeAlert.regionEspecie,
+        alertaRangoGeografico: rangeAlert.fueraDeRangoCbls,
+        revisionPrioritaria:
+          rangeAlert.fueraDeRangoCbls || Boolean(cleanEntry.revisionPrioritaria),
+        requiereCuraduria:
+          rangeAlert.fueraDeRangoCbls || Boolean(cleanEntry.requiereCuraduria),
+        idCertainty: rangeAlert.fueraDeRangoCbls
+          ? 'Requiere revisión curatorial'
+          : cleanEntry.idCertainty,
         fotoTemporal: resolvedFotoTemporal,
         fotoNombreArchivo: resolvedFotoNombreArchivo,
         brigadaUsuario: resolvedBrigada,
@@ -3843,6 +3932,35 @@ export function useCblsStore() {
           )
         : null;
 
+      const mergedSightingCandidate = {
+        ...existing,
+        ...cleanUpdates,
+        latitude: mergedLat,
+        longitude: mergedLng,
+      };
+      const resolvedUpdateAmbito =
+        cleanUpdates.ambitoRegistro ??
+        (cleanUpdates.enCbls === false
+          ? AMBITO_REGISTRO_CBLS.EXTERNO
+          : cleanUpdates.enCbls === true
+            ? AMBITO_REGISTRO_CBLS.CBLS
+            : resolverAmbitoRegistroCBLS(mergedSightingCandidate));
+      const resolvedUpdateEnCbls = resolvedUpdateAmbito === AMBITO_REGISTRO_CBLS.CBLS;
+      const updatedSpecies = esAvistamientoPorIdentificar(mergedSightingCandidate)
+        ? undefined
+        : species.find((s) => s.id === mergedSightingCandidate.speciesId);
+      const updateRangeAlert = evaluarAlertaRangoGeograficoCBLS({
+        species: updatedSpecies,
+        regionBiogeografica:
+          cleanUpdates.regionBiogeografica ?? updatedSpecies?.regionBiogeografica,
+        ambitoRegistro: resolvedUpdateAmbito,
+        enCbls: resolvedUpdateEnCbls,
+        canton: mergedSightingCandidate.canton,
+        brigadaUsuario: mergedSightingCandidate.brigadaUsuario,
+        latitude: mergedLat,
+        longitude: mergedLng,
+      });
+
       const basePayload = toFirestoreSightingPayload({
         ...existing,
         ...cleanUpdates,
@@ -3851,6 +3969,19 @@ export function useCblsStore() {
         createdAt: existing.createdAt,
         latitude: mergedLat,
         longitude: mergedLng,
+        ambitoRegistro: resolvedUpdateAmbito,
+        enCbls: resolvedUpdateEnCbls,
+        regionBiogeografica: updateRangeAlert.regionEspecie,
+        alertaRangoGeografico: updateRangeAlert.fueraDeRangoCbls,
+        revisionPrioritaria: updateRangeAlert.fueraDeRangoCbls
+          ? true
+          : Boolean(cleanUpdates.revisionPrioritaria ?? false),
+        requiereCuraduria:
+          updateRangeAlert.fueraDeRangoCbls ||
+          Boolean(cleanUpdates.requiereCuraduria ?? existing.requiereCuraduria),
+        idCertainty: updateRangeAlert.fueraDeRangoCbls
+          ? 'Requiere revisión curatorial'
+          : (cleanUpdates.idCertainty ?? existing.idCertainty),
         ubicacionOculta: keepHidden ? true : existing.ubicacionOculta,
         radioProteccionKm: recomputedApprox
           ? recomputedApprox.radioKm

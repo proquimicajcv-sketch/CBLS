@@ -90,6 +90,7 @@ service cloud.firestore {
           'bioacoustics',
           'activityCycle',
           'estatusMigratorio',
+          'regionBiogeografica',
           'ecology',
           'featuredNote',
           'updatedAt',
@@ -114,6 +115,7 @@ service cloud.firestore {
         && isValidBioacoustics(data.bioacoustics)
         && data.activityCycle in ['Diurna', 'Nocturna', 'Crepuscular', 'Crepuscular/Nocturna', 'Diurno/nocturno', 'Permanente (Flora)', 'Permanente (Fungi/Liquen)', 'Floración', 'Fructificación', 'Vegetativa', 'Con esporofitos', 'Floración y brotes']
         && (!('estatusMigratorio' in data) || (data.estatusMigratorio in ['residente', 'migratoria_boreal', 'de_paso', 'por_confirmar']))
+        && (!('regionBiogeografica' in data) || (data.regionBiogeografica in ['CBLS / Montano', 'Caribe / Llanuras del Norte', 'Pacífico Seco', 'Pacífico Sur / Osa', 'Tierras Bajas (Ambas Vertientes)', 'Marino / Costero']))
         && isValidEcology(data.ecology)
         && (!('featuredNote' in data) || (data.featuredNote is string && data.featuredNote.size() <= 500))
         && data.updatedAt is string && data.updatedAt.size() <= 64
@@ -170,6 +172,13 @@ service cloud.firestore {
           'gpsAccuracyM',
           'idCertainty',
           'estatusMigratorio',
+          'regionBiogeografica',
+          'alertaRangoGeografico',
+          'revisionPrioritaria',
+          'ambitoRegistro',
+          'enCbls',
+          'corredorNombre',
+          'sitioExterno',
           'demography',
           'behavior',
           'observedDate',
@@ -228,6 +237,13 @@ service cloud.firestore {
         && (!('gpsAccuracyM' in data) || (data.gpsAccuracyM is int && data.gpsAccuracyM >= 1 && data.gpsAccuracyM <= 5000))
         && (!('idCertainty' in data) || (data.idCertainty in ['Confirmada en campo', 'Requiere revisión curatorial', 'Solo género / familia']))
         && (!('estatusMigratorio' in data) || (data.estatusMigratorio in ['residente', 'migratoria_boreal', 'de_paso', 'por_confirmar']))
+        && (!('regionBiogeografica' in data) || (data.regionBiogeografica in ['CBLS / Montano', 'Caribe / Llanuras del Norte', 'Pacífico Seco', 'Pacífico Sur / Osa', 'Tierras Bajas (Ambas Vertientes)', 'Marino / Costero']))
+        && (!('alertaRangoGeografico' in data) || data.alertaRangoGeografico is bool)
+        && (!('revisionPrioritaria' in data) || data.revisionPrioritaria is bool)
+        && (!('ambitoRegistro' in data) || (data.ambitoRegistro in ['cbls', 'externo']))
+        && (!('enCbls' in data) || data.enCbls is bool)
+        && (!('corredorNombre' in data) || (data.corredorNombre is string && data.corredorNombre.size() <= 180))
+        && (!('sitioExterno' in data) || (data.sitioExterno is string && data.sitioExterno.size() <= 240))
         && (!('demography' in data) || (data.demography is string && data.demography.size() <= 200))
         && (!('behavior' in data) || (data.behavior is string && data.behavior.size() <= 300))
         && data.observedDate is string && data.observedDate.size() <= 32
@@ -422,6 +438,7 @@ service cloud.firestore {
           'bioacoustics',
           'activityCycle',
           'estatusMigratorio',
+          'regionBiogeografica',
           'ecology',
           'featuredNote',
           'updatedAt',
@@ -464,6 +481,13 @@ service cloud.firestore {
           'gpsAccuracyM',
           'idCertainty',
           'estatusMigratorio',
+          'regionBiogeografica',
+          'alertaRangoGeografico',
+          'revisionPrioritaria',
+          'ambitoRegistro',
+          'enCbls',
+          'corredorNombre',
+          'sitioExterno',
           'demography',
           'behavior',
           'observedDate',

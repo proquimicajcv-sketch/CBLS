@@ -3,6 +3,7 @@ import { ArrowUpRight, Plus, Search, Trash2, X } from 'lucide-react';
 import type {
   CurationStatus,
   EstatusMigratorioCBLS,
+  RegionBiogeograficaCBLS,
   SightingEntry,
   SpeciesRecord,
   TaxonGroup,
@@ -13,6 +14,12 @@ import {
   obtenerPermisosUsuarioCBLS,
 } from '../utils/brigadistas';
 import { clasificarAvistamientosCBLS } from '../utils/corredoresCr';
+import {
+  esEspeciePropiaCBLS,
+  normalizarRegionBiogeograficaCBLS,
+  REGION_BIOGEOGRAFICA_OPTIONS,
+  type ScopeInventarioCBLS,
+} from '../utils/biogeographicRegion';
 import {
   getHoldridgeZoneInfo,
   getKingdomSchema,
@@ -64,6 +71,11 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
   const [migratoryFilter, setMigratoryFilter] = useState<
     EstatusMigratorioCBLS | 'Todos'
   >('Todos');
+  const [inventoryScope, setInventoryScope] =
+    useState<ScopeInventarioCBLS>('nacional');
+  const [regionFilter, setRegionFilter] = useState<
+    RegionBiogeograficaCBLS | 'Todas'
+  >('Todas');
   const permisos = useMemo(
     () => obtenerPermisosUsuarioCBLS(currentUser),
     [currentUser],
@@ -100,23 +112,41 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
     return map;
   }, [activeSightings]);
 
+  const cblsOnlySpeciesCount = useMemo(
+    () => species.filter((sp) => esEspeciePropiaCBLS(sp)).length,
+    [species],
+  );
+
+  const scopedSpecies = useMemo(() => {
+    return species.filter((sp) => {
+      if (inventoryScope === 'cbls' && !esEspeciePropiaCBLS(sp)) return false;
+      if (
+        regionFilter !== 'Todas' &&
+        normalizarRegionBiogeograficaCBLS(sp.regionBiogeografica) !== regionFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [species, inventoryScope, regionFilter]);
+
   const taxonBreakdown = useMemo(() => {
-    const total = Math.max(1, species.length);
+    const total = Math.max(1, scopedSpecies.length);
     return TAXON_GROUPS.map((taxon) => {
-      const spInTaxon = species.filter((s) => s.taxon === taxon);
+      const spInTaxon = scopedSpecies.filter((s) => s.taxon === taxon);
       const count = spInTaxon.length;
-      const pct = species.length > 0 ? Math.round((count / total) * 100) : 0;
+      const pct = scopedSpecies.length > 0 ? Math.round((count / total) * 100) : 0;
       const individuals = spInTaxon.reduce(
         (acc, sp) => acc + (sightingStatsBySpecies.get(sp.id)?.individuals ?? 0),
         0,
       );
       return { taxon, count, pct, individuals };
     });
-  }, [species, sightingStatsBySpecies]);
+  }, [scopedSpecies, sightingStatsBySpecies]);
 
   const filteredSpecies = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return species.filter((sp) => {
+    return scopedSpecies.filter((sp) => {
       if (selectedTaxon !== 'Todos' && sp.taxon !== selectedTaxon) return false;
       if (!speciesMatchesHabitat(sp, habitatFilter)) return false;
       if (curationFilter !== 'Todos' && sp.curationStatus !== curationFilter)
@@ -133,6 +163,9 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
       return (
         sp.scientificName.toLowerCase().includes(normalized) ||
         sp.commonName.toLowerCase().includes(normalized) ||
+        normalizarRegionBiogeograficaCBLS(sp.regionBiogeografica)
+          .toLowerCase()
+          .includes(normalized) ||
         (sp.botanicalGroup || '').toLowerCase().includes(normalized) ||
         (sp.locality || '').toLowerCase().includes(normalized) ||
         sp.catalogCode.toLowerCase().includes(normalized) ||
@@ -140,7 +173,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
         getSpeciesQuickRole(sp).toLowerCase().includes(normalized)
       );
     });
-  }, [species, selectedTaxon, habitatFilter, curationFilter, migratoryFilter, query]);
+  }, [scopedSpecies, selectedTaxon, habitatFilter, curationFilter, migratoryFilter, query]);
 
   return (
     <div className="space-y-6">
@@ -152,15 +185,47 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
               Panel de conteo y representación taxonómica
             </h2>
             <p className="text-xs text-muted">
-              Filtra la colección por grupo (% sobre {species.length} especies catalogadas)
+              Filtra la colección por grupo (% sobre {scopedSpecies.length} especies en{' '}
+              {inventoryScope === 'cbls' ? 'CBLS' : 'CR'})
               {externosCr.length > 0 && !includeExternal && (
                 <span className="ml-1.5 text-amber-200/85">
-                  · +{externosCr.length} en otros corredores de CR
+                  · +{externosCr.length} avist. fuera del CBLS
                 </span>
               )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
+            <div
+              role="group"
+              aria-label="Ámbito del catálogo en colección"
+              className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-emerald-900/80 bg-[#071711] p-1"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setInventoryScope('cbls');
+                  setRegionFilter('Todas');
+                }}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  inventoryScope === 'cbls'
+                    ? 'border border-emerald-400/55 bg-emerald-500/20 text-white'
+                    : 'border border-transparent text-emerald-200/75 hover:text-white'
+                }`}
+              >
+                Solo CBLS ({cblsOnlySpeciesCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setInventoryScope('nacional')}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  inventoryScope === 'nacional'
+                    ? 'border border-amber-400/55 bg-amber-500/15 text-amber-50'
+                    : 'border border-transparent text-emerald-200/75 hover:text-white'
+                }`}
+              >
+                Nacional CR ({species.length})
+              </button>
+            </div>
             <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-emerald-100">
               <span className="text-[11px] text-emerald-200/80">
                 Incluir registros fuera del CBLS
@@ -187,7 +252,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
             </label>
             {selectedTaxon !== 'Todos' && (
               <Button tone="quiet" onClick={() => setSelectedTaxon('Todos')}>
-                Mostrar todos ({species.length})
+                Mostrar todos ({scopedSpecies.length})
               </Button>
             )}
           </div>
@@ -265,6 +330,25 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
               </button>
             );
           })}
+          {inventoryScope === 'nacional' && (
+            <select
+              aria-label="Filtrar por región biogeográfica"
+              value={regionFilter}
+              onChange={(e) =>
+                setRegionFilter(
+                  e.target.value as RegionBiogeograficaCBLS | 'Todas',
+                )
+              }
+              className="ml-auto min-h-8 rounded-lg border border-emerald-800/80 bg-[#0b1f18] px-2.5 text-xs text-emerald-100 focus:border-emerald-400 focus:outline-none"
+            >
+              <option value="Todas">Región: Todas</option>
+              {REGION_BIOGEOGRAFICA_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
@@ -387,6 +471,11 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                           ? 'Fungi · Fijada'
                           : 'Muestra · Fijada'}
                     </span>
+                    {!esEspeciePropiaCBLS(sp) && (
+                      <span className="pointer-events-none absolute bottom-2.5 left-2.5 z-[3] rounded-full border border-amber-400/55 bg-[#120d05]/90 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                        {normalizarRegionBiogeograficaCBLS(sp.regionBiogeografica)}
+                      </span>
+                    )}
                   </div>
 
                   <div className="space-y-2 p-4">

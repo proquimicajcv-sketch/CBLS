@@ -379,6 +379,18 @@ export function toFirestoreSpeciesPayload(
   ) {
     payload.estatusMigratorio = raw.estatusMigratorio;
   }
+  payload.regionBiogeografica =
+    raw.regionBiogeografica &&
+    [
+      'CBLS / Montano',
+      'Caribe / Llanuras del Norte',
+      'Pacífico Seco',
+      'Pacífico Sur / Osa',
+      'Tierras Bajas (Ambas Vertientes)',
+      'Marino / Costero',
+    ].includes(raw.regionBiogeografica)
+      ? raw.regionBiogeografica
+      : 'CBLS / Montano';
 
   return stripUndefinedAndBinary(payload);
 }
@@ -529,6 +541,38 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
     )
       ? raw.estatusMigratorio
       : 'por_confirmar';
+  if (
+    raw.regionBiogeografica &&
+    [
+      'CBLS / Montano',
+      'Caribe / Llanuras del Norte',
+      'Pacífico Seco',
+      'Pacífico Sur / Osa',
+      'Tierras Bajas (Ambas Vertientes)',
+      'Marino / Costero',
+    ].includes(raw.regionBiogeografica)
+  ) {
+    payload.regionBiogeografica = raw.regionBiogeografica;
+  }
+  if (typeof raw.alertaRangoGeografico === 'boolean') {
+    payload.alertaRangoGeografico = raw.alertaRangoGeografico;
+  }
+  if (typeof raw.revisionPrioritaria === 'boolean') {
+    payload.revisionPrioritaria = raw.revisionPrioritaria;
+  }
+  if (raw.ambitoRegistro === 'cbls' || raw.ambitoRegistro === 'externo') {
+    payload.ambitoRegistro = raw.ambitoRegistro;
+    payload.enCbls = raw.ambitoRegistro === 'cbls';
+  } else if (typeof raw.enCbls === 'boolean') {
+    payload.enCbls = raw.enCbls;
+    payload.ambitoRegistro = raw.enCbls ? 'cbls' : 'externo';
+  }
+  if (typeof raw.corredorNombre === 'string' && raw.corredorNombre.trim()) {
+    payload.corredorNombre = raw.corredorNombre.trim().slice(0, 180);
+  }
+  if (typeof raw.sitioExterno === 'string' && raw.sitioExterno.trim()) {
+    payload.sitioExterno = raw.sitioExterno.trim().slice(0, 240);
+  }
   if (typeof raw.demography === 'string' && raw.demography.trim()) {
     payload.demography = raw.demography.trim().slice(0, 200);
   }

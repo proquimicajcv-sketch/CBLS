@@ -18,6 +18,10 @@ import {
   ROLES_CBLS,
 } from './brigadistas';
 import { ASSIGNED_USER_CODES } from './ecology';
+import {
+  AMBITO_REGISTRO_CBLS,
+  resolverAmbitoRegistroCBLS,
+} from './biogeographicRegion';
 
 export interface RangoCBLS {
   nivel: number;
@@ -233,8 +237,9 @@ export function countSightingsForObserver(
 }
 
 /**
- * REGLA ESTRICTA: Cuenta únicamente avistamientos con estado "verificado"
- * para el cálculo oficial de los 13 rangos CBLS.
+ * REGLA ESTRICTA: Cuenta únicamente avistamientos con ámbito "cbls" y estado
+ * "verificado" para el cálculo oficial de los 13 rangos, medallas y méritos CBLS.
+ * Los registros "externo" (otros sitios/giras) jamás suman al escalafón CBLS.
  */
 export function countVerifiedSightingsForObserver(
   sightings: SightingEntry[],
@@ -245,6 +250,7 @@ export function countVerifiedSightingsForObserver(
   if (!target) return 0;
   return sightings.reduce((acc, s) => {
     if (normalizeObserverName(s.observer || '') !== target) return acc;
+    if (resolverAmbitoRegistroCBLS(s) !== AMBITO_REGISTRO_CBLS.CBLS) return acc;
     return esAvistamientoVerificado(s) ? acc + 1 : acc;
   }, 0);
 }
@@ -258,6 +264,7 @@ export function countPendingSightingsForObserver(
   if (!target) return 0;
   return sightings.reduce((acc, s) => {
     if (normalizeObserverName(s.observer || '') !== target) return acc;
+    if (resolverAmbitoRegistroCBLS(s) !== AMBITO_REGISTRO_CBLS.CBLS) return acc;
     return esAvistamientoVerificado(s) ? acc : acc + 1;
   }, 0);
 }
@@ -383,8 +390,12 @@ export function buildBrigadistaLeaderboard(
     }
   }
 
-  // Aggregate real-time sightings per approved official brigadista
+  // Aggregate real-time CBLS sightings per approved official brigadista
+  // REGLA ESTRICTA: Los registros con ambitoRegistro === "externo" jamás suman al ranking ni a los 13 rangos CBLS.
   sightings.forEach((s) => {
+    if (resolverAmbitoRegistroCBLS(s) !== AMBITO_REGISTRO_CBLS.CBLS) {
+      return;
+    }
     const rawName = (s.observer || 'Brigadista CBLS').trim();
     const key = normalizeObserverName(rawName);
     if (

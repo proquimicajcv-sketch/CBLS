@@ -43,6 +43,17 @@
           "type": "string",
           "enum": ["residente", "migratoria_boreal", "de_paso", "por_confirmar"]
         },
+        "regionBiogeografica": {
+          "type": "string",
+          "enum": [
+            "CBLS / Montano",
+            "Caribe / Llanuras del Norte",
+            "Pacífico Seco",
+            "Pacífico Sur / Osa",
+            "Tierras Bajas (Ambas Vertientes)",
+            "Marino / Costero"
+          ]
+        },
         "featuredNote": { "type": "string", "maxLength": 500 },
         "updatedAt": { "type": "string", "maxLength": 64 },
         "synced": { "type": "boolean" },
@@ -126,6 +137,26 @@
           "type": "string",
           "enum": ["residente", "migratoria_boreal", "de_paso", "por_confirmar"]
         },
+        "regionBiogeografica": {
+          "type": "string",
+          "enum": [
+            "CBLS / Montano",
+            "Caribe / Llanuras del Norte",
+            "Pacífico Seco",
+            "Pacífico Sur / Osa",
+            "Tierras Bajas (Ambas Vertientes)",
+            "Marino / Costero"
+          ]
+        },
+        "alertaRangoGeografico": { "type": "boolean" },
+        "revisionPrioritaria": { "type": "boolean" },
+        "ambitoRegistro": {
+          "type": "string",
+          "enum": ["cbls", "externo"]
+        },
+        "enCbls": { "type": "boolean" },
+        "corredorNombre": { "type": "string", "maxLength": 180 },
+        "sitioExterno": { "type": "string", "maxLength": 240 },
         "demography": { "type": "string", "maxLength": 200 },
         "behavior": { "type": "string", "maxLength": 300 },
         "observedDate": { "type": "string", "maxLength": 32 },

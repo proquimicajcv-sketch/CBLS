@@ -57,6 +57,11 @@ import {
   normalizarEstatusMigratorioCBLS,
   obtenerEtiquetaEstatusMigratorioCBLS,
 } from '../utils/migratoryStatus';
+import {
+  AMBITO_REGISTRO_CBLS,
+  normalizarRegionBiogeograficaCBLS,
+  resolverAmbitoRegistroCBLS,
+} from '../utils/biogeographicRegion';
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
 type CurationQueueFilter =
@@ -160,6 +165,8 @@ const SightingEvidenceThumb: React.FC<{
 function isPriorityUncertain(sighting: SightingEntry, sp?: SpeciesRecord): boolean {
   if (
     esAvistamientoPorIdentificar(sighting, sp) ||
+    sighting.revisionPrioritaria === true ||
+    sighting.alertaRangoGeografico === true ||
     sighting.requiereCuraduria === true ||
     sighting.idCertainty === 'Requiere revisión curatorial' ||
     sighting.idCertainty === 'Solo género / familia'
@@ -772,6 +779,24 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-800/80 bg-[#071711] px-2.5 py-0.5 text-[11px] font-medium text-emerald-200/80">
                           Observación de campo
+                        </span>
+                      )}
+
+                      {(sighting.alertaRangoGeografico || sighting.revisionPrioritaria) && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/65 bg-rose-500/20 px-2.5 py-0.5 text-[10px] font-bold text-rose-100">
+                          <AlertTriangle className="h-3 w-3 text-amber-300" />
+                          Revisión prioritaria · Fuera de rango CBLS (
+                          {normalizarRegionBiogeograficaCBLS(
+                            sighting.regionBiogeografica ?? sp?.regionBiogeografica,
+                          )}
+                          )
+                        </span>
+                      )}
+
+                      {resolverAmbitoRegistroCBLS(sighting) ===
+                        AMBITO_REGISTRO_CBLS.EXTERNO && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                          Otros sitios / Gira externa · No suma a rangos CBLS
                         </span>
                       )}
 

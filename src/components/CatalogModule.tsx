@@ -28,12 +28,20 @@ import type {
   EstatusMigratorioCBLS,
   IucnCategory,
   PhotoTag,
+  RegionBiogeograficaCBLS,
   SightingEntry,
   SpeciesRecord,
   TaxonGroup,
   UserSession,
 } from '../types/cbls';
 import { etiquetaRegistroExterno } from '../utils/corredoresCr';
+import {
+  esEspeciePropiaCBLS,
+  normalizarRegionBiogeograficaCBLS,
+  REGION_BIOGEOGRAFICA_OPTIONS,
+  REGION_CBLS_DEFAULT,
+  type ScopeInventarioCBLS,
+} from '../utils/biogeographicRegion';
 import {
   ESTATUS_MIGRATORIO_CBLS,
   ESTATUS_MIGRATORIO_OPTIONS,
@@ -177,6 +185,7 @@ function createEmptySpeciesDraft(
     },
     activityCycle: isPlant ? 'Permanente (Flora)' : 'Diurna',
     estatusMigratorio: isPlant ? undefined : ESTATUS_MIGRATORIO_CBLS.POR_CONFIRMAR,
+    regionBiogeografica: REGION_CBLS_DEFAULT,
     ecology: {
       chromaticsAnatomy: '',
       ethologyBehavior: '',
@@ -252,6 +261,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   );
   const [listQuery, setListQuery] = useState<string>('');
   const [taxonFilter, setTaxonFilter] = useState<TaxonGroup | 'Todos'>('Todos');
+  const [inventoryScope, setInventoryScope] =
+    useState<ScopeInventarioCBLS>('nacional');
+  const [regionFilter, setRegionFilter] = useState<
+    RegionBiogeograficaCBLS | 'Todas'
+  >('Todas');
   const [habitatFilter, setHabitatFilter] =
     useState<HabitatQuickFilterId>('todos');
   const [encounterFilter, setEncounterFilter] =
@@ -288,9 +302,21 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     [],
   );
 
+  const cblsOnlySpeciesCount = useMemo(
+    () => species.filter((sp) => esEspeciePropiaCBLS(sp)).length,
+    [species],
+  );
+
   const filteredListSpecies = useMemo(() => {
     const q = listQuery.trim().toLowerCase();
     return species.filter((sp) => {
+      if (inventoryScope === 'cbls' && !esEspeciePropiaCBLS(sp)) return false;
+      if (
+        regionFilter !== 'Todas' &&
+        normalizarRegionBiogeograficaCBLS(sp.regionBiogeografica) !== regionFilter
+      ) {
+        return false;
+      }
       if (taxonFilter !== 'Todos' && sp.taxon !== taxonFilter) return false;
       if (!speciesMatchesHabitat(sp, habitatFilter)) return false;
       if (!speciesMatchesEncounter(sp, encounterFilter)) return false;
@@ -300,13 +326,26 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
         sp.scientificName.toLowerCase().includes(q) ||
         sp.catalogCode.toLowerCase().includes(q) ||
         sp.taxon.toLowerCase().includes(q) ||
+        normalizarRegionBiogeograficaCBLS(sp.regionBiogeografica)
+          .toLowerCase()
+          .includes(q) ||
         (sp.botanicalGroup || '').toLowerCase().includes(q) ||
         getSpeciesQuickRole(sp).toLowerCase().includes(q)
       );
     });
-  }, [species, listQuery, taxonFilter, habitatFilter, encounterFilter]);
+  }, [
+    species,
+    inventoryScope,
+    regionFilter,
+    listQuery,
+    taxonFilter,
+    habitatFilter,
+    encounterFilter,
+  ]);
 
   const hasQuickGuideFilters =
+    inventoryScope !== 'nacional' ||
+    regionFilter !== 'Todas' ||
     habitatFilter !== 'todos' ||
     encounterFilter !== 'todos' ||
     taxonFilter !== 'Todos' ||
@@ -628,6 +667,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       draft.taxon === 'Plantas' || draft.taxon === 'Hongos'
         ? undefined
         : normalizarEstatusMigratorioCBLS(draft.estatusMigratorio),
+    regionBiogeografica: normalizarRegionBiogeograficaCBLS(
+      draft.regionBiogeografica,
+    ),
     bioacoustics: {
       ...draft.bioacoustics,
       hasCall:
@@ -738,6 +780,61 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
 
         {species.length > 0 && (
           <div className="space-y-3.5 p-3.5 sm:px-5 sm:py-4">
+            {/* Filtro de Inventario: Exclusivo CBLS vs Nacional CR + Región biogeográfica */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-900/70 bg-[#071711] p-2.5">
+              <div
+                role="group"
+                aria-label="Ámbito del inventario de especies"
+                className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-emerald-900/80 bg-[#04100b] p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInventoryScope('cbls');
+                    setRegionFilter('Todas');
+                  }}
+                  className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
+                    inventoryScope === 'cbls'
+                      ? 'border border-emerald-400/55 bg-emerald-500/20 text-white'
+                      : 'border border-transparent text-emerald-200/75 hover:text-white'
+                  }`}
+                >
+                  Inventario exclusivo CBLS ({cblsOnlySpeciesCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInventoryScope('nacional')}
+                  className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
+                    inventoryScope === 'nacional'
+                      ? 'border border-amber-400/55 bg-amber-500/15 text-amber-50'
+                      : 'border border-transparent text-emerald-200/75 hover:text-white'
+                  }`}
+                >
+                  Inventario nacional CR ({species.length})
+                </button>
+              </div>
+
+              {inventoryScope === 'nacional' && (
+                <select
+                  aria-label="Filtrar por región biogeográfica"
+                  value={regionFilter}
+                  onChange={(e) =>
+                    setRegionFilter(
+                      e.target.value as RegionBiogeograficaCBLS | 'Todas',
+                    )
+                  }
+                  className="min-h-8 rounded-lg border border-emerald-800/80 bg-[#0b1f18] px-2.5 text-xs text-emerald-100 focus:border-emerald-400 focus:outline-none"
+                >
+                  <option value="Todas">Región biogeográfica: Todas</option>
+                  {REGION_BIOGEOGRAFICA_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
             {/* Search + Taxon */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
               <div className="relative sm:col-span-8">
@@ -798,6 +895,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      setInventoryScope('nacional');
+                      setRegionFilter('Todas');
                       setListQuery('');
                       setTaxonFilter('Todos');
                       setHabitatFilter('todos');
@@ -1167,6 +1266,19 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                         </span>
                       </>
                     )}
+                    {' · '}
+                    <span
+                      className={
+                        esEspeciePropiaCBLS(activeSpecies)
+                          ? 'font-medium text-emerald-300/90'
+                          : 'font-semibold text-amber-200'
+                      }
+                    >
+                      Región:{' '}
+                      {normalizarRegionBiogeograficaCBLS(
+                        activeSpecies.regionBiogeografica,
+                      )}
+                    </span>
                     {activeSpecies.medicalAlert && (
                       <>
                         {' · '}
@@ -2008,6 +2120,33 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       {draftCycleOptions.map((cycle) => (
                         <option key={cycle} value={cycle}>
                           {cycle}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+
+                  <Field
+                    label="Región biogeográfica habitual"
+                    hint="CBLS / Montano o región nacional de CR"
+                    htmlFor="sp-region-bio"
+                  >
+                    <select
+                      id="sp-region-bio"
+                      value={normalizarRegionBiogeograficaCBLS(
+                        draft.regionBiogeografica,
+                      )}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          regionBiogeografica: e.target
+                            .value as RegionBiogeograficaCBLS,
+                        }))
+                      }
+                      className={inputClassName}
+                    >
+                      {REGION_BIOGEOGRAFICA_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
                         </option>
                       ))}
                     </select>

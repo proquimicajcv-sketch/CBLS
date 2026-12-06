@@ -4,6 +4,10 @@ import type {
   SightingEntry,
   SpeciesRecord,
 } from '../types/cbls';
+import {
+  AMBITO_REGISTRO_CBLS,
+  resolverAmbitoRegistroCBLS,
+} from './biogeographicRegion';
 
 export type HabitatQuickFilterId =
   | 'todos'
@@ -384,6 +388,7 @@ export function computeBrigadeChallenge(
 
   const recentSightings = sightings.filter((s) => {
     if (s.estadoValidacion !== 'verificado') return false;
+    if (resolverAmbitoRegistroCBLS(s) !== AMBITO_REGISTRO_CBLS.CBLS) return false;
     const parsed = Date.parse(s.fechaValidacion || s.createdAt || s.observedDate || '');
     if (!Number.isFinite(parsed)) return false;
     return now - parsed <= sevenDaysMs;

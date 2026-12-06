@@ -30,6 +30,8 @@ import type {
   BrigadistaProfile,
   EstadoAprobacionBrigadista,
   RolBrigadista,
+  SightingEntry,
+  SpeciesRecord,
   UserSession,
 } from '../types/cbls';
 import {
@@ -38,6 +40,7 @@ import {
   BRIGADAS_CBLS,
   COORDINADOR_GENERAL_LABEL,
   type EditarPerfilUsuarioInput,
+  esAvistamientoVerificado,
   ESPECIALIDADES_CURADOR_CBLS,
   ESTADOS_APROBACION_CBLS,
   evaluarEstadoConexionBrigadista,
@@ -49,6 +52,9 @@ import {
   puedeEliminarUsuarioCBLS,
   ROLES_CBLS,
 } from '../utils/brigadistas';
+import { calcularPerfilPersonalSeparadoCBLS } from '../utils/biogeographicRegion';
+import { obtenerNombreAvistamientoCBLS } from '../utils/expressPhoto';
+import { BrigadistaRankCard } from './BrigadistaBadges';
 import { Button, Field, inputClassName } from './ui';
 
 type ModalTab = 'profile' | 'login' | 'register' | 'admin';
@@ -57,6 +63,8 @@ interface UserSessionModalProps {
   open: boolean;
   currentSession: UserSession | null;
   brigadistas: BrigadistaProfile[];
+  sightings?: SightingEntry[];
+  species?: SpeciesRecord[];
   onLogin: (
     userIdOrName: string,
     pin: string,
@@ -107,6 +115,8 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
   open,
   currentSession,
   brigadistas,
+  sightings = [],
+  species = [],
   onLogin,
   onRegister,
   onApproveOrReject,
@@ -129,8 +139,19 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
     permisosActivos.rol === ROLES_CBLS.ADMIN && Boolean(currentSession?.isAdmin);
 
   const [activeTab, setActiveTab] = useState<ModalTab>('login');
+  const [profileScopeTab, setProfileScopeTab] = useState<'cbls' | 'otros'>('cbls');
   const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
   const wasOpenRef = useRef(false);
+
+  const speciesById = useMemo(
+    () => new Map(species.map((sp) => [sp.id, sp])),
+    [species],
+  );
+  const personalScopeSummary = useMemo(() => {
+    const observerName = currentSession?.observerName?.trim();
+    if (!observerName) return null;
+    return calcularPerfilPersonalSeparadoCBLS(sightings, observerName, speciesById);
+  }, [sightings, currentSession?.observerName, speciesById]);
 
   // Tab 0 — Self-service "Mi perfil" state
   const [selfNombre, setSelfNombre] = useState('');
@@ -1262,33 +1283,241 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
 
         {/* Scrollable Body */}
         <div className="overflow-y-auto p-5">
-          {/* PESTAÑA 0 — MI PERFIL (AUTO-EDICIÓN DEL USUARIO ACTIVO) */}
+          {/* PESTAÑA 0 — MI PERFIL (BITÁCORA SEPARADA CBLS VS OTROS SITIOS + AUTO-EDICIÓN) */}
           {activeTab === 'profile' && currentSession && currentProfile && (
-            <form
-              onSubmit={(e) => void handleSaveSelfProfile(e)}
-              className="space-y-4"
-            >
-              <div className="rounded-2xl border border-emerald-800/70 bg-[#091a14] p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-white">
-                      {currentProfile.nombre}
-                    </p>
-                    <p className="mt-0.5 text-xs text-emerald-300/85">
-                      {formatBrigadaLabel(currentProfile.brigada)} ·{' '}
-                      <span className="text-emerald-200">
-                        {permisosActivos.etiquetaRol}
-                      </span>
-                    </p>
+            <div className="space-y-5">
+              {/* Bloque superior: Bitácora Personal estrictamente separada en dos ámbitos */}
+              {personalScopeSummary && (
+                <div className="space-y-3 rounded-2xl border border-emerald-800/75 bg-[#081913] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-300/80">
+                        Mi bitácora personal separada por ámbito
+                      </p>
+                      <h3 className="text-sm font-bold text-white">
+                        {currentProfile.nombre} · {formatBrigadaLabel(currentProfile.brigada)}
+                      </h3>
+                    </div>
+                    <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-emerald-200">
+                      Sin mezcla entre ámbitos
+                    </span>
                   </div>
-                  <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[11px] font-semibold text-emerald-200">
-                    Sesión activa
-                  </span>
+
+                  {/* Selector de dos pestañas diferenciadas */}
+                  <div
+                    role="tablist"
+                    aria-label="Ámbito de registros personales"
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={profileScopeTab === 'cbls'}
+                      onClick={() => setProfileScopeTab('cbls')}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                        profileScopeTab === 'cbls'
+                          ? 'border-emerald-400 bg-emerald-500/20 text-white shadow-sm'
+                          : 'border-emerald-900/70 bg-[#0b1f18] text-emerald-200/80 hover:border-emerald-600/60'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="block truncate text-xs font-bold">
+                          Corredor Biológico Los Santos (CBLS)
+                        </span>
+                        <span className="block text-[10px] text-emerald-200/75">
+                          Oficial · Rangos, medallas y méritos
+                        </span>
+                      </div>
+                      <span className="shrink-0 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-bold text-emerald-200">
+                        {personalScopeSummary.cbls.totalVerificados}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={profileScopeTab === 'otros'}
+                      onClick={() => setProfileScopeTab('otros')}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                        profileScopeTab === 'otros'
+                          ? 'border-amber-400/80 bg-amber-500/15 text-amber-50 shadow-sm'
+                          : 'border-emerald-900/70 bg-[#0b1f18] text-emerald-200/80 hover:border-amber-500/50'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="block truncate text-xs font-bold">
+                          Otros sitios / Giras
+                        </span>
+                        <span className="block text-[10px] text-amber-200/75">
+                          Independiente · No suma a rangos CBLS
+                        </span>
+                      </div>
+                      <span className="shrink-0 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-bold text-amber-200">
+                        {personalScopeSummary.otrosSitios.totalVerificados}
+                      </span>
+                    </button>
+                  </div>
+
+                  {profileScopeTab === 'cbls' ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="rounded-xl border border-emerald-500/35 bg-[#0b1f18] px-3 py-2">
+                          <p className="font-mono text-[10px] uppercase text-emerald-300/80">
+                            Verificados CBLS
+                          </p>
+                          <p className="mt-0.5 font-mono text-lg font-bold text-white">
+                            {personalScopeSummary.cbls.totalVerificados}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-emerald-800/70 bg-[#0b1f18] px-3 py-2">
+                          <p className="font-mono text-[10px] uppercase text-emerald-300/80">
+                            Especies CBLS
+                          </p>
+                          <p className="mt-0.5 font-mono text-lg font-bold text-emerald-200">
+                            {personalScopeSummary.cbls.especiesUnicasVerificadas}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-emerald-800/70 bg-[#0b1f18] px-3 py-2">
+                          <p className="font-mono text-[10px] uppercase text-amber-200/80">
+                            Pendientes CBLS
+                          </p>
+                          <p className="mt-0.5 font-mono text-lg font-bold text-amber-200">
+                            {personalScopeSummary.cbls.totalPendientes}
+                          </p>
+                        </div>
+                      </div>
+
+                      {permisosActivos.participaEnRanking ? (
+                        <BrigadistaRankCard
+                          memberName={currentProfile.nombre}
+                          memberBrigada={currentProfile.brigada}
+                          totalSightings={personalScopeSummary.cbls.totalVerificados}
+                          pendingSightings={personalScopeSummary.cbls.totalPendientes}
+                          isCurrentUser
+                        />
+                      ) : (
+                        <div className="rounded-xl border border-teal-500/40 bg-teal-950/25 px-3 py-2.5 text-xs text-teal-100">
+                          <p className="font-semibold">
+                            Aporte de {ALIADO_COMUNITARIO_LABEL} en el CBLS
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-teal-200/80">
+                            Tus {personalScopeSummary.cbls.totalVerificados} registros verificados
+                            en el CBLS enriquecen el inventario científico oficial del corredor.
+                          </p>
+                        </div>
+                      )}
+
+                      <p className="text-[11px] leading-relaxed text-emerald-200/75">
+                        Solo los registros en estado <strong>verificado</strong> dentro del CBLS
+                        suman a los 13 rangos, medallas y méritos oficiales.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="rounded-xl border border-amber-400/40 bg-amber-950/25 px-3 py-2.5 text-[11px] leading-relaxed text-amber-100">
+                        <strong>Bitácora independiente:</strong> los registros en{' '}
+                        <em>Otros sitios / Giras</em> (fuera del CBLS) se conservan aparte y{' '}
+                        <strong>nunca suman puntos, no desbloquean rangos ni otorgan medallas o méritos del CBLS</strong>.
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="rounded-xl border border-amber-500/35 bg-[#0b1f18] px-3 py-2">
+                          <p className="font-mono text-[10px] uppercase text-amber-200/85">
+                            Verificados
+                          </p>
+                          <p className="mt-0.5 font-mono text-lg font-bold text-amber-100">
+                            {personalScopeSummary.otrosSitios.totalVerificados}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-emerald-800/70 bg-[#0b1f18] px-3 py-2">
+                          <p className="font-mono text-[10px] uppercase text-amber-200/85">
+                            Especies únicas
+                          </p>
+                          <p className="mt-0.5 font-mono text-lg font-bold text-amber-200">
+                            {personalScopeSummary.otrosSitios.especiesUnicasVerificadas}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-emerald-800/70 bg-[#0b1f18] px-3 py-2">
+                          <p className="font-mono text-[10px] uppercase text-emerald-300/80">
+                            Pendientes
+                          </p>
+                          <p className="mt-0.5 font-mono text-lg font-bold text-emerald-200">
+                            {personalScopeSummary.otrosSitios.totalPendientes}
+                          </p>
+                        </div>
+                      </div>
+
+                      {personalScopeSummary.otrosSitios.registros.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-emerald-800/80 bg-[#071711] px-3.5 py-4 text-center text-xs text-emerald-200/75">
+                          Aún no tenés avistamientos registrados en{' '}
+                          <strong>Otros sitios / Giras</strong>. Al registrar fuera de Tarrazú,
+                          Dota o León Cortés, aparecerán aquí por separado.
+                        </div>
+                      ) : (
+                        <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                          {personalScopeSummary.otrosSitios.registros
+                            .slice(0, 12)
+                            .map((s) => {
+                              const sp = speciesById.get(s.speciesId);
+                              const isVer = esAvistamientoVerificado(s);
+                              return (
+                                <div
+                                  key={s.id}
+                                  className="flex items-center justify-between gap-2 rounded-xl border border-emerald-900/75 bg-[#071711] px-3 py-2 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="truncate font-semibold text-white">
+                                      {obtenerNombreAvistamientoCBLS(s, sp).commonName}
+                                    </p>
+                                    <p className="truncate text-[11px] text-amber-200/80">
+                                      {s.sitioExterno || s.corredorNombre || s.locality} ·{' '}
+                                      {s.observedDate}
+                                    </p>
+                                  </div>
+                                  <span
+                                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                                      isVer
+                                        ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                                        : 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                                    }`}
+                                  >
+                                    {isVer ? 'Verificado' : 'Pendiente'}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <p className="mt-2 text-[11px] leading-relaxed text-emerald-200/75">
-                  Si te equivocaste de brigada o querés actualizar tu nombre o PIN, podés editarlo aquí. Tus avistamientos y rango se mantendrán vinculados automáticamente.
-                </p>
-              </div>
+              )}
+
+              <form
+                onSubmit={(e) => void handleSaveSelfProfile(e)}
+                className="space-y-4"
+              >
+                <div className="rounded-2xl border border-emerald-800/70 bg-[#091a14] p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-white">
+                        Editar cuenta y PIN
+                      </p>
+                      <p className="mt-0.5 text-xs text-emerald-300/85">
+                        {formatBrigadaLabel(currentProfile.brigada)} ·{' '}
+                        <span className="text-emerald-200">
+                          {permisosActivos.etiquetaRol}
+                        </span>
+                      </p>
+                    </div>
+                    <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[11px] font-semibold text-emerald-200">
+                      Sesión activa
+                    </span>
+                  </div>
+                  <p className="mt-2 text-[11px] leading-relaxed text-emerald-200/75">
+                    Si te equivocaste de brigada o querés actualizar tu nombre o PIN, podés editarlo aquí. Tus avistamientos y rango se mantendrán vinculados automáticamente.
+                  </p>
+                </div>
 
               {/* Nombre */}
               <Field
@@ -1490,6 +1719,7 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                 </Button>
               </div>
             </form>
+            </div>
           )}
 
           {/* PESTAÑA A — INICIAR SESIÓN */}

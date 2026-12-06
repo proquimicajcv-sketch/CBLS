@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   Compass,
   Eye,
@@ -34,6 +35,11 @@ import {
   CORREDORES_EXTERNOS_CR,
   NOMBRE_CORREDOR_CBLS,
 } from '../utils/corredoresCr';
+import {
+  AMBITO_REGISTRO_CBLS,
+  evaluarAlertaRangoGeograficoCBLS,
+  resolverAmbitoRegistroCBLS,
+} from '../utils/biogeographicRegion';
 import {
   detectHoldridgeZoneByElevation,
   estimateCblsElevationFromCoords,
@@ -264,6 +270,22 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   const isPlantSelected =
     selectedSpecies?.taxon === 'Plantas' || selectedSpecies?.taxon === 'Hongos';
 
+  const rangeAlert = useMemo(
+    () =>
+      evaluarAlertaRangoGeograficoCBLS({
+        species: selectedSpecies,
+        ambitoRegistro: enCbls
+          ? AMBITO_REGISTRO_CBLS.CBLS
+          : AMBITO_REGISTRO_CBLS.EXTERNO,
+        enCbls,
+        canton: enCbls ? canton : undefined,
+        brigadaUsuario: currentUser?.brigada,
+        latitude,
+        longitude,
+      }),
+    [selectedSpecies, enCbls, canton, currentUser?.brigada, latitude, longitude],
+  );
+
   const sortedFilteredSpecies = useMemo(() => {
     const q = speciesSearch.trim().toLowerCase();
     const sorted = [...speciesList].sort((a, b) =>
@@ -344,7 +366,8 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       setMortalitySiteAction(
         editingSighting.mortality?.siteAction || 'Retirado de la calzada',
       );
-      const isRecordCbls = editingSighting.enCbls !== false;
+      const isRecordCbls =
+        resolverAmbitoRegistroCBLS(editingSighting) === AMBITO_REGISTRO_CBLS.CBLS;
       setEnCbls(isRecordCbls);
       setCorredorNombre(
         isRecordCbls
@@ -1130,11 +1153,20 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               }
             : undefined,
           enCbls,
+          ambitoRegistro: enCbls
+            ? AMBITO_REGISTRO_CBLS.CBLS
+            : AMBITO_REGISTRO_CBLS.EXTERNO,
+          regionBiogeografica: rangeAlert.regionEspecie,
+          alertaRangoGeografico: rangeAlert.fueraDeRangoCbls,
+          revisionPrioritaria: rangeAlert.fueraDeRangoCbls,
+          requiereCuraduria: rangeAlert.fueraDeRangoCbls || undefined,
           corredorNombre: resolvedCorredor,
           sitioExterno: resolvedSitioExterno || undefined,
           canton: enCbls ? canton : undefined,
           gpsAccuracyM: validAccuracy,
-          idCertainty,
+          idCertainty: rangeAlert.fueraDeRangoCbls
+            ? 'Requiere revisión curatorial'
+            : idCertainty,
           demography:
             selectedDemography.length > 0 ? selectedDemography.join(', ') : undefined,
           behavior: selectedBehavior.length > 0 ? selectedBehavior.join(', ') : undefined,
@@ -1602,8 +1634,8 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                   }`}
                 >
                   {enCbls
-                    ? 'Suma al inventario y rangos oficiales del CBLS'
-                    : 'Registro externo en CR · No altera métricas oficiales CBLS'}
+                    ? 'Ámbito CBLS · Suma a rangos, medallas y méritos al verificarse'
+                    : 'Ámbito externo · Bitácora separada, nunca suma a rangos ni medallas CBLS'}
                 </span>
               </div>
 
@@ -1619,7 +1651,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                   }`}
                 >
                   <span className="block text-xs font-semibold">
-                    Dentro del CBLS
+                    Corredor Biológico Los Santos (CBLS)
                   </span>
                   <span className="block text-[11px] text-emerald-200/75">
                     Tarrazú / Dota / León Cortés
@@ -1637,13 +1669,46 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                   }`}
                 >
                   <span className="block text-xs font-semibold">
-                    Otro corredor / Fuera del CBLS
+                    Otros sitios / Gira externa
                   </span>
                   <span className="block text-[11px] text-amber-200/75">
-                    Otros corredores o rutas de Costa Rica
+                    Otros corredores o rutas CR · Sin mezclar con CBLS
                   </span>
                 </button>
               </div>
+
+              {rangeAlert.fueraDeRangoCbls && (
+                <div
+                  role="alert"
+                  className="space-y-2 rounded-xl border border-rose-400/60 bg-rose-950/35 p-3 text-xs text-rose-100"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                    <div className="space-y-1">
+                      <p className="font-bold text-amber-100">
+                        {rangeAlert.mensajeAlerta}
+                      </p>
+                      <p className="text-[11px] leading-relaxed text-rose-100/90">
+                        {rangeAlert.motivo}. Si realmente observaste esta especie en la Zona
+                        de los Santos, puedes guardar el registro y quedará marcado
+                        automáticamente para <strong>revisión curatorial prioritaria</strong>.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pl-6">
+                    <button
+                      type="button"
+                      onClick={() => setEnCbls(false)}
+                      className="rounded-lg border border-amber-400/60 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
+                    >
+                      Cambiar a Otros sitios / Gira externa
+                    </button>
+                    <span className="font-mono text-[10px] text-rose-200/85">
+                      Región habitual: {rangeAlert.regionEspecie}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {!enCbls && (
                 <div className="grid grid-cols-1 gap-3 rounded-xl border border-amber-500/35 bg-amber-950/20 p-3 sm:grid-cols-2">
@@ -2445,6 +2510,25 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               </Field>
             </div>
           </div>
+
+          {rangeAlert.fueraDeRangoCbls && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/55 bg-rose-950/35 px-3.5 py-2.5 text-xs text-rose-100"
+            >
+              <span className="flex items-center gap-2 font-semibold text-amber-100">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+                {rangeAlert.mensajeAlerta}
+              </span>
+              <button
+                type="button"
+                onClick={() => setEnCbls(false)}
+                className="rounded-lg border border-amber-400/60 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
+              >
+                Mover a Otros sitios / Gira
+              </button>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
             <Button tone="quiet" onClick={onClose}>

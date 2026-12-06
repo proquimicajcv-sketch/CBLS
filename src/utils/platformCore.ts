@@ -11,6 +11,10 @@ import {
   obtenerPermisosUsuarioCBLS,
   ROLES_CBLS,
 } from './brigadistas';
+import {
+  AMBITO_REGISTRO_CBLS,
+  resolverAmbitoRegistroCBLS,
+} from './biogeographicRegion';
 
 // =========================================================================
 // NÚCLEO INTEGRADO BITÁCORA CBLS: MULTIMEDIA, GPS FORZADO, NOTIFICACIONES,
@@ -311,17 +315,21 @@ export interface ProgresoRangoEstrictoCBLS {
 }
 
 /**
- * REGLA ESTRICTA CBLS: Solo suman al rango los avistamientos con estado "verificado".
+ * REGLA ESTRICTA CBLS: Solo suman al rango los avistamientos del ámbito "cbls"
+ * con estado "verificado". Registros de "otros sitios / giras" ("externo") jamás suman.
  */
 export function calcularProgresoRangoEstrictoCBLS(
   listaAvistamientosUsuario: SightingEntry[] = [],
 ): ProgresoRangoEstrictoCBLS {
-  const avistamientosValidados = listaAvistamientosUsuario.filter(
+  const propiosCbls = listaAvistamientosUsuario.filter(
+    (a) => resolverAmbitoRegistroCBLS(a) === AMBITO_REGISTRO_CBLS.CBLS,
+  );
+  const avistamientosValidados = propiosCbls.filter(
     (a) => a.estadoValidacion === ESTADOS_VALIDACION_CBLS.VERIFICADO,
   );
 
   const conteoEfectivo = avistamientosValidados.length;
-  const totalRegistrados = listaAvistamientosUsuario.length;
+  const totalRegistrados = propiosCbls.length;
   const conteoPendiente = Math.max(0, totalRegistrados - conteoEfectivo);
 
   let rangoActual = 'Brote de Roble';
@@ -790,12 +798,16 @@ export interface ContadorPortadaEstrictoCBLS {
   totalPendientesInformativo: number;
   totalIndividuosVerificados: number;
   totalIndividuosPendientes: number;
+  totalExternosVerificados: number;
+  totalExternosPendientes: number;
   registrosVerificados: SightingEntry[];
 }
 
 /**
- * Contador principal de portada: SOLO suma registros con estadoValidacion === "verificado".
- * Los registros pendientes o sin validar se reportan aparte como informativo.
+ * Contador principal de portada: SOLO suma registros con ámbito "cbls" y
+ * estadoValidacion === "verificado".
+ * Los registros pendientes y los de "otros sitios / giras" ("externo") se reportan
+ * aparte sin sumarse jamás al contador oficial del CBLS.
  */
 export function obtenerContadorPortadaEstrictoCBLS(
   todosLosRegistros: SightingEntry[] = [],
@@ -811,9 +823,21 @@ export function obtenerContadorPortadaEstrictoCBLS(
   const pendientes: SightingEntry[] = [];
   let totalIndividuosVerificados = 0;
   let totalIndividuosPendientes = 0;
+  let totalExternosVerificados = 0;
+  let totalExternosPendientes = 0;
 
   for (const r of todosLosRegistros) {
     if (soloCamaraTrampa && !esRegistroCamaraTrampaCBLS(r)) continue;
+
+    if (resolverAmbitoRegistroCBLS(r) !== AMBITO_REGISTRO_CBLS.CBLS) {
+      if (r.estadoValidacion === ESTADOS_VALIDACION_CBLS.VERIFICADO) {
+        totalExternosVerificados += 1;
+      } else {
+        totalExternosPendientes += 1;
+      }
+      continue;
+    }
+
     if (brigada) {
       const regBrigada = resolverBrigadaRegistroCBLS(r, brigadistas);
       if (regBrigada !== brigada) continue;
@@ -834,6 +858,8 @@ export function obtenerContadorPortadaEstrictoCBLS(
     totalPendientesInformativo: pendientes.length,
     totalIndividuosVerificados,
     totalIndividuosPendientes,
+    totalExternosVerificados,
+    totalExternosPendientes,
     registrosVerificados: filtrados,
   };
 }
@@ -915,6 +941,7 @@ export function contarVerificadosPorPeriodoCBLS(
 
   for (const reg of todosLosRegistros) {
     if (reg.estadoValidacion !== ESTADOS_VALIDACION_CBLS.VERIFICADO) continue;
+    if (resolverAmbitoRegistroCBLS(reg) !== AMBITO_REGISTRO_CBLS.CBLS) continue;
     if (soloCamaraTrampa && !esRegistroCamaraTrampaCBLS(reg)) continue;
     if (brigada) {
       const regBrigada = resolverBrigadaRegistroCBLS(reg, brigadistas);

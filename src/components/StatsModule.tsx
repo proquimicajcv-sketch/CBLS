@@ -10,6 +10,7 @@ import {
 import type {
   BrigadistaProfile,
   EstatusMigratorioCBLS,
+  RegionBiogeograficaCBLS,
   SightingEntry,
   SpeciesRecord,
   UserSession,
@@ -24,6 +25,14 @@ import {
   esAvistamientoVerificado,
   formatBrigadaLabel,
 } from '../utils/brigadistas';
+import {
+  AMBITO_REGISTRO_CBLS,
+  esEspeciePropiaCBLS,
+  normalizarRegionBiogeograficaCBLS,
+  REGION_BIOGEOGRAFICA_OPTIONS,
+  resolverAmbitoRegistroCBLS,
+  type ScopeInventarioCBLS,
+} from '../utils/biogeographicRegion';
 import { formatElevationAmplitude } from '../utils/fieldGuide';
 import { obtenerNombreAvistamientoCBLS } from '../utils/expressPhoto';
 import { buildBrigadistaLeaderboard } from '../utils/ranks';
@@ -102,6 +111,11 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
   onDeleteBrigadista,
 }) => {
   const [copiedCsv, setCopiedCsv] = useState<boolean>(false);
+  const [inventoryScope, setInventoryScope] =
+    useState<ScopeInventarioCBLS>('cbls');
+  const [regionFilter, setRegionFilter] = useState<
+    RegionBiogeograficaCBLS | 'Todas'
+  >('Todas');
   const [validationFilter, setValidationFilter] = useState<
     'todos' | 'verificados'
   >('todos');
@@ -119,13 +133,50 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
     [species],
   );
 
+  const cblsOnlySpeciesCount = useMemo(
+    () => species.filter((s) => esEspeciePropiaCBLS(s)).length,
+    [species],
+  );
+
+  const scopedSpecies = useMemo(() => {
+    return species.filter((s) => {
+      if (inventoryScope === 'cbls' && !esEspeciePropiaCBLS(s)) return false;
+      if (
+        regionFilter !== 'Todas' &&
+        normalizarRegionBiogeograficaCBLS(s.regionBiogeografica) !== regionFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [species, inventoryScope, regionFilter]);
+
+  const scopedSightings = useMemo(() => {
+    return sightings.filter((s) => {
+      if (
+        inventoryScope === 'cbls' &&
+        resolverAmbitoRegistroCBLS(s) !== AMBITO_REGISTRO_CBLS.CBLS
+      ) {
+        return false;
+      }
+      if (regionFilter !== 'Todas') {
+        const sp = speciesMap.get(s.speciesId);
+        const reg = normalizarRegionBiogeograficaCBLS(
+          s.regionBiogeografica ?? sp?.regionBiogeografica,
+        );
+        if (reg !== regionFilter) return false;
+      }
+      return true;
+    });
+  }, [sightings, inventoryScope, regionFilter, speciesMap]);
+
   const verifiedSightingsCount = useMemo(
-    () => sightings.filter((s) => esAvistamientoVerificado(s)).length,
-    [sightings],
+    () => scopedSightings.filter((s) => esAvistamientoVerificado(s)).length,
+    [scopedSightings],
   );
 
   const filteredSightings = useMemo(() => {
-    return sightings.filter((s) => {
+    return scopedSightings.filter((s) => {
       if (validationFilter === 'verificados' && !esAvistamientoVerificado(s)) {
         return false;
       }
@@ -138,16 +189,23 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
       }
       return true;
     });
-  }, [sightings, validationFilter, migratoryFilter, speciesMap]);
+  }, [scopedSightings, validationFilter, migratoryFilter, speciesMap]);
 
   const verifiedMigratoryBreakdown = useMemo(
     () =>
-      contarVerificadosPorEstatusMigratorioCBLS(sightings, {
+      contarVerificadosPorEstatusMigratorioCBLS(scopedSightings, {
         brigada: migratoryCardBrigada,
         periodo: migratoryCardPeriodo === 'todos' ? null : migratoryCardPeriodo,
         brigadistas,
+        soloCbls: inventoryScope === 'cbls',
       }),
-    [sightings, migratoryCardBrigada, migratoryCardPeriodo, brigadistas],
+    [
+      scopedSightings,
+      migratoryCardBrigada,
+      migratoryCardPeriodo,
+      brigadistas,
+      inventoryScope,
+    ],
   );
 
   const verifiedMigratoryTotal = useMemo(
@@ -216,9 +274,9 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
     ];
     return order.map((item) => ({
       ...item,
-      count: species.filter((s) => s.iucn === item.code).length,
+      count: scopedSpecies.filter((s) => s.iucn === item.code).length,
     }));
-  }, [species]);
+  }, [scopedSpecies]);
 
   const triggerDownload = (
     filename: string,
@@ -275,9 +333,10 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
       `Fecha de emisión: ${new Date().toISOString().slice(0, 10)}`,
       `Filtro de calidad: ${filterLabel}`,
       '------------------------------------------------------------------------',
-      `Especies catalogadas: ${species.length} taxones`,
+      `Ámbito ecológico: ${inventoryScope === 'cbls' ? 'Inventario exclusivo CBLS' : 'Inventario nacional completo (Costa Rica)'}`,
+      `Especies catalogadas en ámbito: ${scopedSpecies.length} taxones`,
       `Riqueza observada: ${diversity.observedRichness} especies`,
-      `Avistamientos incluidos: ${filteredSightings.length} entradas (${verifiedSightingsCount} verificados en total)`,
+      `Avistamientos incluidos: ${filteredSightings.length} entradas (${verifiedSightingsCount} verificados en ámbito)`,
       `Individuos contabilizados (N): ${totalInd} especímenes`,
       `Índice de Shannon-Wiener (H'): ${diversity.shannonH.toFixed(3)} nats`,
       `Equitatividad de Pielou (J'): ${diversity.pielouJ.toFixed(3)}`,
@@ -334,8 +393,72 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Filtro de Calidad Científica: Todos vs Solo Grado Científico (Verificados) */}
+      {/* Filtro de Ámbito Ecológico (Exclusivo CBLS vs Nacional CR) + Calidad Científica */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-800/70 bg-[#091a14] px-4 py-3 text-emerald-50">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 border-b border-emerald-900/60 pb-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Filter className="h-4 w-4 text-emerald-400" />
+            <span className="font-semibold text-white">Ámbito de inventario:</span>
+            <span className="text-[11px] text-emerald-200/75">
+              {inventoryScope === 'cbls'
+                ? 'Inventario ecológico exclusivo del CBLS (sin registros externos)'
+                : 'Inventario nacional completo de Costa Rica'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Seleccionar inventario CBLS o Nacional"
+              className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-emerald-900/80 bg-[#071711] p-1"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setInventoryScope('cbls');
+                  setRegionFilter('Todas');
+                }}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  inventoryScope === 'cbls'
+                    ? 'border border-emerald-400/60 bg-emerald-500/25 text-white'
+                    : 'border border-transparent text-emerald-200/75 hover:text-white'
+                }`}
+              >
+                Exclusivo CBLS ({cblsOnlySpeciesCount} esp.)
+              </button>
+              <button
+                type="button"
+                onClick={() => setInventoryScope('nacional')}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  inventoryScope === 'nacional'
+                    ? 'border border-amber-400/60 bg-amber-500/20 text-amber-50'
+                    : 'border border-transparent text-emerald-200/75 hover:text-white'
+                }`}
+              >
+                Nacional CR ({species.length} esp.)
+              </button>
+            </div>
+            {inventoryScope === 'nacional' && (
+              <select
+                aria-label="Filtrar estadísticas por región biogeográfica"
+                value={regionFilter}
+                onChange={(e) =>
+                  setRegionFilter(
+                    e.target.value as RegionBiogeograficaCBLS | 'Todas',
+                  )
+                }
+                className="min-h-8 rounded-lg border border-emerald-800/80 bg-[#071711] px-2.5 text-xs text-emerald-100 focus:border-emerald-400 focus:outline-none"
+              >
+                <option value="Todas">Región: Todas</option>
+                {REGION_BIOGEOGRAFICA_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+
         <div className="flex items-center gap-2 text-xs">
           <Filter className="h-4 w-4 text-emerald-400" />
           <span className="font-semibold text-white">Filtro de calidad científica:</span>
@@ -358,7 +481,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
             }`}
           >
             Todos los registros
-            <span className="font-mono text-[11px] opacity-80">({sightings.length})</span>
+            <span className="font-mono text-[11px] opacity-80">({scopedSightings.length})</span>
           </button>
           <button
             type="button"
@@ -705,7 +828,8 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
             Auditoría de Categorías UICN
           </h2>
           <p className="text-xs text-muted">
-            Distribución de riesgo de extinción entre las {species.length} especies
+            Distribución de riesgo de extinción entre las {scopedSpecies.length} especies (
+            {inventoryScope === 'cbls' ? 'Inventario exclusivo CBLS' : 'Inventario nacional CR'})
           </p>
         </div>
         <div className="divide-y divide-border sm:grid sm:grid-cols-5 sm:divide-x sm:divide-y-0">

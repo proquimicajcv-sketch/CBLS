@@ -1,4 +1,8 @@
-import type { SightingEntry } from '../types/cbls';
+import type { AmbitoRegistroCBLS, SightingEntry } from '../types/cbls';
+import {
+  AMBITO_REGISTRO_CBLS,
+  resolverAmbitoRegistroCBLS,
+} from './biogeographicRegion';
 
 export const NOMBRE_CORREDOR_CBLS = 'Corredor Biológico Los Santos';
 
@@ -21,31 +25,43 @@ export const CORREDORES_EXTERNOS_CR = [
 
 export interface SightingConContexto extends SightingEntry {
   enCbls: boolean;
+  ambitoRegistro: AmbitoRegistroCBLS;
   corredorNombre: string;
   sitioExterno: string;
 }
 
 /**
  * Determina de forma retrocompatible si un registro pertenece al CBLS.
- * Todo registro histórico en IndexedDB/Firestore sin `enCbls` se asume dentro del CBLS.
+ * Respeta `ambitoRegistro` ("cbls" | "externo") y `enCbls`.
  */
 export function esRegistroEnCbls(
-  avistamiento?: Pick<Partial<SightingEntry>, 'enCbls'> | null,
+  avistamiento?: Pick<
+    Partial<SightingEntry>,
+    | 'ambitoRegistro'
+    | 'enCbls'
+    | 'canton'
+    | 'brigadaUsuario'
+    | 'regionBiogeografica'
+    | 'latitude'
+    | 'longitude'
+  > | null,
 ): boolean {
-  return avistamiento?.enCbls !== false;
+  return resolverAmbitoRegistroCBLS(avistamiento) === AMBITO_REGISTRO_CBLS.CBLS;
 }
 
 /**
  * Normaliza un registro (incluyendo registros antiguos en IndexedDB).
- * Si `enCbls` no existe, asume `true` para preservar compatibilidad histórica.
+ * Sincroniza `ambitoRegistro` y `enCbls`.
  */
 export function normalizarContextoGeografico(
   avistamiento: SightingEntry,
 ): SightingConContexto {
-  const esCbls = avistamiento.enCbls !== false;
+  const ambito = resolverAmbitoRegistroCBLS(avistamiento);
+  const esCbls = ambito === AMBITO_REGISTRO_CBLS.CBLS;
   return {
     ...avistamiento,
     enCbls: esCbls,
+    ambitoRegistro: ambito,
     corredorNombre: esCbls
       ? NOMBRE_CORREDOR_CBLS
       : (avistamiento.corredorNombre?.trim() || 'Otro corredor de Costa Rica'),

@@ -10,6 +10,10 @@ import {
   type BrigadaTerritorialCBLS,
   type PeriodoConteoCBLS,
 } from './platformCore';
+import {
+  AMBITO_REGISTRO_CBLS,
+  resolverAmbitoRegistroCBLS,
+} from './biogeographicRegion';
 
 // =========================================================================
 // ESTATUS MIGRATORIO — REGISTROS Y FILTROS EN BITÁCORA CBLS
@@ -100,6 +104,7 @@ export interface ContarVerificadosEstatusOpciones {
   periodo?: PeriodoConteoCBLS | null;
   clavePeriodo?: string | null;
   brigadistas?: BrigadistaProfile[];
+  soloCbls?: boolean;
 }
 
 export type ResumenEstatusMigratorioCBLS = Record<EstatusMigratorioCBLS, number>;
@@ -107,7 +112,7 @@ export type ResumenEstatusMigratorioCBLS = Record<EstatusMigratorioCBLS, number>
 /**
  * Conteo estricto de registros VERIFICADOS filtrable opcionalmente por estatus
  * migratorio, brigada o periodo (semana, mes, trimestre).
- * Nunca suma registros pendientes de revisión.
+ * Nunca suma registros pendientes de revisión. Por defecto filtra al ámbito "cbls".
  */
 export function contarVerificadosPorEstatusMigratorioCBLS(
   todosLosRegistros: SightingEntry[] = [],
@@ -119,6 +124,7 @@ export function contarVerificadosPorEstatusMigratorioCBLS(
     periodo = null,
     clavePeriodo = null,
     brigadistas = [],
+    soloCbls = true,
   } = opciones;
 
   const resumen: ResumenEstatusMigratorioCBLS = {
@@ -134,6 +140,12 @@ export function contarVerificadosPorEstatusMigratorioCBLS(
 
   for (const reg of todosLosRegistros) {
     if (reg.estadoValidacion !== ESTADOS_VALIDACION_CBLS.VERIFICADO) continue;
+    if (
+      soloCbls &&
+      resolverAmbitoRegistroCBLS(reg) !== AMBITO_REGISTRO_CBLS.CBLS
+    ) {
+      continue;
+    }
 
     if (brigada) {
       const legacyBrigada = (reg as { brigada?: string }).brigada;

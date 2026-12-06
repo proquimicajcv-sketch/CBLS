@@ -32,6 +32,10 @@ import {
   NOMBRE_CORREDOR_CBLS,
 } from '../utils/corredoresCr';
 import {
+  AMBITO_REGISTRO_CBLS,
+  evaluarAlertaRangoGeograficoCBLS,
+} from '../utils/biogeographicRegion';
+import {
   detectHoldridgeZoneByElevation,
   estimateCblsElevationFromCoords,
 } from '../utils/ecology';
@@ -398,6 +402,22 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     [speciesList, selectedSpeciesId, unknownMode],
   );
 
+  const rangeAlert = useMemo(
+    () =>
+      evaluarAlertaRangoGeograficoCBLS({
+        species: selectedSpecies,
+        ambitoRegistro: enCbls
+          ? AMBITO_REGISTRO_CBLS.CBLS
+          : AMBITO_REGISTRO_CBLS.EXTERNO,
+        enCbls,
+        canton: enCbls ? canton : undefined,
+        brigadaUsuario: currentUser?.brigada,
+        latitude,
+        longitude,
+      }),
+    [selectedSpecies, enCbls, canton, currentUser?.brigada, latitude, longitude],
+  );
+
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -623,13 +643,22 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
           estatusMigratorio: normalizarEstatusMigratorioCBLS(estatusMigratorio),
           vitalStatus: 'Vivo',
           enCbls,
+          ambitoRegistro: enCbls
+            ? AMBITO_REGISTRO_CBLS.CBLS
+            : AMBITO_REGISTRO_CBLS.EXTERNO,
+          regionBiogeografica: rangeAlert.regionEspecie,
+          alertaRangoGeografico: rangeAlert.fueraDeRangoCbls,
+          revisionPrioritaria: rangeAlert.fueraDeRangoCbls,
+          requiereCuraduria:
+            sinEspecieConcreta || rangeAlert.fueraDeRangoCbls || undefined,
           corredorNombre: resolvedCorredor,
           sitioExterno: resolvedSitioExterno || undefined,
           canton: enCbls ? canton : undefined,
           gpsAccuracyM,
-          idCertainty: sinEspecieConcreta
-            ? 'Requiere revisión curatorial'
-            : 'Confirmada en campo',
+          idCertainty:
+            sinEspecieConcreta || rangeAlert.fueraDeRangoCbls
+              ? 'Requiere revisión curatorial'
+              : 'Confirmada en campo',
           observedDate,
           observedTime,
           observer: currentUser.observerName,
@@ -1031,7 +1060,9 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                     enCbls ? 'text-emerald-300/80' : 'text-amber-200/90'
                   }`}
                 >
-                  {enCbls ? 'Inventario CBLS' : 'Registro externo CR'}
+                  {enCbls
+                    ? 'Ámbito CBLS · Oficial'
+                    : 'Ámbito externo · No suma a rangos CBLS'}
                 </span>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1045,7 +1076,9 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                       : 'border-emerald-900/70 bg-[#0b1f18] text-emerald-200/80 hover:border-emerald-600/60'
                   }`}
                 >
-                  <span className="block text-xs font-semibold">Dentro del CBLS</span>
+                  <span className="block text-xs font-semibold">
+                    Corredor Biológico Los Santos (CBLS)
+                  </span>
                   <span className="block text-[10px] text-emerald-200/75">
                     Tarrazú / Dota / León Cortés
                   </span>
@@ -1061,10 +1094,10 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                   }`}
                 >
                   <span className="block text-xs font-semibold">
-                    Otro corredor / Fuera del CBLS
+                    Otros sitios / Gira externa
                   </span>
                   <span className="block text-[10px] text-amber-200/75">
-                    Otros corredores o rutas de CR
+                    Bitácora separada · Sin mezclar con CBLS
                   </span>
                 </button>
               </div>
@@ -1506,6 +1539,38 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                 className={`${inputClassName} min-h-10 text-xs`}
               />
             </div>
+
+            {rangeAlert.fueraDeRangoCbls && (
+              <div
+                role="alert"
+                className="space-y-2 rounded-xl border border-rose-400/60 bg-rose-950/35 p-3 text-xs text-rose-100"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                  <div className="space-y-1">
+                    <p className="font-bold text-amber-100">
+                      {rangeAlert.mensajeAlerta}
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-rose-100/90">
+                      {rangeAlert.motivo}. Se enviará con <strong>revisión prioritaria</strong>{' '}
+                      al equipo de curaduría.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pl-6">
+                  <button
+                    type="button"
+                    onClick={() => setEnCbls(false)}
+                    className="rounded-lg border border-amber-400/60 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
+                  >
+                    Cambiar a Otros sitios / Gira externa
+                  </button>
+                  <span className="font-mono text-[10px] text-rose-200/85">
+                    Región: {rangeAlert.regionEspecie}
+                  </span>
+                </div>
+              </div>
+            )}
 
             <p className="flex items-center gap-1.5 text-[11px] text-emerald-300/75">
               <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-400" />

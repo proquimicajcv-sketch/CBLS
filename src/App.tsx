@@ -58,6 +58,11 @@ import {
   puedeEliminarAvistamientosCBLS,
   ROLES_CBLS,
 } from './utils/brigadistas';
+import {
+  AMBITO_REGISTRO_CBLS,
+  esAvistamientoOficialCBLS,
+  resolverAmbitoRegistroCBLS,
+} from './utils/biogeographicRegion';
 import { obtenerNombreAvistamientoCBLS } from './utils/expressPhoto';
 import { puedeEditarCoordenadasAvistamientoCBLS } from './utils/locationPrivacy';
 import {
@@ -389,6 +394,9 @@ export default function App() {
     ) => {
       const target = store.sightings.find((s) => s.id === sightingId);
       const wasAlreadyVerified = target?.estadoValidacion === 'verificado';
+      const isOfficialCblsTarget = target
+        ? resolverAmbitoRegistroCBLS(target) === AMBITO_REGISTRO_CBLS.CBLS
+        : false;
       const observerName = target?.observer || '';
       const beforeCount = observerName
         ? countVerifiedSightingsForObserver(store.sightings, observerName)
@@ -396,7 +404,7 @@ export default function App() {
       const beforeProgress = calcularRangoBrigadista(beforeCount);
 
       const res = await store.validateSighting(sightingId, input);
-      if (res.ok && observerName && !wasAlreadyVerified) {
+      if (res.ok && observerName && !wasAlreadyVerified && isOfficialCblsTarget) {
         const afterCount = beforeCount + 1;
         const afterProgress = calcularRangoBrigadista(afterCount);
         const isCurrentObserver =
@@ -533,6 +541,8 @@ export default function App() {
           open={userSessionModalOpen}
           currentSession={store.userSession}
           brigadistas={store.brigadistas}
+          sightings={store.sightings}
+          species={store.species}
           onLogin={(userIdOrName, pin) => {
             const res = store.loginBrigadista(userIdOrName, pin);
             if (res.ok) setUserSessionModalOpen(false);
@@ -928,7 +938,7 @@ export default function App() {
             <ModuleWildlifeBanner
               moduleId={activeModule}
               speciesCount={store.species.length}
-              sightingsCount={store.sightings.filter(esAvistamientoVerificado).length}
+              sightingsCount={store.sightings.filter(esAvistamientoOficialCBLS).length}
             />
           )}
 

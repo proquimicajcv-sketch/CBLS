@@ -83,6 +83,16 @@ export type ActivityCycleOption =
   | 'Con esporofitos'
   | 'Floración y brotes';
 
+export type RegionBiogeograficaCBLS =
+  | 'CBLS / Montano'
+  | 'Caribe / Llanuras del Norte'
+  | 'Pacífico Seco'
+  | 'Pacífico Sur / Osa'
+  | 'Tierras Bajas (Ambas Vertientes)'
+  | 'Marino / Costero';
+
+export type AmbitoRegistroCBLS = 'cbls' | 'externo';
+
 export interface SpeciesRecord {
   id: string;
   catalogCode: string;
@@ -107,6 +117,7 @@ export interface SpeciesRecord {
   holdridgeZone?: HoldridgeZoneId;
   activityCycle: ActivityCycleOption;
   estatusMigratorio?: EstatusMigratorioCBLS;
+  regionBiogeografica?: RegionBiogeograficaCBLS;
   ecology: EcologyFields;
   featuredNote?: string;
   updatedAt: string;
@@ -234,11 +245,15 @@ export interface SightingEntry {
   fechaValidacion?: string;
   notaCurador?: string;
   enCbls?: boolean;
+  ambitoRegistro?: AmbitoRegistroCBLS;
   corredorNombre?: string;
   sitioExterno?: string;
   gpsAccuracyM?: number;
   idCertainty?: SightingIdCertainty;
   estatusMigratorio?: EstatusMigratorioCBLS;
+  regionBiogeografica?: RegionBiogeograficaCBLS;
+  alertaRangoGeografico?: boolean;
+  revisionPrioritaria?: boolean;
   demography?: string;
   behavior?: string;
   observedDate: string;
