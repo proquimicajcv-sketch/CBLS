@@ -236,7 +236,9 @@
         "notificaciones": { "type": "array" },
         "creadoEn": { "type": "string", "maxLength": 64 },
         "actualizadoEn": { "type": "string", "maxLength": 64 },
-        "esBaseInicial": { "type": "boolean" }
+        "esBaseInicial": { "type": "boolean" },
+        "enLinea": { "type": "boolean" },
+        "ultimaConexion": { "type": "string", "maxLength": 64 }
       },
       "required": [
         "id",

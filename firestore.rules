@@ -320,7 +320,9 @@ service cloud.firestore {
           'notificaciones',
           'creadoEn',
           'actualizadoEn',
-          'esBaseInicial'
+          'esBaseInicial',
+          'enLinea',
+          'ultimaConexion'
         ])
         && isValidId(data.id)
         && data.nombre is string && data.nombre.size() >= 3 && data.nombre.size() <= 80
@@ -339,7 +341,9 @@ service cloud.firestore {
         ))
         && data.creadoEn is string && data.creadoEn.size() <= 64
         && data.actualizadoEn is string && data.actualizadoEn.size() <= 64
-        && (!('esBaseInicial' in data) || data.esBaseInicial is bool);
+        && (!('esBaseInicial' in data) || data.esBaseInicial is bool)
+        && (!('enLinea' in data) || data.enLinea is bool)
+        && (!('ultimaConexion' in data) || (data.ultimaConexion is string && data.ultimaConexion.size() <= 64));
     }
 
     function isValidEmergencyAlert(data) {
@@ -528,7 +532,7 @@ service cloud.firestore {
         && (!('creadoEn' in existing()) || incoming().creadoEn == existing().creadoEn)
         && incoming().isAdmin == existing().isAdmin
         && ((existing().isAdmin == true && incoming().rol == existing().rol)
-          || (existing().isAdmin == false && incoming().rol in ['brigadista', 'curador', 'delegado_sector', 'coordinador', 'aliado']))
+          || (existing().isAdmin == false && (incoming().rol == existing().rol || incoming().rol in ['brigadista', 'curador', 'delegado_sector', 'coordinador', 'aliado'])))
         && (incoming().estadoAprobacion != 'eliminado'
           || (existing().isAdmin == false && !(existing().rol in ['admin', 'coordinador', 'Admin', 'Coordinador'])))
         && (!('esBaseInicial' in incoming()) || incoming().esBaseInicial == false || ('esBaseInicial' in existing() && existing().esBaseInicial == true))
@@ -543,7 +547,9 @@ service cloud.firestore {
           'designadoPor',
           'notificaciones',
           'actualizadoEn',
-          'esBaseInicial'
+          'esBaseInicial',
+          'enLinea',
+          'ultimaConexion'
         ]);
       allow delete: if isValidId(brigadistaId)
         && existing().isAdmin == false

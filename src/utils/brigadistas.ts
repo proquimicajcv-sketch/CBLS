@@ -402,6 +402,10 @@ export function normalizarUsuarioBrigadaCBLS(
     creadoEn: usuario.creadoEn || nowIso,
     actualizadoEn: usuario.actualizadoEn || nowIso,
     esBaseInicial: Boolean(usuario.esBaseInicial),
+    ...(typeof usuario.enLinea === 'boolean' ? { enLinea: usuario.enLinea } : {}),
+    ...(typeof usuario.ultimaConexion === 'string' && usuario.ultimaConexion.trim()
+      ? { ultimaConexion: usuario.ultimaConexion.trim().slice(0, 64) }
+      : {}),
   };
 }
 
@@ -470,6 +474,13 @@ export function inicializarUsuariosConCoordinadorCBLS(
     creadoEn: existingErik?.creadoEn || baselineIso,
     actualizadoEn: existingErik?.actualizadoEn || baselineIso,
     esBaseInicial: true,
+    ...(typeof existingErik?.enLinea === 'boolean'
+      ? { enLinea: existingErik.enLinea }
+      : {}),
+    ...(typeof existingErik?.ultimaConexion === 'string' &&
+    existingErik.ultimaConexion.trim()
+      ? { ultimaConexion: existingErik.ultimaConexion.trim().slice(0, 64) }
+      : {}),
   };
 
   if (idxErik !== -1) {
@@ -602,9 +613,24 @@ export function mergeBrigadistasWithBase(
           (rawPriority === prevPriority &&
             (raw.actualizadoEn || '') > (prev.actualizadoEn || ''));
         if (rawWins) {
+          const keepPrevPresence =
+            (prev.ultimaConexion || '') > (raw.ultimaConexion || '');
+          const mergedWinner: BrigadistaProfile = keepPrevPresence
+            ? {
+                ...raw,
+                ...(typeof prev.enLinea === 'boolean' ? { enLinea: prev.enLinea } : {}),
+                ...(prev.ultimaConexion ? { ultimaConexion: prev.ultimaConexion } : {}),
+              }
+            : raw;
           byId.delete(duplicateByNameId);
-          byId.set(raw.id, raw);
-          idByName.set(key, raw.id);
+          byId.set(mergedWinner.id, mergedWinner);
+          idByName.set(key, mergedWinner.id);
+        } else if ((raw.ultimaConexion || '') > (prev.ultimaConexion || '')) {
+          byId.set(duplicateByNameId, {
+            ...prev,
+            ...(typeof raw.enLinea === 'boolean' ? { enLinea: raw.enLinea } : {}),
+            ...(raw.ultimaConexion ? { ultimaConexion: raw.ultimaConexion } : {}),
+          });
         }
       } else {
         byId.set(raw.id, raw);
@@ -621,6 +647,103 @@ export function mergeBrigadistasWithBase(
     if (rankA !== rankB) return rankB - rankA;
     return a.nombre.localeCompare(b.nombre, 'es');
   });
+}
+
+export const PRESENCE_ONLINE_WINDOW_MS = 3 * 60 * 1000;
+
+export type EstadoConexionBrigadista = 'en_linea' | 'desconectado' | 'sin_ingreso';
+
+export interface InfoConexionBrigadista {
+  estado: EstadoConexionBrigadista;
+  etiquetaEstado: string;
+  textoUltimaConexion: string;
+  ultimaConexionMs: number | null;
+}
+
+export function evaluarEstadoConexionBrigadista(
+  usuario: Pick<BrigadistaProfile, 'enLinea' | 'ultimaConexion'>,
+  nowMs: number = Date.now(),
+): InfoConexionBrigadista {
+  const rawTs = typeof usuario.ultimaConexion === 'string' ? usuario.ultimaConexion.trim() : '';
+  if (!rawTs) {
+    return {
+      estado: 'sin_ingreso',
+      etiquetaEstado: 'Sin ingreso',
+      textoUltimaConexion: 'Aún no ha iniciado sesión',
+      ultimaConexionMs: null,
+    };
+  }
+
+  const parsedMs = Date.parse(rawTs);
+  if (!Number.isFinite(parsedMs)) {
+    return {
+      estado: 'sin_ingreso',
+      etiquetaEstado: 'Sin ingreso',
+      textoUltimaConexion: 'Aún no ha iniciado sesión',
+      ultimaConexionMs: null,
+    };
+  }
+
+  const diffMs = Math.max(0, nowMs - parsedMs);
+  const dateObj = new Date(parsedMs);
+  const nowObj = new Date(nowMs);
+
+  const timeFormatter = new Intl.DateTimeFormat('es-CR', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  const timeText = timeFormatter.format(dateObj);
+
+  if (usuario.enLinea === true && diffMs <= PRESENCE_ONLINE_WINDOW_MS) {
+    return {
+      estado: 'en_linea',
+      etiquetaEstado: 'En línea',
+      textoUltimaConexion: `Activo ahora · ${timeText}`,
+      ultimaConexionMs: parsedMs,
+    };
+  }
+
+  const sameDay =
+    dateObj.getFullYear() === nowObj.getFullYear() &&
+    dateObj.getMonth() === nowObj.getMonth() &&
+    dateObj.getDate() === nowObj.getDate();
+
+  const yesterdayObj = new Date(nowObj);
+  yesterdayObj.setDate(nowObj.getDate() - 1);
+  const isYesterday =
+    dateObj.getFullYear() === yesterdayObj.getFullYear() &&
+    dateObj.getMonth() === yesterdayObj.getMonth() &&
+    dateObj.getDate() === yesterdayObj.getDate();
+
+  const diffMin = Math.floor(diffMs / 60_000);
+  const diffHrs = Math.floor(diffMin / 60);
+
+  let datePart: string;
+  if (sameDay) {
+    const rel =
+      diffMin < 1
+        ? 'hace instantes'
+        : diffMin < 60
+          ? `hace ${diffMin} min`
+          : `hace ${diffHrs} h`;
+    datePart = `Hoy, ${timeText} (${rel})`;
+  } else if (isYesterday) {
+    datePart = `Ayer, ${timeText}`;
+  } else {
+    const dateFormatter = new Intl.DateTimeFormat('es-CR', {
+      day: '2-digit',
+      month: 'short',
+      ...(dateObj.getFullYear() !== nowObj.getFullYear() ? { year: 'numeric' } : {}),
+    });
+    datePart = `${dateFormatter.format(dateObj)}, ${timeText}`;
+  }
+
+  return {
+    estado: 'desconectado',
+    etiquetaEstado: 'Desconectado',
+    textoUltimaConexion: `Última conexión: ${datePart}`,
+    ultimaConexionMs: parsedMs,
+  };
 }
 
 type UsuarioPermisoInput =

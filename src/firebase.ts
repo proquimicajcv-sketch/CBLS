@@ -1006,6 +1006,12 @@ export function toFirestoreBrigadistaPayload(
   if (raw.esBaseInicial === true) {
     payload.esBaseInicial = true;
   }
+  if (typeof raw.enLinea === 'boolean') {
+    payload.enLinea = raw.enLinea;
+  }
+  if (typeof raw.ultimaConexion === 'string' && raw.ultimaConexion.trim()) {
+    payload.ultimaConexion = raw.ultimaConexion.trim().slice(0, 64);
+  }
 
   return stripUndefinedAndBinary(payload);
 }

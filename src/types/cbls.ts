@@ -202,6 +202,8 @@ export interface BrigadistaProfile {
   creadoEn: string;
   actualizadoEn: string;
   esBaseInicial?: boolean;
+  enLinea?: boolean;
+  ultimaConexion?: string;
 }
 
 export interface SightingEntry {

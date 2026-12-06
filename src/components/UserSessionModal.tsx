@@ -40,6 +40,7 @@ import {
   type EditarPerfilUsuarioInput,
   ESPECIALIDADES_CURADOR_CBLS,
   ESTADOS_APROBACION_CBLS,
+  evaluarEstadoConexionBrigadista,
   formatBrigadaLabel,
   isGenericPlaceholderBrigadista,
   isValidPin4,
@@ -124,8 +125,11 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
   const canViewManagementPanel = permisosActivos.puedeVerPanelAdmin;
   const canManageRoles = permisosActivos.puedeGestionarRoles;
   const canAssignCurators = permisosActivos.puedeAsignarCurador;
+  const isAdminOnly =
+    permisosActivos.rol === ROLES_CBLS.ADMIN && Boolean(currentSession?.isAdmin);
 
   const [activeTab, setActiveTab] = useState<ModalTab>('login');
+  const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
   const wasOpenRef = useRef(false);
 
   // Tab 0 — Self-service "Mi perfil" state
@@ -357,7 +361,79 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
     aplicarPermisosEnInterfazCBLS(currentSession);
   }, [open, activeTab, currentSession, brigadistas]);
 
+  // Refresh relative "En línea" / "Última conexión" labels every 30s while Admin views Brigadistas
+  useEffect(() => {
+    if (!open || activeTab !== 'admin' || !isAdminOnly) return;
+    setPresenceNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setPresenceNowMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [open, activeTab, isAdminOnly]);
+
+  const adminPresenceSummary = useMemo(() => {
+    if (!isAdminOnly) {
+      return { online: 0, offline: 0, never: 0 };
+    }
+    let online = 0;
+    let offline = 0;
+    let never = 0;
+    for (const user of approvedBrigadistas) {
+      const info = evaluarEstadoConexionBrigadista(user, presenceNowMs);
+      if (info.estado === 'en_linea') online += 1;
+      else if (info.estado === 'desconectado') offline += 1;
+      else never += 1;
+    }
+    return { online, offline, never };
+  }, [isAdminOnly, approvedBrigadistas, presenceNowMs]);
+
   if (!open) return null;
+
+  const renderAdminOnlyConnectionStatus = (user: BrigadistaProfile) => {
+    if (!isAdminOnly) return null;
+    const info = evaluarEstadoConexionBrigadista(user, presenceNowMs);
+    return (
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-snug">
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className={
+              info.estado === 'en_linea'
+                ? 'h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
+                : info.estado === 'desconectado'
+                  ? 'h-2 w-2 rounded-full bg-amber-400/80'
+                  : 'h-2 w-2 rounded-full bg-emerald-400/25 ring-1 ring-emerald-400/40'
+            }
+          />
+          <span
+            className={
+              info.estado === 'en_linea'
+                ? 'font-semibold text-emerald-300'
+                : info.estado === 'desconectado'
+                  ? 'font-medium text-amber-200/90'
+                  : 'font-medium text-emerald-200/55'
+            }
+          >
+            {info.etiquetaEstado}
+          </span>
+        </span>
+        <span aria-hidden="true" className="text-emerald-700">
+          ·
+        </span>
+        <span
+          className={
+            info.estado === 'en_linea'
+              ? 'text-emerald-200/80'
+              : info.estado === 'desconectado'
+                ? 'text-emerald-200/70'
+                : 'italic text-emerald-200/50'
+          }
+        >
+          {info.textoUltimaConexion}
+        </span>
+      </div>
+    );
+  };
 
   const sanitizeDigits4 = (raw: string) => raw.replace(/\D/g, '').slice(0, 4);
 
@@ -2160,6 +2236,7 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                                 Brigada solicitada:{' '}
                                 <strong className="text-emerald-100">{user.brigada}</strong>
                               </p>
+                              {renderAdminOnlyConnectionStatus(user)}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -2239,10 +2316,32 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
 
               {/* 2. Brigadistas aprobados + Editar perfil / Ver PIN */}
               <div className="space-y-2.5">
-                <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
-                  <Users className="h-4 w-4 text-emerald-400" />
-                  Brigadistas aprobados ({filteredAdminApproved.length})
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                    <Users className="h-4 w-4 text-emerald-400" />
+                    Brigadistas aprobados ({filteredAdminApproved.length})
+                  </h3>
+
+                  {isAdminOnly && (
+                    <div
+                      title="Visible solo para Administrador"
+                      className="flex flex-wrap items-center gap-2.5 rounded-xl border border-emerald-800/70 bg-[#05100c] px-2.5 py-1 text-[11px]"
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-medium text-emerald-300">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.85)]" />
+                        {adminPresenceSummary.online} en línea
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-amber-200/85">
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-400/80" />
+                        {adminPresenceSummary.offline} desconectados
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-emerald-200/55">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/30" />
+                        {adminPresenceSummary.never} sin ingreso
+                      </span>
+                    </div>
+                  )}
+                </div>
 
                 <div className="space-y-2">
                   {filteredAdminApproved.map((user) => {
@@ -2320,6 +2419,7 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                                           : ''
                                     }`}
                             </p>
+                            {renderAdminOnlyConnectionStatus(user)}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -2632,12 +2732,15 @@ export const UserSessionModal: React.FC<UserSessionModalProps> = ({
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                              <span className="font-semibold text-emerald-100/80">
-                                {user.nombre}
-                              </span>
-                              <span className="ml-2 text-emerald-300/65">
-                                {formatBrigadaLabel(user.brigada)}
-                              </span>
+                              <div>
+                                <span className="font-semibold text-emerald-100/80">
+                                  {user.nombre}
+                                </span>
+                                <span className="ml-2 text-emerald-300/65">
+                                  {formatBrigadaLabel(user.brigada)}
+                                </span>
+                              </div>
+                              {renderAdminOnlyConnectionStatus(user)}
                             </div>
                             <div className="flex items-center gap-1.5">
                               {canActorEditUserProfile(user) && (

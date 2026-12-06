@@ -10,6 +10,7 @@ import {
   onSnapshot,
   query,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -1217,6 +1218,15 @@ export function useCblsStore() {
                     syncedRecords += 1;
                     continue;
                   }
+                  const existingLast =
+                    typeof existingData.ultimaConexion === 'string'
+                      ? existingData.ultimaConexion
+                      : '';
+                  const rawLast =
+                    typeof rawBr.ultimaConexion === 'string'
+                      ? rawBr.ultimaConexion
+                      : '';
+                  const keepExistingPresence = existingLast > rawLast;
                   cleanBr = toFirestoreBrigadistaPayload({
                     ...rawBr,
                     id: existingData.id || cleanBr.id,
@@ -1227,6 +1237,16 @@ export function useCblsStore() {
                         : cleanBr.isAdmin,
                     esBaseInicial:
                       existingData.esBaseInicial === true ? true : undefined,
+                    ...(keepExistingPresence
+                      ? {
+                          ...(typeof existingData.enLinea === 'boolean'
+                            ? { enLinea: existingData.enLinea }
+                            : {}),
+                          ...(existingLast
+                            ? { ultimaConexion: existingLast }
+                            : {}),
+                        }
+                      : {}),
                   });
                 }
                 await setDoc(brRef, cleanBr);
@@ -2091,6 +2111,172 @@ export function useCblsStore() {
     aplicarPermisosEnInterfazCBLS(userSession);
   }, [userSession, brigadistas]);
 
+  // Resolve stable active brigadista ID for presence tracking
+  const activePresenceBrigadistaId = useMemo(() => {
+    if (!userSession) return null;
+    if (
+      userSession.estadoAprobacion &&
+      userSession.estadoAprobacion !== ESTADOS_APROBACION_CBLS.APROBADO &&
+      !userSession.isAdmin
+    ) {
+      return null;
+    }
+    const matched = brigadistas.find(
+      (u) =>
+        (userSession.userId && u.id === userSession.userId) ||
+        normalizeBrigadistaKey(u.nombre) ===
+          normalizeBrigadistaKey(userSession.observerName),
+    );
+    return matched?.id ?? userSession.userId ?? null;
+  }, [userSession, brigadistas]);
+
+  // Quota-efficient real-time presence & last connection heartbeat (visible only to Admin in UI)
+  useEffect(() => {
+    if (!activePresenceBrigadistaId || !userSession) return;
+
+    const HEARTBEAT_INTERVAL_MS = 90_000;
+    const MIN_WRITE_GAP_MS = 20_000;
+    let lastWriteAtMs = 0;
+    let lastSentOnline: boolean | null = null;
+    let disposed = false;
+
+    const resolveTargetProfile = (): {
+      docId: string;
+      profile: BrigadistaProfile;
+    } | null => {
+      const currentList = brigadistasRef.current;
+      const profile = currentList.find(
+        (u) =>
+          u.id === activePresenceBrigadistaId ||
+          normalizeBrigadistaKey(u.nombre) ===
+            normalizeBrigadistaKey(userSession.observerName),
+      );
+      if (!profile) return null;
+
+      const cloudMatch = rawCloudBrigadistasRef.current.find(
+        (c) =>
+          c.id === profile.id ||
+          normalizeBrigadistaKey(c.nombre) ===
+            normalizeBrigadistaKey(profile.nombre),
+      );
+      const docId = sanitizeFirestoreId(cloudMatch?.id || profile.id, 'usr');
+      return { docId, profile };
+    };
+
+    const publishPresence = async (online: boolean, force = false) => {
+      const target = resolveTargetProfile();
+      if (!target) return;
+
+      const nowMs = Date.now();
+      if (
+        !force &&
+        lastSentOnline === online &&
+        nowMs - lastWriteAtMs < MIN_WRITE_GAP_MS
+      ) {
+        return;
+      }
+
+      const nowIso = new Date(nowMs).toISOString();
+      lastWriteAtMs = nowMs;
+      lastSentOnline = online;
+
+      // Update local state optimistically so Admin sees live status immediately
+      if (!disposed) {
+        setBrigadistas((prev) => {
+          const next = prev.map((u) =>
+            u.id === target.profile.id
+              ? { ...u, enLinea: online, ultimaConexion: nowIso }
+              : u,
+          );
+          brigadistasRef.current = next;
+          return next;
+        });
+      }
+
+      if (offlineAutonomousRef.current || !navigator.onLine) {
+        return;
+      }
+
+      const brRef = doc(db, 'brigadistas', target.docId);
+      try {
+        await updateDoc(brRef, {
+          enLinea: online,
+          ultimaConexion: nowIso,
+        });
+      } catch (err) {
+        const code =
+          err && typeof err === 'object' && 'code' in err
+            ? String((err as { code?: string }).code || '').toLowerCase()
+            : '';
+        // If base user doc does not exist in Firestore yet, seed it with presence fields
+        if (code === 'not-found' || code.includes('not-found')) {
+          try {
+            const fullPayload = toFirestoreBrigadistaPayload({
+              ...target.profile,
+              id: target.docId,
+              enLinea: online,
+              ultimaConexion: nowIso,
+            });
+            await setDoc(brRef, fullPayload);
+          } catch {
+            // Silently ignore transient presence errors
+          }
+        }
+      }
+    };
+
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+      void publishPresence(true, true);
+    }
+
+    const heartbeatTimer = window.setInterval(() => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        navigator.onLine &&
+        !offlineAutonomousRef.current
+      ) {
+        void publishPresence(true, true);
+      }
+    }, HEARTBEAT_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void publishPresence(false, true);
+      } else {
+        void publishPresence(true, false);
+      }
+    };
+
+    const handlePageHide = () => {
+      void publishPresence(false, true);
+    };
+
+    const handleOnline = () => {
+      if (
+        typeof document === 'undefined' ||
+        document.visibilityState === 'visible'
+      ) {
+        void publishPresence(true, false);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(heartbeatTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+      window.removeEventListener('online', handleOnline);
+      void publishPresence(false, true);
+    };
+  }, [activePresenceBrigadistaId, userSession?.observerName, effectiveOffline]);
+
   const persistBrigadistaProfile = useCallback(
     async (
       profile: BrigadistaProfile,
@@ -2126,6 +2312,15 @@ export function useCblsStore() {
         const existingSnap = await getDoc(brRef).catch(() => null);
         if (existingSnap && existingSnap.exists()) {
           const existingData = existingSnap.data() as Partial<BrigadistaProfile>;
+          const existingLast =
+            typeof existingData.ultimaConexion === 'string'
+              ? existingData.ultimaConexion
+              : '';
+          const profileLast =
+            typeof profile.ultimaConexion === 'string'
+              ? profile.ultimaConexion
+              : '';
+          const keepExistingPresence = existingLast > profileLast;
           clean = toFirestoreBrigadistaPayload({
             ...profile,
             id: existingData.id || clean.id,
@@ -2136,6 +2331,14 @@ export function useCblsStore() {
                 : clean.isAdmin,
             esBaseInicial:
               existingData.esBaseInicial === true ? true : undefined,
+            ...(keepExistingPresence
+              ? {
+                  ...(typeof existingData.enLinea === 'boolean'
+                    ? { enLinea: existingData.enLinea }
+                    : {}),
+                  ...(existingLast ? { ultimaConexion: existingLast } : {}),
+                }
+              : {}),
           });
         }
         await setDoc(brRef, clean);
