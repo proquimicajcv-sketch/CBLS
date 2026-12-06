@@ -1415,35 +1415,6 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
     references: REF_MAMM,
   },
   {
-    num: 376,
-    scientificName: 'Hydrochoerus isthmius',
-    commonName: 'Ponche / Capibara istmeño',
-    taxon: 'Mamíferos',
-    orderFamily: 'Rodentia · Caviidae',
-    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
-    iucn: 'LC',
-    medicalAlert: false,
-    activityCycle: 'Crepuscular',
-    photoUrl:
-      'https://inaturalist-open-data.s3.amazonaws.com/photos/64468897/medium.jpeg',
-    altitudinalRange: '0–350 m s. n. m.',
-    habitat:
-      'Humedales ribereños, pantanos, lagunas y bosques inundables de tierras bajas cálidas (presencia sumamente localizada/ocasional cerca de fronteras húmedas con Panamá).',
-    description:
-      'El roedor más grande de Centroamérica (25–35 kg; más pequeño que el capibara sudamericano H. hydrochaeris), cuerpo robusto en barril sin cola visible, pelaje áspero pardo rojizo a grisáceo, hocico cuadrado y dedos parcialmente palmeados.',
-    ethologyBehavior:
-      'Semiacuático, crepuscular y nocturno en zonas intervenidas; pasta gramíneas y plantas acuáticas cerca de orillas donde se zambulle de inmediato ante el peligro.',
-    reproductionNotes:
-      'Gestación cercana a 105–110 días con camadas de 2 a 4 crías precoces que nadan poco después de nacer.',
-    safetyCurationNotes:
-      'Datos Insuficientes (DD) en IUCN y registro de altísimo interés biogeográfico para Costa Rica (requiere obligatoriamente evidencia fotográfica o de cámara trampa nítida en curaduría).',
-    bioacousticsNotes:
-      'Emite ladridos secos de alarma, chasquidos suaves y silbidos de contacto grupal.',
-    featuredNote:
-      'Roedor semiacuático grande de humedales de tierras bajas; registro biogeográfico de alta prioridad curatorial.',
-    references: REF_MAMM,
-  },
-  {
     num: 377,
     scientificName: 'Myrmecophaga tridactyla',
     commonName: 'Oso hormiguero gigante / Oso caballo',

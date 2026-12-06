@@ -81,11 +81,7 @@ import {
   verificarPermisoAccionCBLS,
   verificarPinAutorizadoEspeciesCBLS,
 } from '../utils/brigadistas';
-import {
-  MIGRATORY_BIRDS_CBLS_CATALOG,
-  MIGRATORY_STATUS_BY_SCIENTIFIC_NAME,
-} from '../utils/migratoryBirdsCatalog';
-import { NATIONAL_SPECIES_CBLS_CATALOG } from '../utils/nationalSpeciesCatalog';
+import { MIGRATORY_STATUS_BY_SCIENTIFIC_NAME } from '../utils/migratoryBirdsCatalog';
 import {
   AMBITO_REGISTRO_CBLS,
   esAvistamientoOficialCBLS,
@@ -114,6 +110,7 @@ import {
   esRegistroCamaraTrampaCBLS,
   puedeEmitirAlertaEmergenciaCBLS,
   puedeSupervisarAlertasCBLS,
+  SPECIES_IMAGE_CACHE_NAME,
   type UbicacionForzadaCBLS,
 } from '../utils/platformCore';
 import {
@@ -199,201 +196,15 @@ function normalizeSpeciesPhotoRecord(sp: SpeciesRecord): SpeciesRecord {
   return sp;
 }
 
-const CATALOG_CURATED_ADDITIONS: SpeciesRecord[] = [
-  {
-    id: 'sp-cbls-268-mimus-gilvus',
-    catalogCode: 'CBLS-SP-268',
-    scientificName: 'Mimus gilvus',
-    commonName: 'Sinsonte tropical',
-    taxon: 'Aves',
-    iucn: 'LC',
-    medicalAlert: false,
-    curationStatus: 'Validado',
-    isSample: true,
-    photoUrl: 'https://cdn.download.ams.birds.cornell.edu/api/v2/asset/39877161/320',
-    photoTag: 'Vista general',
-    bioacoustics: {
-      hasCall: true,
-      dominantFreqKhz: 3.4,
-      pulsePattern: 'whistle',
-      notes:
-        'Canto muy variado, melodioso y prolongado compuesto por frases repetidas 2 a 4 veces seguidas, combinando silbidos claros, trinos y ocasionales imitaciones vocales de otras aves; canta con frecuencia desde perchas expuestas, cables o copas bajas al amanecer y ocasionalmente en noches con luna llena. Llamado de alerta áspero tipo “chack” o “tchak”.',
-    },
-    activityCycle: 'Diurna',
-    estatusMigratorio: 'residente',
-    ecology: {
-      chromaticsAnatomy:
-        'Ave paseriforme esbelta de la familia Mimidae (longitud aprox. 23–25 cm; peso ~48–56 g). Plumaje gris cenizo uniforme en dorso, coronilla y rabadilla, con ceja blanquecina fina, brida oscura que cruza el ojo de iris amarillo pálido a ambarino y partes inferiores gris blanquecino limpio. Alas pardo negruzcas con dos barras alares blancas estrechas y cola notablemente larga, escalonada y negruzca con puntas blancas muy visibles en vuelo. Pico negruzco delgado y ligeramente curvado hacia abajo; patas largas y negruzcas. Ambos sexos son similares.',
-      ethologyBehavior:
-        'Diurna, muy activa, conspicua y marcadamente territorial. Habita zonas abiertas y semiabiertas, bordes de bosque, matorrales, cafetales con sombra rala, potreros arbolados, jardines y áreas periurbanas desde tierras bajas hasta ~2 000–2 300 m s. n. m., en expansión progresiva por valles intermontanos y sectores de conectividad del Corredor Biológico Los Santos. Se desplaza con carreras rápidas sobre el suelo deteniéndose con la cola levantada y desplegando brevemente las alas para espantar insectos.',
-      courtshipReproduction:
-        'Anida principalmente entre febrero y agosto (puede realizar dos o más nidadas por temporada). Ambos miembros de la pareja defienden vigorosamente el territorio frente a intrusos y depredadores. Construyen un nido voluminoso en forma de copa abierta con ramitas espinosas, raicillas y fibras finas en arbustos densos, cercas vivas o árboles bajos (1–5 m). La puesta típica es de 2 a 3 huevos azul verdoso pálido con motas pardo rojizas; la hembra incuba ~13–15 días y ambos padres alimentan a los pichones.',
-      interIntraRelations:
-        'Omnívora oportunista que consume insectos (ortópteros, escarabajos, hormigas, larvas), arañas, pequeños lagartos y una amplia variedad de frutos carnosos y bayas (Solanaceae, Melastomataceae, moras y frutales de finca). Cumple un papel ecológico relevante como controladora de artrópodos en cafetales y dispersora de semillas pioneras en bordes y áreas en regeneración del corredor biológico.',
-      confirmedReferences:
-        'Stiles, F. G. & Skutch, A. F. (1989). A Guide to the Birds of Costa Rica. Cornell University Press. | Garrigues, R. & Dean, R. (2014). The Birds of Costa Rica: A Field Guide (2nd ed.). Zona Tropical / Cornell University Press. | BirdLife International / IUCN Red List (2020). Mimus gilvus (Categoría: LC). | Cornell Lab of Ornithology — Macaulay Library (ML39877161).',
-    },
-    featuredNote:
-      'Familia Mimidae · Ave gris esbelta de cola larga con puntas blancas y canto muy variado, presente en bordes abiertos, cafetales y zonas periurbanas del CBLS.',
-    updatedAt: '2026-12-05T23:20:00.000Z',
-    synced: true,
-    creatorName: 'Jorge C',
-  },
-  {
-    id: 'sp-cbls-269-ebrietas-anacreon',
-    catalogCode: 'CBLS-SP-269',
-    scientificName: 'Ebrietas anacreon',
-    commonName: 'Mariposa saltarín',
-    taxon: 'Insectos',
-    iucn: 'LC',
-    medicalAlert: false,
-    curationStatus: 'Validado',
-    isSample: true,
-    photoUrl:
-      'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTOBOVme0cxb6VbVGO3ute88Kb4qtMKL7YscrXtmxE77dET0Mb6HLo8v20&s=10',
-    photoTag: 'Vista general',
-    bioacoustics: {
-      hasCall: false,
-      notes: 'No aplica (Sin canto; lepidóptero diurno silencioso).',
-    },
-    activityCycle: 'Diurna',
-    ecology: {
-      chromaticsAnatomy:
-        'Mariposa diurna de la familia Hesperiidae (subfamilia Pyrginae, saltarines de alas extendidas; envergadura alar aprox. 30–36 mm). Presenta alas de color pardo oscuro a marrón chocolate con un patrón críptico de bandas transversales más oscuras, manchas difusas negruzcas y un leve brillo violáceo o grisáceo en el dorso según la incidencia de la luz. Cabeza ancha característica de los hespéridos, ojos grandes oscuros y antenas gruesas con ápice curvo en forma de gancho. Suele posarse con las alas completamente abiertas y aplanadas contra la superficie.',
-      ethologyBehavior:
-        'Diurna, de vuelo rápido, bajo y errático típico de los saltarines. Habita claros de bosque húmedo y premontano, bordes de senderos, quebradas sombreadas, matorrales en regeneración y cafetales diversificados desde tierras bajas hasta ~1 800 m s. n. m., incluyendo zonas de conectividad del Corredor Biológico Los Santos. Los adultos se posan con frecuencia en el envés o haz de hojas bajas, sobre suelo húmedo y en flores silvestres, mostrando comportamiento territorial al defender perchas soleadas.',
-      courtshipReproduction:
-        'Presenta metamorfosis completa (huevo, larva, pupa y adulto) con varias generaciones a lo largo del año en Costa Rica. Las hembras ovipositan de forma aislada sobre hojas tiernas de plantas hospederas principalmente de la familia Malpighiaceae (como especies de Stigmaphyllon, Heteropterys y Byrsonima). Las orugas construyen refugios doblando y uniendo segmentos foliares con seda, donde permanecen ocultas durante el día y se alimentan de noche antes de pupar dentro del refugio foliar.',
-      interIntraRelations:
-        'Los adultos se alimentan de néctar de flores de sotobosque y bordes (Asteraceae, Verbenaceae, Rubiaceae) y con frecuencia realizan «puddling» en barro húmedo, arenas de quebrada o excremento de aves para obtener sales minerales. Contribuye a la polinización local y sirve de presa para aves insectívoras, arañas y reptiles de sotobosque.',
-      confirmedReferences:
-        'Janzen, D. H. & Hallwachs, W. Area de Conservación Guanacaste (ACG) Caterpillar & Butterfly Inventory — Ebrietas anacreon (Hesperiidae). | Chacón, I. & Montero, J. (2007). Mariposas de Costa Rica / Butterflies and Moths of Costa Rica. Editorial INBio. | Butterflies of America / Warren, A. D. et al. Ebrietas anacreon (Staudinger, 1876).',
-    },
-    featuredNote:
-      'Familia Hesperiidae · Saltarín pardo críptico de bordes húmedos y senderos del CBLS que reposa con las alas extendidas y visita flores y suelo húmedo.',
-    updatedAt: '2026-12-05T23:48:00.000Z',
-    synced: true,
-    creatorName: 'Jorge C',
-  },
-  {
-    id: 'sp-cbls-270-oreothlypis-gutturalis',
-    catalogCode: 'CBLS-SP-270',
-    scientificName: 'Oreothlypis gutturalis',
-    commonName: 'Reinita garganta de fuego / Reinita flamígera',
-    taxon: 'Aves',
-    iucn: 'LC',
-    medicalAlert: false,
-    curationStatus: 'Validado',
-    isSample: true,
-    photoUrl: 'https://cdn.download.ams.birds.cornell.edu/api/v2/asset/245195141/320',
-    photoTag: 'Vista general',
-    bioacoustics: {
-      hasCall: true,
-      dominantFreqKhz: 6.2,
-      pulsePattern: 'chirp',
-      notes:
-        'Emite un canto zumbante y fino de notas agudas descendentes o vibrantes (“bzzz-tzi-tzi-tzi” o trino eléctrico suave) y frecuentes llamados de contacto agudos y secos (“tsip”, “chit”) mientras forrajea activamente en el dosel y bandadas mixtas de altura.',
-    },
-    activityCycle: 'Diurna',
-    estatusMigratorio: 'residente',
-    ecology: {
-      chromaticsAnatomy:
-        'Reinita montana endémica de las tierras altas de Costa Rica y el oeste de Panamá perteneciente a la familia Parulidae (longitud aprox. 12 cm; peso ~9–11 g). Plumaje inconfundible: dorso, coronilla y flancos gris pizarra azulado con un parche triangular negro intenso en la espalda superior y máscara facial oscura, contrastando con una brillante garganta y pecho superior naranja fuego a escarlata llameante; abdomen blanquecino. Pico fino y puntiagudo negro; la hembra muestra un tono anaranjado ligeramente más tenue y menor extensión del parche negro dorsal.',
-      ethologyBehavior:
-        'Diurna, muy activa e inquieta; residente estricta de bosques nubosos montanos, robledales de Quercus, bordes de bosque de altura y subpáramo entre 2 100 y 3 400 m s. n. m. (descendiendo ocasionalmente hasta ~1 500–1 800 m en época lluviosa) en la Cordillera de Talamanca y sectores altos del Corredor Biológico Los Santos (Dota, Cerro de la Muerte y cabeceras de Tarrazú). Forrajea entre el estrato medio y el dosel revisando musgos, bromelias, líquenes y follaje terminal, y suele liderar o acompañar bandadas mixtas de altura.',
-      courtshipReproduction:
-        'Se reproduce entre marzo y junio (final de estación seca e inicios de lluvias). Construye un nido compacto en forma de copa con musgo, fibras vegetales y raicillas finas, bien oculto entre epífitas, musgo colgante de robles o en taludes musgosos cubiertos por helechos y vegetación densa. La puesta habitual es de 2 huevos blancos con finas motas pardas; ambos progenitores participan en la crianza y defensa territorial.',
-      interIntraRelations:
-        'Principalmente insectívora (orugas, escarabajos pequeños, arañas y otros artrópodos de epífitas y follaje), complementando ocasionalmente su dieta con pequeñas bayas montanas y néctar de flores de altura. Es una especie indicadora clave de la integridad del bosque nuboso y los robledales de Talamanca.',
-      confirmedReferences:
-        'Stiles, F. G. & Skutch, A. F. (1989). A Guide to the Birds of Costa Rica. Cornell University Press. | Garrigues, R. & Dean, R. (2014). The Birds of Costa Rica: A Field Guide (2nd ed.). Zona Tropical / Cornell University Press. | BirdLife International / IUCN Red List (2020). Oreothlypis gutturalis (Categoría: LC). | Cornell Lab of Ornithology — Macaulay Library (ML245195141).',
-    },
-    featuredNote:
-      'Endémica regional de Costa Rica y oeste de Panamá (Parulidae) · Inconfundible en robledales y bosques nubosos altos de Los Santos por su garganta naranja fuego sobre plumaje gris pizarra.',
-    updatedAt: '2026-12-05T23:48:00.000Z',
-    synced: true,
-    creatorName: 'Jorge C',
-  },
-  {
-    id: 'sp-cbls-271-campylopterus-hemileucurus',
-    catalogCode: 'CBLS-SP-271',
-    scientificName: 'Campylopterus hemileucurus',
-    commonName: 'Colibrí ala de sable violáceo',
-    taxon: 'Aves',
-    iucn: 'LC',
-    medicalAlert: false,
-    curationStatus: 'Validado',
-    isSample: true,
-    photoUrl:
-      'https://media.istockphoto.com/id/2247775893/es/foto/ala-de-sable-viol%C3%A1ceo.jpg?s=612x612&w=0&k=20&c=35vTOHmKmh0PY3sf45v6_mD-HOivMrpjj7-c8X_1yHE=',
-    photoTag: 'Vista general',
-    bioacoustics: {
-      hasCall: true,
-      dominantFreqKhz: 5.4,
-      pulsePattern: 'chirp',
-      notes:
-        'Emite notas agudas, potentes y metálicas (“tzip”, “chip” o “skee”) en vuelo y durante persecuciones territoriales; en época reproductiva los machos forman asambleas vocales (leks) en el sotobosque emitiendo series repetitivas y penetrantes de chirridos agudos.',
-    },
-    activityCycle: 'Diurna',
-    estatusMigratorio: 'residente',
-    ecology: {
-      chromaticsAnatomy:
-        'Uno de los colibríes más grandes y robustos de Centroamérica, perteneciente a la familia Trochilidae (longitud aprox. 15 cm; peso ~9–12 g). Presenta notable dimorfismo sexual: el macho adulto exhibe cabeza, cuello y partes inferiores de un intenso azul violáceo iridiscente, dorso verde esmeralda oscuro y raquis ensanchados en las plumas primarias externas (característica «ala de sable»); la hembra es verde metálico arriba con partes inferiores grisáceas y garganta violeta brillante. Ambos sexos comparten un pico negro largo, grueso y marcadamente decurvado, mancha blanca postocular y cola ancha con las tres plumas externas ampliamente terminadas en blanco.',
-      ethologyBehavior:
-        'Diurna, vigorosa y frecuentemente territorial o de recorrido en ruta («traplining»). Habita el sotobosque y bordes de bosques húmedos premontanos y montanos bajos, quebradas boscosas, cafetales con sombra densa y plantaciones de banano/heliconias entre 400 y 2 400 m s. n. m., con presencia habitual en quebradas húmedas y laderas del Corredor Biológico Los Santos (Tarrazú, Dota y León Cortés). Realiza desplazamientos altitudinales estacionales siguiendo la floración.',
-      courtshipReproduction:
-        'Anida principalmente durante la estación lluviosa (de mayo a noviembre). Los machos se congregan en leks en el sotobosque para vocalizar y exhibirse; tras el apareamiento la hembra construye sola un nido en forma de copa profunda y voluminosa con musgo verde, fibras vegetales y telaraña, suspendido con frecuencia sobre arroyos o quebradas en ramas bajas. Pone 2 huevos blancos incubados durante ~19–21 días.',
-      interIntraRelations:
-        'Nectarívoro clave adaptado por su pico curvo y robusto a flores tubulares grandes como Heliconia, Musa, Cephaelis/Palicourea, Centropogon, Malvaviscus y Ericaceae, complementando su dieta proteica con pequeños insectos y arañas capturados al vuelo o del follaje. Cumple una función vital como polinizador de larga distancia en bosques fragmentados del corredor biológico.',
-      confirmedReferences:
-        'Stiles, F. G. & Skutch, A. F. (1989). A Guide to the Birds of Costa Rica. Cornell University Press. | Garrigues, R. & Dean, R. (2014). The Birds of Costa Rica: A Field Guide (2nd ed.). Zona Tropical / Cornell University Press. | BirdLife International / IUCN Red List (2020). Campylopterus hemileucurus (Categoría: LC).',
-    },
-    featuredNote:
-      'Familia Trochilidae · El colibrí más grande del sotobosque húmedo de Los Santos, inconfundible por su plumaje azul violáceo iridiscente, pico largo decurvado y puntas caudales blancas.',
-    updatedAt: '2026-12-05T23:48:00.000Z',
-    synced: true,
-    creatorName: 'Jorge C',
-  },
-  {
-    id: 'sp-cbls-272-setophaga-pitiayumi',
-    catalogCode: 'CBLS-SP-272',
-    scientificName: 'Setophaga pitiayumi',
-    commonName: 'Parula tropical / Reinita tropical (Tropical Parula)',
-    taxon: 'Aves',
-    iucn: 'LC',
-    medicalAlert: false,
-    curationStatus: 'Validado',
-    isSample: true,
-    photoUrl: 'https://cdn.download.ams.birds.cornell.edu/api/v2/asset/386925251/900',
-    photoTag: 'Vista general',
-    bioacoustics: {
-      hasCall: true,
-      dominantFreqKhz: 6.4,
-      pulsePattern: 'chirp',
-      notes:
-        'Emite un canto zumbante, fino y ascendente terminado en una nota breve o pequeño trino seco (“zeeeee-zip” o trino eléctrico agudo), además de llamados de contacto cortos y agudos (“tsip”, “chit”) desde la copa de los árboles mientras acompaña bandadas mixtas.',
-    },
-    activityCycle: 'Diurna',
-    estatusMigratorio: 'residente',
-    ecology: {
-      chromaticsAnatomy:
-        'Pequeña reinita residente de la familia Parulidae (longitud aprox. 10.5–11 cm; peso ~7–8 g). Presenta partes superiores gris azulado brillante con un característico parche triangular verde oliva amarillento en el centro de la espalda y dos barras alares blancas bien definidas; garganta y pecho amarillo intenso con un matiz anaranjado o rojizo en el centro del pecho (especialmente en el macho), degradando hacia abdomen blanquecino. El macho adulto exhibe máscara negruzca en las bridas y alrededor del ojo sin anillo ocular blanco; pico fino bicolor con mandíbula inferior amarillenta.',
-      ethologyBehavior:
-        'Diurna, muy ágil e inquieta; residente común en el dosel y subdosel de bosques húmedos y premontanos, bosques de galería, bordes arbolados, árboles cubiertos de epífitas y cafetales sombreados desde tierras bajas hasta ~2 000–2 200 m s. n. m. en las estribaciones y valles del Corredor Biológico Los Santos (Tarrazú, Dota y León Cortés). Forrajea activamente entre ramas finas, follaje terminal y epífitas, colgándose ágilmente de las hojas y participando con frecuencia en bandadas mixtas.',
-      courtshipReproduction:
-        'Se reproduce principalmente entre marzo y julio (fin de la estación seca e inicios de la lluviosa). Construye un nido globular o en bolsa colgante con entrada lateral, tejido con musgos, líquenes colgantes (barba de viejo / epífitas), fibras vegetales y telaraña, suspendido a mediana o gran altura en ramas frondosas (3–15 m). La puesta típica es de 2 huevos blancos con finas motas pardo rojizas; ambos progenitores cuidan a los pichones.',
-      interIntraRelations:
-        'Principalmente insectívora, especializada en capturar orugas, pequeños escarabajos, cigarras diminutas, arañas y otros artrópodos del dosel y epífitas, complementando ocasionalmente su dieta con bayas diminutas y néctar. Actúa como controladora natural de insectos fitófagos en copas de árboles de sombra y fragmentos boscosos del corredor.',
-      confirmedReferences:
-        'Stiles, F. G. & Skutch, A. F. (1989). A Guide to the Birds of Costa Rica. Cornell University Press. | Garrigues, R. & Dean, R. (2014). The Birds of Costa Rica: A Field Guide (2nd ed.). Zona Tropical / Cornell University Press. | BirdLife International / IUCN Red List (2020). Setophaga pitiayumi (Categoría: LC). | Cornell Lab of Ornithology — Macaulay Library (ML386925251).',
-    },
-    featuredNote:
-      'Familia Parulidae · Pequeña reinita de dosel gris azulada con espalda verde oliva, dos barras alares blancas y pecho amarillo anaranjado, habitual en bosques húmedos y cafetales sombreados del CBLS.',
-    updatedAt: '2026-12-05T23:52:00.000Z',
-    synced: true,
-    creatorName: 'Jorge C',
-  },
-];
+async function evictSpeciesPhotoFromOfflineCache(photoUrl?: string | null): Promise<void> {
+  if (!photoUrl || typeof caches === 'undefined') return;
+  try {
+    const cache = await caches.open(SPECIES_IMAGE_CACHE_NAME);
+    await cache.delete(photoUrl, { ignoreVary: true }).catch(() => undefined);
+  } catch {
+    // Cache API unavailable or restricted
+  }
+}
 
 export interface SightingMediaInput {
   photoFile?: File | null;
@@ -829,6 +640,8 @@ export function useCblsStore() {
           prev && prev.includes('Error de lectura en tiempo real') ? null : prev,
         );
         setLastSavedIso(new Date().toISOString());
+        // Always mirror authoritative server state (including Admin deletions) into IndexedDB
+        idbMirrorReadyRef.current = true;
         syncIdbMirror({ species: mergedSp, sightings: mergedSi });
         void idbReplaceBrigadistas(mergedBr).catch(() => undefined);
 
@@ -845,7 +658,9 @@ export function useCblsStore() {
     [syncIdbMirror],
   );
 
-  // One-time idempotent repair of broken/403 species photo URLs + deduplicated curated additions
+  // One-time idempotent repair of broken/403 species photo URLs + metadata backfill on EXISTING cloud docs only.
+  // IMPORTANT: Never auto-insert static species arrays into Firestore from client loads,
+  // so Admin deletions propagate permanently across all participants' devices and never resurrect.
   const runCloudCatalogMaintenance = useCallback(
     async (rawCloudSpecies: SpeciesRecord[]) => {
       if (catalogMaintenanceRanRef.current || !navigator.onLine || offlineAutonomousRef.current) {
@@ -904,101 +719,6 @@ export function useCblsStore() {
             for (const item of chunk) {
               await updateDoc(doc(db, 'species', item.id), item.patch).catch((err) => {
                 console.warn('No se pudo actualizar metadatos de especie en Firestore:', item.id, err);
-              });
-            }
-          });
-        }
-
-        // 3. Insert curated + migratory + national catalog additions strictly deduplicated
-        const SCIENTIFIC_SYNONYM_ALIASES: Record<string, string> = {
-          'boa imperato': 'boa imperator',
-          'mazama temama': 'mazama americana',
-        };
-        const canonicalSciKey = (raw: string): string => {
-          const key = normalizeSpeciesNameKey(raw);
-          return SCIENTIFIC_SYNONYM_ALIASES[key] || key;
-        };
-
-        const existingSci = new Set(
-          rawCloudSpecies.map((s) => canonicalSciKey(s.scientificName)),
-        );
-        const existingFullCom = new Set(
-          rawCloudSpecies.map((s) => normalizeSpeciesNameKey(s.commonName)).filter(Boolean),
-        );
-        const existingComParts = new Set<string>();
-        for (const s of rawCloudSpecies) {
-          const full = normalizeSpeciesNameKey(s.commonName);
-          if (full) existingComParts.add(full);
-          for (const part of String(s.commonName || '').split('/')) {
-            const p = normalizeSpeciesNameKey(part);
-            if (p) existingComParts.add(p);
-          }
-        }
-        const existingIds = new Set(rawCloudSpecies.map((s) => s.id));
-
-        const localAdditions = [
-          ...CATALOG_CURATED_ADDITIONS,
-          ...MIGRATORY_BIRDS_CBLS_CATALOG,
-        ];
-        const toInsert: SpeciesRecord[] = [];
-        for (const candidate of localAdditions) {
-          const sciKey = canonicalSciKey(candidate.scientificName);
-          const comKey = normalizeSpeciesNameKey(candidate.commonName);
-          const comParts = String(candidate.commonName || '')
-            .split('/')
-            .map((p) => normalizeSpeciesNameKey(p))
-            .filter(Boolean);
-          const dupByCommon =
-            existingComParts.has(comKey) || comParts.some((p) => existingComParts.has(p));
-          if (
-            existingIds.has(candidate.id) ||
-            existingSci.has(sciKey) ||
-            dupByCommon
-          ) {
-            continue;
-          }
-          existingIds.add(candidate.id);
-          existingSci.add(sciKey);
-          existingFullCom.add(comKey);
-          existingComParts.add(comKey);
-          toInsert.push(
-            toFirestoreSpeciesPayload({ ...candidate, updatedAt: nowIso }, nowIso),
-          );
-        }
-
-        // National catalog additions: deduplicate by id, canonical scientificName, and exact full commonName
-        for (const candidate of NATIONAL_SPECIES_CBLS_CATALOG) {
-          const sciKey = canonicalSciKey(candidate.scientificName);
-          const comKey = normalizeSpeciesNameKey(candidate.commonName);
-          if (
-            existingIds.has(candidate.id) ||
-            existingSci.has(sciKey) ||
-            existingFullCom.has(comKey)
-          ) {
-            continue;
-          }
-          existingIds.add(candidate.id);
-          existingSci.add(sciKey);
-          existingFullCom.add(comKey);
-          toInsert.push(
-            toFirestoreSpeciesPayload({ ...candidate, updatedAt: nowIso }, nowIso),
-          );
-        }
-
-        for (let i = 0; i < toInsert.length; i += 40) {
-          const chunk = toInsert.slice(i, i + 40);
-          const batch = writeBatch(db);
-          for (const cleanCandidate of chunk) {
-            batch.set(doc(db, 'species', cleanCandidate.id), cleanCandidate);
-          }
-          await batch.commit().catch(async () => {
-            for (const cleanCandidate of chunk) {
-              await setDoc(doc(db, 'species', cleanCandidate.id), cleanCandidate).catch((err) => {
-                console.warn(
-                  'No se pudo insertar especie curada en Firestore:',
-                  cleanCandidate.id,
-                  err,
-                );
               });
             }
           });
@@ -1554,51 +1274,44 @@ export function useCblsStore() {
     [refreshMediaStats, uploadSingleMediaWithTracking],
   );
 
-  // One-time upload of pre-existing local IndexedDB species (admin) + enable IDB mirror on all devices
+  // Cloud-authoritative IndexedDB sync readiness (never re-uploads deleted cloud species from old local IDB)
   const migrateLegacyLocalRecordsIfNeeded = useCallback(
     async (cloudSpeciesList: SpeciesRecord[]) => {
       if (migrationRanRef.current) return;
-      if (localStorage.getItem(CLOUD_MIGRATED_KEY) === '1') {
-        migrationRanRef.current = true;
-        idbMirrorReadyRef.current = true;
+      migrationRanRef.current = true;
+      idbMirrorReadyRef.current = true;
+
+      if (cloudSpeciesList.length > 0 || localStorage.getItem(CLOUD_MIGRATED_KEY) === '1') {
+        localStorage.setItem(CLOUD_MIGRATED_KEY, '1');
+        void idbReplaceAll(latestDataRef.current).catch(() => undefined);
         return;
       }
 
       const session = userSessionRef.current;
       if (!session?.isAdmin) {
-        idbMirrorReadyRef.current = true;
         void idbReplaceAll(latestDataRef.current).catch(() => undefined);
         return;
       }
-      migrationRanRef.current = true;
 
+      // Only bootstrap from legacy local IndexedDB if Firestore species collection is completely empty
       try {
         const legacy = initialIdbPromiseRef.current
           ? await initialIdbPromiseRef.current
           : { species: await idbGetAllSpecies(), sightings: await idbGetAllSightings() };
-        const localSp = legacy.species;
-        const localSi = legacy.sightings;
-
-        const cloudIds = new Set(cloudSpeciesList.map((s) => s.id));
-        const missingLocalSpecies = localSp.filter(
-          (sp) => sp.scientificName?.trim() && sp.commonName?.trim() && !cloudIds.has(sp.id),
+        const localSp = legacy.species.filter(
+          (sp) => sp.scientificName?.trim() && sp.commonName?.trim(),
         );
-
-        if (missingLocalSpecies.length > 0) {
+        if (localSp.length > 0) {
           const nowIso = new Date().toISOString();
-          for (const sp of missingLocalSpecies) {
+          for (const sp of localSp) {
             const cleanSp = toFirestoreSpeciesPayload(
               { ...sp, creatorName: sp.creatorName || session.observerName },
               nowIso,
             );
             await setDoc(doc(db, 'species', cleanSp.id), cleanSp);
           }
-
-          const validSpeciesIds = new Set([
-            ...cloudIds,
-            ...missingLocalSpecies.map((s) => sanitizeFirestoreId(s.id, 'sp')),
-          ]);
-          const cleanLocalSightings = localSi.filter(
+          const validSpeciesIds = new Set(localSp.map((s) => sanitizeFirestoreId(s.id, 'sp')));
+          const cleanLocalSightings = legacy.sightings.filter(
             (si) =>
               si.microhabitat !== 'Registro primario al catalogar la especie' &&
               (si.speciesId === UNIDENTIFIED_SPECIES_ID ||
@@ -1609,14 +1322,8 @@ export function useCblsStore() {
             const cleanSi = toFirestoreSightingPayload(si);
             await setDoc(doc(db, 'sightings', cleanSi.id), cleanSi);
           }
-
-          setStatusMessage(
-            `Se sincronizaron ${missingLocalSpecies.length} especie(s) locales con la nube para todos tus dispositivos.`,
-          );
         }
-
         localStorage.setItem(CLOUD_MIGRATED_KEY, '1');
-        idbMirrorReadyRef.current = true;
         void idbReplaceAll(latestDataRef.current).catch(() => undefined);
       } catch (err) {
         console.error('Error al migrar registros locales a la nube:', err);
@@ -1811,6 +1518,17 @@ export function useCblsStore() {
             const merged = mergePendingSpecies(items, outboxRef.current);
             setSpecies(merged);
             setLastSavedIso(new Date().toISOString());
+
+            if (!snapshot.metadata.fromCache) {
+              // Ensure real-time cloud deletions are immediately mirrored into IndexedDB & offline cache on all devices
+              idbMirrorReadyRef.current = true;
+              for (const change of snapshot.docChanges()) {
+                if (change.type === 'removed') {
+                  const removedSp = change.doc.data() as Partial<SpeciesRecord> | undefined;
+                  void evictSpeciesPhotoFromOfflineCache(removedSp?.photoUrl);
+                }
+              }
+            }
             syncIdbMirror({ species: merged });
 
             if (!snapshot.metadata.fromCache) {
@@ -1861,6 +1579,12 @@ export function useCblsStore() {
             updatePending();
             if (!snapshot.metadata.fromCache) {
               onHealthy();
+              idbMirrorReadyRef.current = true;
+              for (const change of snapshot.docChanges()) {
+                if (change.type === 'removed') {
+                  void idbDeleteMediaBySighting(change.doc.id).catch(() => undefined);
+                }
+              }
               setStorageError((prev) =>
                 prev && prev.includes('Error de lectura en tiempo real de avistamientos')
                   ? null
@@ -3364,11 +3088,33 @@ export function useCblsStore() {
         : speciesId;
       const relatedSightings = sightings.filter((s) => s.speciesId === speciesId);
 
-      // Delete immediately from IndexedDB + UI state
+      // Delete immediately from IndexedDB, pending outbox, offline photo cache & UI state
       await idbDeleteSpecies(speciesId).catch(() => undefined);
+      await idbRemoveOutboxItem(`outbox-sp-${speciesId}`).catch(() => undefined);
+      for (const si of relatedSightings) {
+        await idbDeleteMediaBySighting(si.id).catch(() => undefined);
+        await idbRemoveOutboxItem(`outbox-si-${si.id}`).catch(() => undefined);
+        await idbRemoveOutboxItem(`outbox-si-upd-${si.id}`).catch(() => undefined);
+        await idbRemoveOutboxItem(`outbox-si-val-${si.id}`).catch(() => undefined);
+      }
+      const remainingQueue = await idbGetAllOutboxItems().catch(() => outboxRef.current);
+      outboxRef.current = remainingQueue;
+      setOutboxItems(remainingQueue);
+      void evictSpeciesPhotoFromOfflineCache(targetSp?.photoUrl);
       void refreshMediaStats();
+
+      const nextSpecies = latestDataRef.current.species.filter((s) => s.id !== speciesId);
+      const nextSightings = latestDataRef.current.sightings.filter((s) => s.speciesId !== speciesId);
+      latestDataRef.current = {
+        ...latestDataRef.current,
+        species: nextSpecies,
+        sightings: nextSightings,
+      };
+      idbMirrorReadyRef.current = true;
+      void idbReplaceAll(latestDataRef.current).catch(() => undefined);
       setSpecies((prev) => prev.filter((s) => s.id !== speciesId));
       setSightings((prev) => prev.filter((s) => s.speciesId !== speciesId));
+      setLastSavedIso(new Date().toISOString());
       setStorageError(null);
 
       const isOfflineNow = effectiveOffline || !navigator.onLine;
@@ -3385,29 +3131,46 @@ export function useCblsStore() {
           retries: 0,
         });
         await appendCloudChangeLog('Eliminó especie', targetLabel, 'Pendiente de sincronizar', actorName);
-        setStatusMessage('Especie eliminada localmente. Se actualizará en la nube al reconectar.');
+        setStatusMessage('Especie eliminada localmente. Se actualizará en todos los dispositivos al reconectar.');
         return true;
       }
 
       try {
-        const batch = writeBatch(db);
-        batch.delete(doc(db, 'species', speciesId));
-        relatedSightings.forEach((si) => {
-          batch.delete(doc(db, 'sightings', si.id));
-        });
-        await batch.commit();
+        try {
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'species', speciesId));
+          relatedSightings.forEach((si) => {
+            batch.delete(doc(db, 'sightings', si.id));
+          });
+          await batch.commit();
+        } catch {
+          // Fallback to sequential deletes so a single missing sighting never blocks deleting the species doc
+          for (const si of relatedSightings) {
+            await deleteDoc(doc(db, 'sightings', si.id)).catch(() => undefined);
+          }
+          await deleteDoc(doc(db, 'species', speciesId));
+        }
 
         await appendCloudChangeLog('Eliminó especie', targetLabel, undefined, actorName);
         setLastSavedIso(new Date().toISOString());
-        setStatusMessage('Especie eliminada en tiempo real en todos los dispositivos.');
+        setStatusMessage('Especie eliminada permanentemente en tiempo real en todos los dispositivos.');
         return true;
       } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.DELETE, `species/${speciesId}`);
-        } catch {
-          setStorageError('No se pudo eliminar la especie de la base en la nube.');
-        }
-        return false;
+        console.warn('Eliminación de especie encolada para reintento en la nube:', err);
+        await enqueueOutbox({
+          id: `outbox-del-${speciesId}`,
+          kind: 'species_delete',
+          entityId: speciesId,
+          payload: {
+            speciesId,
+            sightingIds: relatedSightings.map((s) => s.id),
+          },
+          createdAt: new Date().toISOString(),
+          retries: 0,
+        });
+        await appendCloudChangeLog('Eliminó especie', targetLabel, 'Pendiente de sincronizar', actorName);
+        setStatusMessage('Especie eliminada localmente; se sincronizará con todos los dispositivos al recuperar conexión estable.');
+        return true;
       }
     },
     [
@@ -4205,6 +3968,12 @@ export function useCblsStore() {
       setOutboxItems(remainingQueue);
 
       void refreshMediaStats();
+      latestDataRef.current = {
+        ...latestDataRef.current,
+        sightings: latestDataRef.current.sightings.filter((s) => s.id !== sightingId),
+      };
+      idbMirrorReadyRef.current = true;
+      void idbReplaceAll(latestDataRef.current).catch(() => undefined);
       setSightings((prev) => prev.filter((s) => s.id !== sightingId));
       setLastSavedIso(new Date().toISOString());
       setStorageError(null);
