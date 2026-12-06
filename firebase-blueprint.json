@@ -39,6 +39,10 @@
           ]
         },
         "ecology": { "type": "object" },
+        "estatusMigratorio": {
+          "type": "string",
+          "enum": ["residente", "migratoria_boreal", "de_paso", "por_confirmar"]
+        },
         "featuredNote": { "type": "string", "maxLength": 500 },
         "updatedAt": { "type": "string", "maxLength": 64 },
         "synced": { "type": "boolean" },
@@ -117,6 +121,10 @@
             "Requiere revisión curatorial",
             "Solo género / familia"
           ]
+        },
+        "estatusMigratorio": {
+          "type": "string",
+          "enum": ["residente", "migratoria_boreal", "de_paso", "por_confirmar"]
         },
         "demography": { "type": "string", "maxLength": 200 },
         "behavior": { "type": "string", "maxLength": 300 },

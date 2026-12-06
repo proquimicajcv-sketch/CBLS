@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { SightingMediaInput } from '../hooks/useCblsStore';
 import type {
+  EstatusMigratorioCBLS,
   HoldridgeZoneId,
   SightingCanton,
   SightingEntry,
@@ -51,6 +52,11 @@ import {
   procesarArchivoMultimediaCBLS,
   validarPesoMultimediaCBLS,
 } from '../utils/platformCore';
+import {
+  ESTATUS_MIGRATORIO_CBLS,
+  ESTATUS_MIGRATORIO_OPTIONS,
+  normalizarEstatusMigratorioCBLS,
+} from '../utils/migratoryStatus';
 import { Button, inputClassName } from './ui';
 
 interface ExpressSightingModalProps {
@@ -120,6 +126,9 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const [unknownMode, setUnknownMode] = useState<boolean>(false);
   const [unknownHint, setUnknownHint] = useState<string>('');
   const [quickNotes, setQuickNotes] = useState<string>('');
+  const [estatusMigratorio, setEstatusMigratorio] =
+    useState<EstatusMigratorioCBLS>(ESTATUS_MIGRATORIO_CBLS.POR_CONFIRMAR);
+  const userEditedMigratoryRef = useRef<boolean>(false);
 
   // GPS auto-capture & quick adjustment
   const [latitude, setLatitude] = useState<number>(9.6562);
@@ -611,6 +620,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
           ...expressFields,
           individualCount: 1,
           observationMethod,
+          estatusMigratorio: normalizarEstatusMigratorioCBLS(estatusMigratorio),
           vitalStatus: 'Vivo',
           enCbls,
           corredorNombre: resolvedCorredor,
@@ -1411,6 +1421,13 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                           onClick={() => {
                             setSelectedSpeciesId(sp.id);
                             setUnknownMode(false);
+                            if (!userEditedMigratoryRef.current) {
+                              setEstatusMigratorio(
+                                normalizarEstatusMigratorioCBLS(
+                                  sp.estatusMigratorio,
+                                ),
+                              );
+                            }
                           }}
                           className={`rounded-lg border px-2.5 py-2 text-left transition ${
                             active
@@ -1430,6 +1447,46 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* Optional migratory status (no audio required) */}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="text-xs font-medium text-emerald-200/80">
+                  Estatus migratorio (opcional)
+                </span>
+                <span className="text-[10px] text-emerald-300/70">
+                  Por defecto: Por confirmar · Sin audio obligatorio
+                </span>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Estatus migratorio express"
+                className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+              >
+                {ESTATUS_MIGRATORIO_OPTIONS.map((opt) => {
+                  const active = estatusMigratorio === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => {
+                        userEditedMigratoryRef.current = true;
+                        setEstatusMigratorio(opt.value);
+                      }}
+                      className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
+                        active
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                          : 'border-emerald-900/70 bg-[#0b1f18] text-emerald-100/80 hover:border-emerald-600/60'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Optional quick note */}

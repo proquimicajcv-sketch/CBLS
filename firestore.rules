@@ -89,6 +89,7 @@ service cloud.firestore {
           'initialAbundanceNote',
           'bioacoustics',
           'activityCycle',
+          'estatusMigratorio',
           'ecology',
           'featuredNote',
           'updatedAt',
@@ -112,6 +113,7 @@ service cloud.firestore {
         && (!('initialAbundanceNote' in data) || (data.initialAbundanceNote is string && data.initialAbundanceNote.size() <= 200))
         && isValidBioacoustics(data.bioacoustics)
         && data.activityCycle in ['Diurna', 'Nocturna', 'Crepuscular', 'Crepuscular/Nocturna', 'Diurno/nocturno', 'Permanente (Flora)', 'Permanente (Fungi/Liquen)', 'Floración', 'Fructificación', 'Vegetativa', 'Con esporofitos', 'Floración y brotes']
+        && (!('estatusMigratorio' in data) || (data.estatusMigratorio in ['residente', 'migratoria_boreal', 'de_paso', 'por_confirmar']))
         && isValidEcology(data.ecology)
         && (!('featuredNote' in data) || (data.featuredNote is string && data.featuredNote.size() <= 500))
         && data.updatedAt is string && data.updatedAt.size() <= 64
@@ -167,6 +169,7 @@ service cloud.firestore {
           'notaCurador',
           'gpsAccuracyM',
           'idCertainty',
+          'estatusMigratorio',
           'demography',
           'behavior',
           'observedDate',
@@ -224,6 +227,7 @@ service cloud.firestore {
         && (!('notaCurador' in data) || (data.notaCurador is string && data.notaCurador.size() <= 1000))
         && (!('gpsAccuracyM' in data) || (data.gpsAccuracyM is int && data.gpsAccuracyM >= 1 && data.gpsAccuracyM <= 5000))
         && (!('idCertainty' in data) || (data.idCertainty in ['Confirmada en campo', 'Requiere revisión curatorial', 'Solo género / familia']))
+        && (!('estatusMigratorio' in data) || (data.estatusMigratorio in ['residente', 'migratoria_boreal', 'de_paso', 'por_confirmar']))
         && (!('demography' in data) || (data.demography is string && data.demography.size() <= 200))
         && (!('behavior' in data) || (data.behavior is string && data.behavior.size() <= 300))
         && data.observedDate is string && data.observedDate.size() <= 32
@@ -417,6 +421,7 @@ service cloud.firestore {
           'initialAbundanceNote',
           'bioacoustics',
           'activityCycle',
+          'estatusMigratorio',
           'ecology',
           'featuredNote',
           'updatedAt',
@@ -458,6 +463,7 @@ service cloud.firestore {
           'notaCurador',
           'gpsAccuracyM',
           'idCertainty',
+          'estatusMigratorio',
           'demography',
           'behavior',
           'observedDate',

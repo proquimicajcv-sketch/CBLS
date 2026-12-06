@@ -19,6 +19,12 @@ export type IucnCategory = 'LC' | 'NT' | 'VU' | 'EN' | 'CR';
 
 export type CurationStatus = 'Validado' | 'En revisión' | 'Borrador local';
 
+export type EstatusMigratorioCBLS =
+  | 'residente'
+  | 'migratoria_boreal'
+  | 'de_paso'
+  | 'por_confirmar';
+
 export type PhotoTag =
   | 'Vista general'
   | 'Ojo'
@@ -100,6 +106,7 @@ export interface SpeciesRecord {
   locality?: string;
   holdridgeZone?: HoldridgeZoneId;
   activityCycle: ActivityCycleOption;
+  estatusMigratorio?: EstatusMigratorioCBLS;
   ecology: EcologyFields;
   featuredNote?: string;
   updatedAt: string;
@@ -231,6 +238,7 @@ export interface SightingEntry {
   sitioExterno?: string;
   gpsAccuracyM?: number;
   idCertainty?: SightingIdCertainty;
+  estatusMigratorio?: EstatusMigratorioCBLS;
   demography?: string;
   behavior?: string;
   observedDate: string;

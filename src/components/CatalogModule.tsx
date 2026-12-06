@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import type {
   CurationStatus,
+  EstatusMigratorioCBLS,
   IucnCategory,
   PhotoTag,
   SightingEntry,
@@ -33,6 +34,12 @@ import type {
   UserSession,
 } from '../types/cbls';
 import { etiquetaRegistroExterno } from '../utils/corredoresCr';
+import {
+  ESTATUS_MIGRATORIO_CBLS,
+  ESTATUS_MIGRATORIO_OPTIONS,
+  normalizarEstatusMigratorioCBLS,
+  obtenerEtiquetaEstatusMigratorioCBLS,
+} from '../utils/migratoryStatus';
 import {
   FAUNA_ACTIVITY_CYCLES,
   FAUNA_PHOTO_TAGS,
@@ -169,6 +176,7 @@ function createEmptySpeciesDraft(
       notes: '',
     },
     activityCycle: isPlant ? 'Permanente (Flora)' : 'Diurna',
+    estatusMigratorio: isPlant ? undefined : ESTATUS_MIGRATORIO_CBLS.POR_CONFIRMAR,
     ecology: {
       chromaticsAnatomy: '',
       ethologyBehavior: '',
@@ -616,6 +624,10 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     botanicalGroup: draft.botanicalGroup?.trim() || undefined,
     macroPhotoUrl: draft.macroPhotoUrl?.trim() || undefined,
     initialAbundanceNote: draft.initialAbundanceNote?.trim() || undefined,
+    estatusMigratorio:
+      draft.taxon === 'Plantas' || draft.taxon === 'Hongos'
+        ? undefined
+        : normalizarEstatusMigratorioCBLS(draft.estatusMigratorio),
     bioacoustics: {
       ...draft.bioacoustics,
       hasCall:
@@ -1144,6 +1156,17 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     <span>
                       {activeSchema.isPlant ? 'Fenología' : 'Actividad'}: {activeSpecies.activityCycle}
                     </span>
+                    {!activeSchema.isPlant && activeSpecies.taxon !== 'Hongos' && (
+                      <>
+                        {' · '}
+                        <span className="font-medium text-emerald-200/90">
+                          Estatus migratorio:{' '}
+                          {obtenerEtiquetaEstatusMigratorioCBLS(
+                            activeSpecies.estatusMigratorio,
+                          )}
+                        </span>
+                      </>
+                    )}
                     {activeSpecies.medicalAlert && (
                       <>
                         {' · '}
@@ -1989,6 +2012,35 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       ))}
                     </select>
                   </Field>
+
+                  {!draftSchema.isPlant && draft.taxon !== 'Hongos' && (
+                    <Field
+                      label="Estatus migratorio"
+                      htmlFor="sp-migratory-status"
+                    >
+                      <select
+                        id="sp-migratory-status"
+                        value={normalizarEstatusMigratorioCBLS(
+                          draft.estatusMigratorio,
+                        )}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            estatusMigratorio: normalizarEstatusMigratorioCBLS(
+                              e.target.value,
+                            ) as EstatusMigratorioCBLS,
+                          }))
+                        }
+                        className={inputClassName}
+                      >
+                        {ESTATUS_MIGRATORIO_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  )}
 
                   <div className="flex items-end sm:col-span-2">
                     <label className="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-control border border-border bg-input px-3.5 py-2.5 text-sm text-foreground">

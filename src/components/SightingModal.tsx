@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { SightingMediaInput } from '../hooks/useCblsStore';
 import type {
+  EstatusMigratorioCBLS,
   HoldridgeZoneId,
   SightingCanton,
   SightingEntry,
@@ -52,6 +53,11 @@ import {
   obtenerAltitudRespaldoPorCoordsCBLS,
   subscribePuntoMapaActualCBLS,
 } from '../utils/mapPointSync';
+import {
+  ESTATUS_MIGRATORIO_CBLS,
+  ESTATUS_MIGRATORIO_OPTIONS,
+  normalizarEstatusMigratorioCBLS,
+} from '../utils/migratoryStatus';
 import {
   obtenerGeolocalizacionForzadaCBLS,
   procesarArchivoMultimediaCBLS,
@@ -165,6 +171,13 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     useState<SightingEntry['weatherCondition']>('Neblina montana');
 
   // Extended CBLS field monitoring fields
+  const [estatusMigratorio, setEstatusMigratorio] =
+    useState<EstatusMigratorioCBLS>(
+      normalizarEstatusMigratorioCBLS(
+        editingSighting?.estatusMigratorio ?? defaultSp?.estatusMigratorio,
+      ),
+    );
+  const userEditedMigratoryRef = useRef<boolean>(false);
   const [vitalStatus, setVitalStatus] = useState<SightingVitalStatus>('Vivo');
   const [mortalityCause, setMortalityCause] = useState<string>('Atropello vehicular');
   const [mortalityRoadType, setMortalityRoadType] = useState<string>(
@@ -387,6 +400,10 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       setPhotoUrl(editingSighting.photoUrl || '');
       setVideoUrl(editingSighting.videoUrl || '');
       setAudioUrl(editingSighting.audioUrl || '');
+      setEstatusMigratorio(
+        normalizarEstatusMigratorioCBLS(editingSighting.estatusMigratorio),
+      );
+      userEditedMigratoryRef.current = Boolean(editingSighting.estatusMigratorio);
 
       let active = true;
       const toRevoke: string[] = [];
@@ -450,7 +467,11 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     const sp = speciesList.find((s) => s.id === initialSpeciesId) ?? speciesList[0];
     if (sp) {
       setSpeciesId(sp.id);
+      setEstatusMigratorio(normalizarEstatusMigratorioCBLS(sp.estatusMigratorio));
+    } else {
+      setEstatusMigratorio(ESTATUS_MIGRATORIO_CBLS.POR_CONFIRMAR);
     }
+    userEditedMigratoryRef.current = false;
     if (presetCoords) {
       const cleanLat = Number(presetCoords.latitude.toFixed(6));
       const cleanLng = Number(presetCoords.longitude.toFixed(6));
@@ -1098,6 +1119,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
           speciesId,
           individualCount,
           observationMethod,
+          estatusMigratorio: normalizarEstatusMigratorioCBLS(estatusMigratorio),
           sourceDetail: sourceDetail.trim() || undefined,
           vitalStatus,
           mortality: isMortalityAlert
@@ -1224,7 +1246,16 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                 id="obs-species"
                 autoFocus
                 value={speciesId}
-                onChange={(e) => setSpeciesId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSpeciesId(nextId);
+                  if (!userEditedMigratoryRef.current) {
+                    const nextSp = speciesList.find((s) => s.id === nextId);
+                    setEstatusMigratorio(
+                      normalizarEstatusMigratorioCBLS(nextSp?.estatusMigratorio),
+                    );
+                  }
+                }}
                 className={inputClassName}
               >
                 {speciesList.length === 0 ? (
@@ -1517,6 +1548,46 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* 2A. ESTATUS MIGRATORIO (sin requisito de audio/canto) */}
+            <div className="space-y-2.5 rounded-xl border border-emerald-800/60 bg-[#091a14] p-3.5 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-medium text-emerald-100/90">
+                  Estatus migratorio
+                </span>
+                <span className="text-[11px] text-emerald-300/75">
+                  Por defecto: Por confirmar · No requiere grabación de audio
+                </span>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Estatus migratorio del registro"
+                className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+              >
+                {ESTATUS_MIGRATORIO_OPTIONS.map((opt) => {
+                  const active = estatusMigratorio === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => {
+                        userEditedMigratoryRef.current = true;
+                        setEstatusMigratorio(opt.value);
+                      }}
+                      className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                        active
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                          : 'border-emerald-800/70 bg-[#0b1f18] text-emerald-100/80 hover:border-emerald-500/60'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* 2B. CONTEXTO GEOGRÁFICO: DENTRO DEL CBLS VS. OTRO CORREDOR DE CR */}

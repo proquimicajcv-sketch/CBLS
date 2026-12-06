@@ -4,6 +4,7 @@ import type {
   BrigadistaProfile,
   EstadoAprobacionBrigadista,
   EstadoValidacionAvistamiento,
+  EstatusMigratorioCBLS,
   RolBrigadista,
   SightingEntry,
   UserSession,
@@ -1105,6 +1106,7 @@ export function validarAvistamientoCBLS(
     notaCurador = '',
     nombreComunConfirmado,
     nombreCientificoConfirmado,
+    estatusMigratorio,
     ocultarUbicacion,
     radioProteccionKm,
     latitudAproximada,
@@ -1114,6 +1116,7 @@ export function validarAvistamientoCBLS(
     notaCurador?: string;
     nombreComunConfirmado?: string;
     nombreCientificoConfirmado?: string;
+    estatusMigratorio?: EstatusMigratorioCBLS;
     ocultarUbicacion?: boolean;
     radioProteccionKm?: number;
     latitudAproximada?: number;
@@ -1192,6 +1195,13 @@ export function validarAvistamientoCBLS(
     fotoNombreArchivo: undefined,
     localPhotoId: undefined,
     idCertainty: 'Confirmada en campo',
+    estatusMigratorio:
+      estatusMigratorio &&
+      ['residente', 'migratoria_boreal', 'de_paso', 'por_confirmar'].includes(
+        estatusMigratorio,
+      )
+        ? estatusMigratorio
+        : avistamiento.estatusMigratorio || 'por_confirmar',
     estadoValidacion: ESTADOS_VALIDACION_CBLS.VERIFICADO,
     validadoPor: nombreValidador.trim().slice(0, 120),
     rolValidador: permisos.etiqueta,

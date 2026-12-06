@@ -38,6 +38,7 @@ import type {
   ChangeLogAction,
   ChangeLogEntry,
   EstadoAprobacionBrigadista,
+  EstatusMigratorioCBLS,
   HoldridgeZoneId,
   LocalMediaCapture,
   NotificacionInternaCBLS,
@@ -80,6 +81,10 @@ import {
   verificarPermisoAccionCBLS,
   verificarPinAutorizadoEspeciesCBLS,
 } from '../utils/brigadistas';
+import {
+  MIGRATORY_BIRDS_CBLS_CATALOG,
+  MIGRATORY_STATUS_BY_SCIENTIFIC_NAME,
+} from '../utils/migratoryBirdsCatalog';
 import {
   calcularCentroAproximado1KmCBLS,
   DEFAULT_PROTECTION_RADIUS_KM,
@@ -207,6 +212,7 @@ const CATALOG_CURATED_ADDITIONS: SpeciesRecord[] = [
         'Canto muy variado, melodioso y prolongado compuesto por frases repetidas 2 a 4 veces seguidas, combinando silbidos claros, trinos y ocasionales imitaciones vocales de otras aves; canta con frecuencia desde perchas expuestas, cables o copas bajas al amanecer y ocasionalmente en noches con luna llena. Llamado de alerta áspero tipo “chack” o “tchak”.',
     },
     activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
     ecology: {
       chromaticsAnatomy:
         'Ave paseriforme esbelta de la familia Mimidae (longitud aprox. 23–25 cm; peso ~48–56 g). Plumaje gris cenizo uniforme en dorso, coronilla y rabadilla, con ceja blanquecina fina, brida oscura que cruza el ojo de iris amarillo pálido a ambarino y partes inferiores gris blanquecino limpio. Alas pardo negruzcas con dos barras alares blancas estrechas y cola notablemente larga, escalonada y negruzca con puntas blancas muy visibles en vuelo. Pico negruzco delgado y ligeramente curvado hacia abajo; patas largas y negruzcas. Ambos sexos son similares.',
@@ -281,6 +287,7 @@ const CATALOG_CURATED_ADDITIONS: SpeciesRecord[] = [
         'Emite un canto zumbante y fino de notas agudas descendentes o vibrantes (“bzzz-tzi-tzi-tzi” o trino eléctrico suave) y frecuentes llamados de contacto agudos y secos (“tsip”, “chit”) mientras forrajea activamente en el dosel y bandadas mixtas de altura.',
     },
     activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
     ecology: {
       chromaticsAnatomy:
         'Reinita montana endémica de las tierras altas de Costa Rica y el oeste de Panamá perteneciente a la familia Parulidae (longitud aprox. 12 cm; peso ~9–11 g). Plumaje inconfundible: dorso, coronilla y flancos gris pizarra azulado con un parche triangular negro intenso en la espalda superior y máscara facial oscura, contrastando con una brillante garganta y pecho superior naranja fuego a escarlata llameante; abdomen blanquecino. Pico fino y puntiagudo negro; la hembra muestra un tono anaranjado ligeramente más tenue y menor extensión del parche negro dorsal.',
@@ -320,6 +327,7 @@ const CATALOG_CURATED_ADDITIONS: SpeciesRecord[] = [
         'Emite notas agudas, potentes y metálicas (“tzip”, “chip” o “skee”) en vuelo y durante persecuciones territoriales; en época reproductiva los machos forman asambleas vocales (leks) en el sotobosque emitiendo series repetitivas y penetrantes de chirridos agudos.',
     },
     activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
     ecology: {
       chromaticsAnatomy:
         'Uno de los colibríes más grandes y robustos de Centroamérica, perteneciente a la familia Trochilidae (longitud aprox. 15 cm; peso ~9–12 g). Presenta notable dimorfismo sexual: el macho adulto exhibe cabeza, cuello y partes inferiores de un intenso azul violáceo iridiscente, dorso verde esmeralda oscuro y raquis ensanchados en las plumas primarias externas (característica «ala de sable»); la hembra es verde metálico arriba con partes inferiores grisáceas y garganta violeta brillante. Ambos sexos comparten un pico negro largo, grueso y marcadamente decurvado, mancha blanca postocular y cola ancha con las tres plumas externas ampliamente terminadas en blanco.',
@@ -358,6 +366,7 @@ const CATALOG_CURATED_ADDITIONS: SpeciesRecord[] = [
         'Emite un canto zumbante, fino y ascendente terminado en una nota breve o pequeño trino seco (“zeeeee-zip” o trino eléctrico agudo), además de llamados de contacto cortos y agudos (“tsip”, “chit”) desde la copa de los árboles mientras acompaña bandadas mixtas.',
     },
     activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
     ecology: {
       chromaticsAnatomy:
         'Pequeña reinita residente de la familia Parulidae (longitud aprox. 10.5–11 cm; peso ~7–8 g). Presenta partes superiores gris azulado brillante con un característico parche triangular verde oliva amarillento en el centro de la espalda y dos barras alares blancas bien definidas; garganta y pecho amarillo intenso con un matiz anaranjado o rojizo en el centro del pecho (especialmente en el macho), degradando hacia abdomen blanquecino. El macho adulto exhibe máscara negruzca en las bridas y alrededor del ojo sin anillo ocular blanco; pico fino bicolor con mandíbula inferior amarillenta.',
@@ -856,31 +865,95 @@ export function useCblsStore() {
           }
         }
 
-        // 2. Insert curated catalog additions strictly deduplicated by scientificName & commonName
+        // 2. Backfill ONLY `estatusMigratorio` on pre-existing matching species without altering prior fields
+        const toBackfill: Array<{ id: string; estatusMigratorio: EstatusMigratorioCBLS }> = [];
+        for (const sp of rawCloudSpecies) {
+          if (sp.estatusMigratorio) continue;
+          const sciKey = normalizeSpeciesNameKey(sp.scientificName);
+          const expectedStatus = MIGRATORY_STATUS_BY_SCIENTIFIC_NAME[sciKey];
+          if (expectedStatus) {
+            toBackfill.push({ id: sp.id, estatusMigratorio: expectedStatus });
+          }
+        }
+        for (let i = 0; i < toBackfill.length; i += 40) {
+          const chunk = toBackfill.slice(i, i + 40);
+          const batch = writeBatch(db);
+          for (const item of chunk) {
+            batch.update(doc(db, 'species', item.id), {
+              estatusMigratorio: item.estatusMigratorio,
+            });
+          }
+          await batch.commit().catch(async () => {
+            for (const item of chunk) {
+              await updateDoc(doc(db, 'species', item.id), {
+                estatusMigratorio: item.estatusMigratorio,
+              }).catch((err) => {
+                console.warn('No se pudo actualizar estatusMigratorio en Firestore:', item.id, err);
+              });
+            }
+          });
+        }
+
+        // 3. Insert curated + migratory catalog additions strictly deduplicated by id, scientificName & commonName
         const existingSci = new Set(
           rawCloudSpecies.map((s) => normalizeSpeciesNameKey(s.scientificName)),
         );
-        const existingCom = new Set(
-          rawCloudSpecies.map((s) => normalizeSpeciesNameKey(s.commonName)),
-        );
+        const existingCom = new Set<string>();
+        for (const s of rawCloudSpecies) {
+          const full = normalizeSpeciesNameKey(s.commonName);
+          if (full) existingCom.add(full);
+          for (const part of String(s.commonName || '').split('/')) {
+            const p = normalizeSpeciesNameKey(part);
+            if (p) existingCom.add(p);
+          }
+        }
         const existingIds = new Set(rawCloudSpecies.map((s) => s.id));
 
-        for (const candidate of CATALOG_CURATED_ADDITIONS) {
+        const allAdditions = [
+          ...CATALOG_CURATED_ADDITIONS,
+          ...MIGRATORY_BIRDS_CBLS_CATALOG,
+        ];
+        const toInsert: SpeciesRecord[] = [];
+        for (const candidate of allAdditions) {
           const sciKey = normalizeSpeciesNameKey(candidate.scientificName);
           const comKey = normalizeSpeciesNameKey(candidate.commonName);
+          const comParts = String(candidate.commonName || '')
+            .split('/')
+            .map((p) => normalizeSpeciesNameKey(p))
+            .filter(Boolean);
+          const dupByCommon =
+            existingCom.has(comKey) || comParts.some((p) => existingCom.has(p));
           if (
             existingIds.has(candidate.id) ||
             existingSci.has(sciKey) ||
-            existingCom.has(comKey)
+            dupByCommon
           ) {
             continue;
           }
-          const cleanCandidate = toFirestoreSpeciesPayload(
-            { ...candidate, updatedAt: nowIso },
-            nowIso,
+          existingIds.add(candidate.id);
+          existingSci.add(sciKey);
+          existingCom.add(comKey);
+          toInsert.push(
+            toFirestoreSpeciesPayload({ ...candidate, updatedAt: nowIso }, nowIso),
           );
-          await setDoc(doc(db, 'species', cleanCandidate.id), cleanCandidate).catch((err) => {
-            console.warn('No se pudo insertar especie curada en Firestore:', candidate.id, err);
+        }
+
+        for (let i = 0; i < toInsert.length; i += 40) {
+          const chunk = toInsert.slice(i, i + 40);
+          const batch = writeBatch(db);
+          for (const cleanCandidate of chunk) {
+            batch.set(doc(db, 'species', cleanCandidate.id), cleanCandidate);
+          }
+          await batch.commit().catch(async () => {
+            for (const cleanCandidate of chunk) {
+              await setDoc(doc(db, 'species', cleanCandidate.id), cleanCandidate).catch((err) => {
+                console.warn(
+                  'No se pudo insertar especie curada en Firestore:',
+                  cleanCandidate.id,
+                  err,
+                );
+              });
+            }
           });
         }
       } catch (err) {
@@ -4324,6 +4397,7 @@ export function useCblsStore() {
         notaCurador?: string;
         ocultarUbicacion?: boolean;
         radioProteccionKm?: number;
+        estatusMigratorio?: EstatusMigratorioCBLS;
       },
     ): Promise<{ ok: boolean; error?: string }> => {
       const session = userSessionRef.current;
@@ -4353,6 +4427,10 @@ export function useCblsStore() {
       try {
         validated = validarAvistamientoCBLS(existing, session, {
           ...input,
+          estatusMigratorio:
+            input.estatusMigratorio ??
+            existing.estatusMigratorio ??
+            confirmedSp?.estatusMigratorio,
           nombreComunConfirmado: confirmedSp?.commonName,
           nombreCientificoConfirmado: confirmedSp?.scientificName,
           radioProteccionKm: approxCenter?.radioKm ?? input.radioProteccionKm,

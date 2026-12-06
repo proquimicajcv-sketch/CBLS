@@ -22,6 +22,7 @@ import {
 import type { SightingMediaInput } from '../hooks/useCblsStore';
 import type {
   BrigadistaProfile,
+  EstatusMigratorioCBLS,
   HoldridgeZoneId,
   SightingCanton,
   SightingEntry,
@@ -66,6 +67,10 @@ import {
   type BrigadaTerritorialCBLS,
   type PeriodoConteoCBLS,
 } from '../utils/platformCore';
+import {
+  contarVerificadosPorEstatusMigratorioCBLS,
+  ESTATUS_MIGRATORIO_OPTIONS,
+} from '../utils/migratoryStatus';
 import { Button, inputClassName, Surface } from './ui';
 
 const BRIGADA_TO_CANTON: Record<BrigadaTerritorialCBLS, SightingCanton> = {
@@ -127,6 +132,17 @@ export const PortadaPeriodSummaryCard: React.FC<PortadaPeriodSummaryCardProps> =
   const maxSerieValue = useMemo(
     () => Math.max(1, ...resumen.seriePeriodos.map((s) => s.verificados)),
     [resumen.seriePeriodos],
+  );
+
+  const desgloseMigratorioPeriodo = useMemo(
+    () =>
+      contarVerificadosPorEstatusMigratorioCBLS(sightings, {
+        brigada: brigadaFiltro,
+        periodo,
+        clavePeriodo: resumen.clavePeriodoActual,
+        brigadistas,
+      }),
+    [sightings, brigadaFiltro, periodo, resumen.clavePeriodoActual, brigadistas],
   );
 
   const periodoLabels: Array<{ id: PeriodoConteoCBLS; label: string }> = [
@@ -358,6 +374,33 @@ export const PortadaPeriodSummaryCard: React.FC<PortadaPeriodSummaryCardProps> =
             </div>
           </div>
         </div>
+
+        {/* Verified-only Migratory Status Breakdown for active period & brigade */}
+        <div className="rounded-xl border border-emerald-900/70 bg-[#071711] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-white">
+              Desglose por estatus migratorio (Solo verificados · {resumen.etiquetaPeriodoActual})
+            </span>
+            <span className="font-mono text-[10px] text-emerald-300/75">
+              Sin requisito de canto/audio
+            </span>
+          </div>
+          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {ESTATUS_MIGRATORIO_OPTIONS.map((opt) => (
+              <div
+                key={opt.value}
+                className="rounded-lg border border-emerald-900/70 bg-[#091a14] px-3 py-2"
+              >
+                <span className="block text-[11px] text-emerald-200/75">
+                  {opt.label}
+                </span>
+                <span className="mt-0.5 block font-display text-lg font-bold tabular-nums text-emerald-100">
+                  {desgloseMigratorioPeriodo[opt.value] ?? 0}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </Surface>
   );
@@ -386,6 +429,7 @@ interface CameraTrapBrigadePanelProps {
       notaCurador?: string;
       ocultarUbicacion?: boolean;
       radioProteccionKm?: number;
+      estatusMigratorio?: EstatusMigratorioCBLS;
     },
   ) => Promise<{ ok: boolean; error?: string }>;
 }

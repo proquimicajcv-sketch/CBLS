@@ -371,6 +371,14 @@ export function toFirestoreSpeciesPayload(
   if (typeof raw.creatorName === 'string' && raw.creatorName.trim()) {
     payload.creatorName = raw.creatorName.trim().slice(0, 120);
   }
+  if (
+    raw.estatusMigratorio &&
+    ['residente', 'migratoria_boreal', 'de_paso', 'por_confirmar'].includes(
+      raw.estatusMigratorio,
+    )
+  ) {
+    payload.estatusMigratorio = raw.estatusMigratorio;
+  }
 
   return stripUndefinedAndBinary(payload);
 }
@@ -514,6 +522,13 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
   ) {
     payload.idCertainty = raw.idCertainty;
   }
+  payload.estatusMigratorio =
+    raw.estatusMigratorio &&
+    ['residente', 'migratoria_boreal', 'de_paso', 'por_confirmar'].includes(
+      raw.estatusMigratorio,
+    )
+      ? raw.estatusMigratorio
+      : 'por_confirmar';
   if (typeof raw.demography === 'string' && raw.demography.trim()) {
     payload.demography = raw.demography.trim().slice(0, 200);
   }

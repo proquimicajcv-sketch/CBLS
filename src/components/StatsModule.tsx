@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type {
   BrigadistaProfile,
+  EstatusMigratorioCBLS,
   SightingEntry,
   SpeciesRecord,
   UserSession,
@@ -26,6 +27,17 @@ import {
 import { formatElevationAmplitude } from '../utils/fieldGuide';
 import { obtenerNombreAvistamientoCBLS } from '../utils/expressPhoto';
 import { buildBrigadistaLeaderboard } from '../utils/ranks';
+import {
+  contarVerificadosPorEstatusMigratorioCBLS,
+  ESTATUS_MIGRATORIO_OPTIONS,
+  normalizarEstatusMigratorioCBLS,
+  obtenerEtiquetaEstatusMigratorioCBLS,
+} from '../utils/migratoryStatus';
+import {
+  BRIGADAS_TERRITORIALES_CBLS,
+  type BrigadaTerritorialCBLS,
+  type PeriodoConteoCBLS,
+} from '../utils/platformCore';
 import { BrigadeChallengeCard, BrigadistaLeaderboard } from './BrigadistaBadges';
 import { Button, Surface } from './ui';
 
@@ -93,23 +105,58 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
   const [validationFilter, setValidationFilter] = useState<
     'todos' | 'verificados'
   >('todos');
+  const [migratoryFilter, setMigratoryFilter] = useState<
+    'todos' | EstatusMigratorioCBLS
+  >('todos');
+  const [migratoryCardPeriodo, setMigratoryCardPeriodo] = useState<
+    'todos' | PeriodoConteoCBLS
+  >('todos');
+  const [migratoryCardBrigada, setMigratoryCardBrigada] =
+    useState<BrigadaTerritorialCBLS | null>(null);
+
+  const speciesMap = useMemo(
+    () => new Map(species.map((s) => [s.id, s])),
+    [species],
+  );
 
   const verifiedSightingsCount = useMemo(
     () => sightings.filter((s) => esAvistamientoVerificado(s)).length,
     [sightings],
   );
 
-  const filteredSightings = useMemo(
+  const filteredSightings = useMemo(() => {
+    return sightings.filter((s) => {
+      if (validationFilter === 'verificados' && !esAvistamientoVerificado(s)) {
+        return false;
+      }
+      if (migratoryFilter !== 'todos') {
+        const sp = speciesMap.get(s.speciesId);
+        const est = normalizarEstatusMigratorioCBLS(
+          s.estatusMigratorio ?? sp?.estatusMigratorio,
+        );
+        if (est !== migratoryFilter) return false;
+      }
+      return true;
+    });
+  }, [sightings, validationFilter, migratoryFilter, speciesMap]);
+
+  const verifiedMigratoryBreakdown = useMemo(
     () =>
-      validationFilter === 'verificados'
-        ? sightings.filter((s) => esAvistamientoVerificado(s))
-        : sightings,
-    [sightings, validationFilter],
+      contarVerificadosPorEstatusMigratorioCBLS(sightings, {
+        brigada: migratoryCardBrigada,
+        periodo: migratoryCardPeriodo === 'todos' ? null : migratoryCardPeriodo,
+        brigadistas,
+      }),
+    [sightings, migratoryCardBrigada, migratoryCardPeriodo, brigadistas],
   );
 
-  const speciesMap = useMemo(
-    () => new Map(species.map((s) => [s.id, s])),
-    [species],
+  const verifiedMigratoryTotal = useMemo(
+    () =>
+      Object.values(verifiedMigratoryBreakdown).reduce(
+        (sum, count) => sum + count,
+        0,
+      ),
+    [verifiedMigratoryBreakdown],
   );
 
   const diversity = useMemo(
@@ -254,6 +301,12 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
         (h) =>
           `- ${h.zone.name} (${h.zone.minElevation}-${h.zone.maxElevation} m): ${h.obsCount} avistamientos | ${h.individuals} individuos`,
       ),
+      '',
+      'DESGLOSE VERIFICADO POR ESTATUS MIGRATORIO (SOLO VERIFICADOS):',
+      ...ESTATUS_MIGRATORIO_OPTIONS.map(
+        (opt) =>
+          `- ${opt.label}: ${verifiedMigratoryBreakdown[opt.value] ?? 0} verificados`,
+      ),
     ];
     triggerDownload(
       `Informe_Auditoria_CBLS_${new Date().toISOString().slice(0, 10)}.txt`,
@@ -321,7 +374,140 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
             <span className="font-mono text-[11px] opacity-85">({verifiedSightingsCount})</span>
           </button>
         </div>
+
+        {/* Filtro por Estatus Migratorio */}
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-emerald-900/60 pt-2.5">
+          <span className="text-xs font-medium text-emerald-200/85">
+            Filtrar estadísticas por estatus migratorio:
+          </span>
+          <div
+            role="group"
+            aria-label="Filtrar estadísticas por estatus migratorio"
+            className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-emerald-900/80 bg-[#071711] p-1"
+          >
+            <button
+              type="button"
+              onClick={() => setMigratoryFilter('todos')}
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                migratoryFilter === 'todos'
+                  ? 'border border-emerald-400/55 bg-emerald-500/20 text-white'
+                  : 'border border-transparent text-emerald-200/75 hover:text-white'
+              }`}
+            >
+              Todos
+            </button>
+            {ESTATUS_MIGRATORIO_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setMigratoryFilter(opt.value)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  migratoryFilter === opt.value
+                    ? 'border border-emerald-400/55 bg-emerald-500/20 text-white'
+                    : 'border border-transparent text-emerald-200/75 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
+
+      {/* Desglose Estricto por Estatus Migratorio (Solo Verificados) */}
+      <Surface className="divide-y divide-border">
+        <div className="flex flex-col gap-3 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-foreground">
+              Desglose por Estatus Migratorio (Solo Verificados)
+            </h2>
+            <p className="text-xs text-muted">
+              Conteo estricto de registros en estado verificado ({verifiedMigratoryTotal} en el filtro activo) · Sin requisito de canto/audio
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-emerald-800/80 bg-[#071711] p-1">
+              {(
+                [
+                  { id: 'todos', label: 'Histórico' },
+                  { id: 'semana', label: 'Semana' },
+                  { id: 'mes', label: 'Mes' },
+                  { id: 'trimestre', label: 'Trimestre' },
+                ] as const
+              ).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setMigratoryCardPeriodo(p.id)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    migratoryCardPeriodo === p.id
+                      ? 'bg-emerald-500/25 text-white'
+                      : 'text-emerald-200/75 hover:text-white'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="inline-flex flex-wrap rounded-xl border border-emerald-800/80 bg-[#071711] p-1">
+              <button
+                type="button"
+                onClick={() => setMigratoryCardBrigada(null)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  migratoryCardBrigada === null
+                    ? 'bg-emerald-500/25 text-white'
+                    : 'text-emerald-200/75 hover:text-white'
+                }`}
+              >
+                Todas
+              </button>
+              {BRIGADAS_TERRITORIALES_CBLS.map((b) => (
+                <button
+                  key={b}
+                  type="button"
+                  onClick={() =>
+                    setMigratoryCardBrigada((prev) => (prev === b ? null : b))
+                  }
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    migratoryCardBrigada === b
+                      ? 'bg-emerald-500/25 text-white'
+                      : 'text-emerald-200/75 hover:text-white'
+                  }`}
+                >
+                  {b}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 divide-y divide-border sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+          {ESTATUS_MIGRATORIO_OPTIONS.map((opt) => {
+            const count = verifiedMigratoryBreakdown[opt.value] ?? 0;
+            const pct =
+              verifiedMigratoryTotal > 0
+                ? Math.round((count / verifiedMigratoryTotal) * 100)
+                : 0;
+            return (
+              <div key={opt.value} className="p-4">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-medium text-emerald-200/85">
+                    {opt.label}
+                  </span>
+                  <span className="font-mono text-[11px] text-muted">
+                    {pct}%
+                  </span>
+                </div>
+                <p className="mt-1 font-display text-2xl font-bold tabular-nums text-foreground">
+                  {count}
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted">
+                  verificado{count === 1 ? '' : 's'}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </Surface>
 
       {/* Summary Metrics */}
       <Surface className="divide-y divide-border md:grid md:grid-cols-3 md:divide-x md:divide-y-0">
@@ -577,6 +763,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
                 <th className="px-4 py-3 font-mono">dwc:occurrenceID</th>
                 <th className="px-4 py-3">Especie</th>
                 <th className="px-4 py-3">Validación</th>
+                <th className="px-4 py-3">Estatus migratorio</th>
                 <th className="px-4 py-3">Detección</th>
                 <th className="px-4 py-3 font-mono">Conteo</th>
                 <th className="px-4 py-3">Localidad</th>
@@ -587,10 +774,10 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
             <tbody className="divide-y divide-border">
               {filteredSightings.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-6 text-center text-muted">
+                  <td colSpan={9} className="px-4 py-6 text-center text-muted">
                     {validationFilter === 'verificados'
-                      ? 'Aún no hay avistamientos validados como Grado Científico. Los curadores pueden validarlos en la bandeja de Curaduría.'
-                      : 'No hay avistamientos registrados en la base de datos.'}
+                      ? 'Aún no hay avistamientos validados como Grado Científico para este filtro.'
+                      : 'No hay avistamientos registrados que coincidan con el filtro actual.'}
                   </td>
                 </tr>
               ) : (
@@ -600,6 +787,9 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
                   const hasFieldPhoto = Boolean(obs.fotoTemporal || obs.localPhotoId);
                   const hasMedia = obs.photoUrl || obs.videoUrl || obs.audioUrl;
                   const isVerified = esAvistamientoVerificado(obs);
+                  const migratoryLabel = obtenerEtiquetaEstatusMigratorioCBLS(
+                    obs.estatusMigratorio ?? sp?.estatusMigratorio,
+                  );
                   return (
                     <tr key={obs.id} className="hover:bg-foreground/5">
                       <td className="px-4 py-3 font-mono text-muted">{obs.occurrenceId}</td>
@@ -623,6 +813,9 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
                             Observación de campo
                           </span>
                         )}
+                      </td>
+                      <td className="px-4 py-3 text-emerald-200/90 whitespace-nowrap">
+                        {migratoryLabel}
                       </td>
                       <td className="px-4 py-3 text-secondary">
                         {obs.observationMethod || 'En persona'}

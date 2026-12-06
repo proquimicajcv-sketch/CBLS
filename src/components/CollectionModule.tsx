@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, Plus, Search, Trash2, X } from 'lucide-react';
 import type {
   CurationStatus,
+  EstatusMigratorioCBLS,
   SightingEntry,
   SpeciesRecord,
   TaxonGroup,
@@ -24,6 +25,11 @@ import {
   speciesMatchesHabitat,
   type HabitatQuickFilterId,
 } from '../utils/fieldGuide';
+import {
+  ESTATUS_MIGRATORIO_OPTIONS,
+  normalizarEstatusMigratorioCBLS,
+  obtenerEtiquetaEstatusMigratorioCBLS,
+} from '../utils/migratoryStatus';
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
 interface CollectionModuleProps {
@@ -55,6 +61,9 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
   const [curationFilter, setCurationFilter] = useState<CurationStatus | 'Todos'>(
     'Todos',
   );
+  const [migratoryFilter, setMigratoryFilter] = useState<
+    EstatusMigratorioCBLS | 'Todos'
+  >('Todos');
   const permisos = useMemo(
     () => obtenerPermisosUsuarioCBLS(currentUser),
     [currentUser],
@@ -112,6 +121,11 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
       if (!speciesMatchesHabitat(sp, habitatFilter)) return false;
       if (curationFilter !== 'Todos' && sp.curationStatus !== curationFilter)
         return false;
+      if (migratoryFilter !== 'Todos') {
+        if (sp.taxon === 'Plantas' || sp.taxon === 'Hongos') return false;
+        if (normalizarEstatusMigratorioCBLS(sp.estatusMigratorio) !== migratoryFilter)
+          return false;
+      }
       if (!normalized) return true;
       const zoneName = sp.holdridgeZone
         ? getHoldridgeZoneInfo(sp.holdridgeZone).name.toLowerCase()
@@ -126,7 +140,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
         getSpeciesQuickRole(sp).toLowerCase().includes(normalized)
       );
     });
-  }, [species, selectedTaxon, habitatFilter, curationFilter, query]);
+  }, [species, selectedTaxon, habitatFilter, curationFilter, migratoryFilter, query]);
 
   return (
     <div className="space-y-6">
@@ -253,8 +267,8 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
           })}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-          <div className="relative md:col-span-7">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+          <div className={canAddSpecies ? 'relative md:col-span-5' : 'relative md:col-span-6'}>
             <label htmlFor="collection-search" className="sr-only">
               Buscar por nombre científico, nombre común, localidad o código
             </label>
@@ -262,7 +276,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
             <input
               id="collection-search"
               type="search"
-              placeholder="Buscar por nombre científico, común, familia botánica o código..."
+              placeholder="Buscar por nombre científico, común, familia o código..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className={`${inputClassName} pl-10 pr-10`}
@@ -279,7 +293,30 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
             )}
           </div>
 
-          <div className={canAddSpecies ? 'md:col-span-3' : 'md:col-span-5'}>
+          <div className={canAddSpecies ? 'md:col-span-3' : 'md:col-span-3'}>
+            <label htmlFor="migratory-select" className="sr-only">
+              Filtrar por estatus migratorio
+            </label>
+            <select
+              id="migratory-select"
+              value={migratoryFilter}
+              onChange={(e) =>
+                setMigratoryFilter(
+                  e.target.value as EstatusMigratorioCBLS | 'Todos',
+                )
+              }
+              className={inputClassName}
+            >
+              <option value="Todos">Estatus migratorio: Todos</option>
+              {ESTATUS_MIGRATORIO_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  Estatus: {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className={canAddSpecies ? 'md:col-span-2' : 'md:col-span-3'}>
             <label htmlFor="curation-select" className="sr-only">
               Filtrar por estado de curaduría
             </label>
@@ -388,9 +425,21 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                       <p className="text-sm italic text-muted">
                         {sp.scientificName}
                       </p>
-                      {sp.botanicalGroup && (
+                      {(sp.botanicalGroup ||
+                        (sp.estatusMigratorio &&
+                          sp.estatusMigratorio !== 'por_confirmar')) && (
                         <p className="mt-0.5 text-[11px] font-medium text-secondary">
-                          {sp.botanicalGroup}
+                          {[
+                            sp.botanicalGroup,
+                            sp.estatusMigratorio &&
+                            sp.estatusMigratorio !== 'por_confirmar'
+                              ? obtenerEtiquetaEstatusMigratorioCBLS(
+                                  sp.estatusMigratorio,
+                                )
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </p>
                       )}
                     </div>
@@ -485,7 +534,9 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                 onClick={() => {
                   setQuery('');
                   setSelectedTaxon('Todos');
+                  setHabitatFilter('todos');
                   setCurationFilter('Todos');
+                  setMigratoryFilter('Todos');
                 }}
               >
                 Restablecer filtros

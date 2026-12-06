@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type {
   BrigadistaProfile,
+  EstatusMigratorioCBLS,
   SightingEntry,
   SpeciesRecord,
   UserSession,
@@ -51,6 +52,11 @@ import {
   esRegistroCamaraTrampaCBLS,
   resolverEstacionCamaraTrampaCBLS,
 } from '../utils/platformCore';
+import {
+  ESTATUS_MIGRATORIO_OPTIONS,
+  normalizarEstatusMigratorioCBLS,
+  obtenerEtiquetaEstatusMigratorioCBLS,
+} from '../utils/migratoryStatus';
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
 type CurationQueueFilter =
@@ -71,6 +77,7 @@ interface CurationModuleProps {
       notaCurador?: string;
       ocultarUbicacion?: boolean;
       radioProteccionKm?: number;
+      estatusMigratorio?: EstatusMigratorioCBLS;
     },
   ) => Promise<{ ok: boolean; error?: string }>;
   onOpenSpeciesDetail: (speciesId: string) => void;
@@ -206,6 +213,9 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
   const [noteBySighting, setNoteBySighting] = useState<Record<string, string>>({});
   const [hideLocationBySighting, setHideLocationBySighting] = useState<
     Record<string, boolean>
+  >({});
+  const [migratoryBySighting, setMigratoryBySighting] = useState<
+    Record<string, EstatusMigratorioCBLS>
   >({});
   const [resolvedFieldPhotos, setResolvedFieldPhotos] = useState<
     Record<string, string>
@@ -388,6 +398,15 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
       ...prev,
       [sighting.id]: prev[sighting.id] ?? sighting.ubicacionOculta === true,
     }));
+    const existingSp = speciesMap.get(sighting.speciesId);
+    setMigratoryBySighting((prev) => ({
+      ...prev,
+      [sighting.id]:
+        prev[sighting.id] ??
+        normalizarEstatusMigratorioCBLS(
+          sighting.estatusMigratorio ?? existingSp?.estatusMigratorio,
+        ),
+    }));
   };
 
   const handleValidateAction = async (
@@ -419,11 +438,19 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
     const shouldHideLocation =
       hideLocationBySighting[sighting.id] ?? sighting.ubicacionOculta === true;
 
+    const chosenSp = speciesMap.get(chosenSpeciesId);
+    const chosenMigratory =
+      migratoryBySighting[sighting.id] ??
+      normalizarEstatusMigratorioCBLS(
+        sighting.estatusMigratorio ?? chosenSp?.estatusMigratorio,
+      );
+
     const res = await onValidateSighting(sighting.id, {
       especieIdConfirmada: chosenSpeciesId,
       notaCurador: note,
       ocultarUbicacion: canHideLocation ? shouldHideLocation : undefined,
       radioProteccionKm: DEFAULT_PROTECTION_RADIUS_KM,
+      estatusMigratorio: chosenMigratory,
     });
 
     setSavingId(null);
@@ -803,6 +830,10 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                         {isCameraTrap
                           ? `Cámara trampa${cameraTrapStation ? ` · Estación ${cameraTrapStation}` : ''}`
                           : sighting.observationMethod || 'En persona'}
+                        {' · '}
+                        <span className="text-emerald-200/95">
+                          Estatus: {obtenerEtiquetaEstatusMigratorioCBLS(sighting.estatusMigratorio ?? sp?.estatusMigratorio)}
+                        </span>
                       </p>
                     </div>
 
@@ -955,12 +986,20 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                                 <button
                                   key={candidate.id}
                                   type="button"
-                                  onClick={() =>
+                                  onClick={() => {
                                     setSelectedSpeciesBySighting((prev) => ({
                                       ...prev,
                                       [sighting.id]: candidate.id,
-                                    }))
-                                  }
+                                    }));
+                                    if (candidate.estatusMigratorio) {
+                                      setMigratoryBySighting((prev) => ({
+                                        ...prev,
+                                        [sighting.id]: normalizarEstatusMigratorioCBLS(
+                                          candidate.estatusMigratorio,
+                                        ),
+                                      }));
+                                    }
+                                  }}
                                   className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
                                     isPicked
                                       ? 'border-emerald-400/70 bg-emerald-500/20 text-white'
@@ -1008,9 +1047,46 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                         )}
                       </div>
 
-                      {/* Diagnostic Curator Note */}
+                      {/* Diagnostic Curator Note + Estatus Migratorio */}
                       <div className="flex flex-col justify-between space-y-3">
-                        <div className="space-y-2">
+                        <div className="space-y-3">
+                          <div className="space-y-1.5">
+                            <span className="block text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                              Estatus migratorio (sin requisito de audio)
+                            </span>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {ESTATUS_MIGRATORIO_OPTIONS.map((opt) => {
+                                const currentEst =
+                                  migratoryBySighting[sighting.id] ??
+                                  normalizarEstatusMigratorioCBLS(
+                                    sighting.estatusMigratorio ??
+                                      chosenSpecies?.estatusMigratorio,
+                                  );
+                                const active = currentEst === opt.value;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() =>
+                                      setMigratoryBySighting((prev) => ({
+                                        ...prev,
+                                        [sighting.id]: opt.value,
+                                      }))
+                                    }
+                                    className={`rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold transition ${
+                                      active
+                                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                                        : 'border-emerald-900/70 bg-[#05100c] text-emerald-200/80 hover:border-emerald-600/60'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
                           <label
                             htmlFor={`nota-curador-${sighting.id}`}
                             className="block text-xs font-semibold uppercase tracking-wider text-emerald-300"
@@ -1072,6 +1148,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                               </span>
                             </label>
                           )}
+                          </div>
                         </div>
 
                         <div className="flex flex-wrap items-center justify-end gap-2 pt-2">

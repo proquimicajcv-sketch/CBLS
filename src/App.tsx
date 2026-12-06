@@ -382,6 +382,7 @@ export default function App() {
       input: {
         especieIdConfirmada?: string | null;
         notaCurador?: string;
+        estatusMigratorio?: 'residente' | 'migratoria_boreal' | 'de_paso' | 'por_confirmar';
         ocultarUbicacion?: boolean;
         radioProteccionKm?: number;
       },
