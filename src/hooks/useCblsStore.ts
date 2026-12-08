@@ -3285,21 +3285,30 @@ export function useCblsStore() {
         return;
       }
 
+      const resolvedObserverName =
+        (cleanEntry.observer || '').trim() ||
+        activeSession?.observerName?.trim() ||
+        'Observador CBLS';
+
       const resolvedRolObservador =
         cleanEntry.rolObservador ||
         (activeSession &&
         normalizeBrigadistaKey(activeSession.observerName) ===
-          normalizeBrigadistaKey(cleanEntry.observer)
+          normalizeBrigadistaKey(resolvedObserverName)
           ? activeSession.rol
           : undefined) ||
-        resolveRolForObserver(cleanEntry.observer, brigadistasRef.current);
+        resolveRolForObserver(resolvedObserverName, brigadistasRef.current);
 
       const resolvedBrigada =
         resolvedRolObservador === ROLES_CBLS.ALIADO
           ? ALIADO_COMUNITARIO_LABEL
           : cleanEntry.brigadaUsuario ||
-            activeSession?.brigada ||
-            resolveBrigadaForObserver(cleanEntry.observer, brigadistasRef.current);
+            (activeSession &&
+            normalizeBrigadistaKey(activeSession.observerName) ===
+              normalizeBrigadistaKey(resolvedObserverName)
+              ? activeSession.brigada
+              : undefined) ||
+            resolveBrigadaForObserver(resolvedObserverName, brigadistasRef.current);
 
       const resolvedAmbito =
         cleanEntry.ambitoRegistro ??
@@ -3334,6 +3343,7 @@ export function useCblsStore() {
 
       const basePayload = toFirestoreSightingPayload({
         ...cleanEntry,
+        observer: resolvedObserverName,
         ambitoRegistro: resolvedAmbito,
         enCbls: resolvedEnCbls,
         regionBiogeografica: rangeAlert.regionEspecie,
@@ -3724,9 +3734,29 @@ export function useCblsStore() {
         longitude: mergedLng,
       });
 
+      const resolvedUpdatedObserver =
+        (cleanUpdates.observer || '').trim() || existing.observer;
+      const observerChanged =
+        normalizeBrigadistaKey(resolvedUpdatedObserver) !==
+        normalizeBrigadistaKey(existing.observer);
+      const resolvedUpdatedRol = observerChanged
+        ? resolveRolForObserver(resolvedUpdatedObserver, brigadistasRef.current)
+        : existing.rolObservador ??
+          resolveRolForObserver(resolvedUpdatedObserver, brigadistasRef.current);
+      const resolvedUpdatedBrigada =
+        resolvedUpdatedRol === ROLES_CBLS.ALIADO
+          ? ALIADO_COMUNITARIO_LABEL
+          : observerChanged
+            ? resolveBrigadaForObserver(resolvedUpdatedObserver, brigadistasRef.current)
+            : existing.brigadaUsuario ??
+              resolveBrigadaForObserver(resolvedUpdatedObserver, brigadistasRef.current);
+
       const basePayload = toFirestoreSightingPayload({
         ...existing,
         ...cleanUpdates,
+        observer: resolvedUpdatedObserver,
+        rolObservador: resolvedUpdatedRol,
+        brigadaUsuario: resolvedUpdatedBrigada,
         id: existing.id,
         occurrenceId: existing.occurrenceId,
         createdAt: existing.createdAt,

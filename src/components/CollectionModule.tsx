@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, Plus, Search, Trash2, User, X } from 'lucide-react';
 import type {
   CurationStatus,
   EstatusMigratorioCBLS,
@@ -103,10 +103,18 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
     >();
     activeSightings.forEach((s) => {
       const prev = map.get(s.speciesId) ?? { sightingsCount: 0, individuals: 0 };
+      const curKey = `${s.observedDate || ''} ${s.observedTime || ''} ${s.createdAt || ''}`;
+      const prevKey = prev.latestSighting
+        ? `${prev.latestSighting.observedDate || ''} ${prev.latestSighting.observedTime || ''} ${prev.latestSighting.createdAt || ''}`
+        : '';
+      const latestSighting =
+        !prev.latestSighting || curKey.localeCompare(prevKey) > 0
+          ? s
+          : prev.latestSighting;
       map.set(s.speciesId, {
         sightingsCount: prev.sightingsCount + 1,
         individuals: prev.individuals + s.individualCount,
-        latestSighting: prev.latestSighting ?? s,
+        latestSighting,
       });
     });
     return map;
@@ -538,12 +546,25 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                       {getSpeciesQuickRole(sp)}
                     </p>
 
-                    <div className="pt-1 font-mono text-xs text-muted">
+                    <div className="space-y-1 pt-1 font-mono text-xs text-muted">
                       {stats.latestSighting && latestZone ? (
                         <>
-                          <span>{stats.latestSighting.elevationM} m s.n.m.</span>
-                          {' · '}
-                          <span className="font-sans">{latestZone.shortName}</span>
+                          <div>
+                            <span>{stats.latestSighting.elevationM} m s.n.m.</span>
+                            {' · '}
+                            <span className="font-sans">{latestZone.shortName}</span>
+                          </div>
+                          {stats.latestSighting.observer && (
+                            <p className="flex items-center gap-1 font-sans text-[11px] text-primary">
+                              <User className="h-3 w-3 shrink-0" />
+                              <span className="truncate">
+                                Avistado por:{' '}
+                                <strong className="font-semibold">
+                                  {stats.latestSighting.observer}
+                                </strong>
+                              </span>
+                            </p>
+                          )}
                         </>
                       ) : (
                         <span className="font-sans text-primary/85">

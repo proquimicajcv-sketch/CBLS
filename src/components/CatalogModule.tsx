@@ -20,6 +20,7 @@ import {
   Sprout,
   Square,
   Trash2,
+  User,
   Volume2,
   X,
 } from 'lucide-react';
@@ -457,7 +458,13 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   };
 
   const speciesSightings = activeSpecies
-    ? sightings.filter((o) => o.speciesId === activeSpecies.id)
+    ? sightings
+        .filter((o) => o.speciesId === activeSpecies.id)
+        .sort((a, b) => {
+          const da = `${a.observedDate || ''} ${a.observedTime || ''} ${a.createdAt || ''}`;
+          const db = `${b.observedDate || ''} ${b.observedTime || ''} ${b.createdAt || ''}`;
+          return db.localeCompare(da);
+        })
     : [];
   const speciesTotalIndividuals = speciesSightings.reduce(
     (sum, s) => sum + s.individualCount,
@@ -993,9 +1000,19 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
           <div className="grid grid-cols-1 divide-y divide-border md:grid-cols-2 md:gap-px md:divide-y-0 md:bg-border">
             {filteredListSpecies.map((sp) => {
               const isSelected = modalOpen && mode !== 'create' && activeSpecies?.id === sp.id;
-              const spSightingCount = sightings.filter(
+              const spSightingsForRow = sightings.filter(
                 (o) => o.speciesId === sp.id,
-              ).length;
+              );
+              const spSightingCount = spSightingsForRow.length;
+              const latestSpSighting = spSightingsForRow.reduce<SightingEntry | null>(
+                (latest, cur) => {
+                  if (!latest) return cur;
+                  const a = `${latest.observedDate || ''} ${latest.observedTime || ''} ${latest.createdAt || ''}`;
+                  const b = `${cur.observedDate || ''} ${cur.observedTime || ''} ${cur.createdAt || ''}`;
+                  return b.localeCompare(a) > 0 ? cur : latest;
+                },
+                null,
+              );
               return (
                 <button
                   key={sp.id}
@@ -1048,6 +1065,15 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       <span className="font-medium text-emerald-300">Rol ecológico:</span>{' '}
                       {getSpeciesQuickRole(sp)}
                     </p>
+                    {latestSpSighting?.observer && (
+                      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-primary">
+                        <User className="h-3 w-3 shrink-0" />
+                        <span className="truncate">
+                          Avistado por: <strong className="font-semibold">{latestSpSighting.observer}</strong>
+                          {spSightingCount > 1 ? ` (+${spSightingCount - 1} reg.)` : ''}
+                        </span>
+                      </p>
+                    )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <span className="font-mono text-xs text-muted">
@@ -1307,40 +1333,80 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       : 'Ficha de referencia (Especie de muestra)'}
                   </p>
                   {speciesSightings.length > 0 ? (() => {
+                    const latest = speciesSightings[0];
                     const latestVis = obtenerCoordenadasVisiblesCBLS(
-                      speciesSightings[0],
+                      latest,
                       currentUser,
                       communityMode,
                     );
+                    const latestVerified = esAvistamientoVerificado(latest);
+                    const latestObsRol =
+                      latest.rolObservador ??
+                      resolveRolForObserver(latest.observer, brigadistas);
+                    const latestIsAlly =
+                      latestObsRol === ROLES_CBLS.ALIADO ||
+                      latest.brigadaUsuario === ALIADO_COMUNITARIO_LABEL;
+                    const distinctObservers = Array.from(
+                      new Set(
+                        speciesSightings
+                          .map((s) => (s.observer || '').trim())
+                          .filter(Boolean),
+                      ),
+                    );
                     return (
                     <>
+                      <div className="flex flex-wrap items-center gap-1.5 rounded-control border border-primary/30 bg-primary/10 px-2.5 py-2 text-xs">
+                        <User className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <span className="text-foreground/80">Avistamiento registrado por:</span>
+                        <strong className="font-semibold text-primary">
+                          {latest.observer || 'Observador CBLS'}
+                        </strong>
+                        {latestIsAlly ? (
+                          <span className="inline-flex items-center gap-1 rounded border border-teal-400/40 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-teal-200">
+                            <Sprout className="h-2.5 w-2.5" />
+                            {ALIADO_COMUNITARIO_LABEL}
+                          </span>
+                        ) : latest.brigadaUsuario ? (
+                          <span className="rounded border border-emerald-500/30 bg-[#071711] px-1.5 py-0.5 font-mono text-[10px] text-emerald-200">
+                            Brigada {latest.brigadaUsuario}
+                          </span>
+                        ) : null}
+                        {latestVerified && (
+                          <span className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
+                            <CheckCircle2 className="h-3 w-3 text-emerald-300" />
+                            Verificado · {latest.validadoPor || 'CBLS'}
+                          </span>
+                        )}
+                      </div>
                       <p className="font-mono text-foreground/90">
-                        Último avistamiento ({speciesSightings[0].observationMethod || 'En persona'}):{' '}
-                        {latestVis.coordsLabel} ·{' '}
-                        {speciesSightings[0].elevationM} m s.n.m.
+                        Último avistamiento ({latest.observationMethod || 'En persona'} · {latest.observedDate}{' '}
+                        {latest.observedTime}): {latestVis.coordsLabel} · {latest.elevationM} m s.n.m.
                       </p>
                       <p className="text-foreground">
                         Localidad registrada: {latestVis.localityLabel} ·{' '}
                         <span className="text-secondary">
-                          {getHoldridgeZoneInfo(speciesSightings[0].holdridgeZone).shortName}
+                          {getHoldridgeZoneInfo(latest.holdridgeZone).shortName}
                         </span>
                       </p>
-                      {speciesSightings[0].sourceDetail && (
+                      {latest.sourceDetail && (
                         <p className="text-muted">
-                          Fuente / cámara: {speciesSightings[0].sourceDetail}
+                          Fuente / cámara: {latest.sourceDetail}
                         </p>
                       )}
-                      {speciesSightings[0].notes && (
+                      {latest.notes && (
                         <p className="text-foreground/90">
-                          Notas de campo: {speciesSightings[0].notes}
+                          Notas de campo: {latest.notes}
                         </p>
                       )}
                       <LocalSightingMediaPreview
-                        sighting={speciesSightings[0]}
+                        sighting={latest}
                         currentUser={currentUser}
                       />
                       <p>
                         Total en campo: {speciesSightings.length} avist. ({speciesTotalIndividuals} ind.)
+                        {distinctObservers.length > 1
+                          ? ` · Observadores: ${distinctObservers.join(', ')}`
+                          : ''}
                       </p>
                     </>
                     );
@@ -1350,8 +1416,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     </p>
                   )}
                   {activeSpecies.creatorName && (
-                    <p className="text-secondary">
-                      Catalogado por: {activeSpecies.creatorName}
+                    <p className="text-muted">
+                      Ficha catalogada por: <span className="text-secondary">{activeSpecies.creatorName}</span>
                     </p>
                   )}
                 </div>
@@ -1427,15 +1493,20 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       >
                         <div className="min-w-0 flex-1 space-y-1 text-xs">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-semibold text-primary">
-                              {si.observer}
+                            <span className="inline-flex items-center gap-1 font-semibold text-primary">
+                              <User className="h-3 w-3 shrink-0" />
+                              Registrado por: {si.observer || 'Observador CBLS'}
                             </span>
-                            {isAllyObs && (
+                            {isAllyObs ? (
                               <span className="inline-flex items-center gap-1 rounded border border-teal-400/40 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-teal-200">
                                 <Sprout className="h-2.5 w-2.5" />
                                 {ALIADO_COMUNITARIO_LABEL}
                               </span>
-                            )}
+                            ) : si.brigadaUsuario ? (
+                              <span className="rounded border border-emerald-500/30 bg-[#071711] px-1.5 py-0.5 font-mono text-[10px] text-emerald-200">
+                                Brigada {si.brigadaUsuario}
+                              </span>
+                            ) : null}
                             {isVerified ? (
                               <span className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
                                 <CheckCircle2 className="h-3 w-3 text-emerald-300" />
