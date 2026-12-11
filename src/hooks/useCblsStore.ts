@@ -1003,7 +1003,23 @@ export function useCblsStore() {
                   audioUrl: nextAudioUrl,
                   fotoTemporal: nextFotoTemporal,
                 });
-                await setDoc(doc(db, 'sightings', cleanSi.id), cleanSi);
+                const siRef = doc(db, 'sightings', cleanSi.id);
+                if (
+                  item.kind === 'sighting_update' &&
+                  cleanSi.estadoValidacion !== 'verificado'
+                ) {
+                  const serverSnap = await getDoc(siRef).catch(() => null);
+                  if (serverSnap && serverSnap.exists()) {
+                    const serverSi = serverSnap.data() as SightingEntry;
+                    if (serverSi.estadoValidacion === 'verificado') {
+                      await idbSaveSighting({ ...serverSi, synced: true });
+                      await idbRemoveOutboxItem(item.id);
+                      syncedRecords += 1;
+                      continue;
+                    }
+                  }
+                }
+                await setDoc(siRef, cleanSi);
                 if (syncedPhotoViaFirestoreId) {
                   await idbUpdateMediaUploadedUrl(
                     syncedPhotoViaFirestoreId,
@@ -1334,45 +1350,58 @@ export function useCblsStore() {
 
   // Real-time Firestore subscriptions + automatic reconnection sync listeners
   useEffect(() => {
+    let disposed = false;
+    const flushAndRefresh = (forceRefresh: boolean) => {
+      if (!navigator.onLine || offlineAutonomousRef.current) return;
+      void syncOfflineOutboxToFirebase({ silentIfEmpty: true }).finally(() => {
+        if (navigator.onLine && !offlineAutonomousRef.current) {
+          void refreshCatalogFromServer(forceRefresh);
+        }
+      });
+    };
+
     void reloadFromIdb().then(() => {
-      if (navigator.onLine && !offlineAutonomousRef.current) {
-        void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
-        void refreshCatalogFromServer(true);
-      }
+      flushAndRefresh(true);
     });
 
     const onOnline = () => {
       setBrowserOnline(true);
-      if (!offlineAutonomousRef.current) {
-        void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
-        void refreshCatalogFromServer(true);
-      }
+      flushAndRefresh(true);
     };
     const onOffline = () => {
       setBrowserOnline(false);
       setCloudConnected(false);
     };
     const onVisibilityChange = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        navigator.onLine &&
-        !offlineAutonomousRef.current
-      ) {
-        void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
-        void refreshCatalogFromServer(false);
+      if (document.visibilityState === 'visible') {
+        flushAndRefresh(false);
       }
     };
 
     const onPageShow = () => {
-      if (navigator.onLine && !offlineAutonomousRef.current) {
-        void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
-        void refreshCatalogFromServer(true);
-      }
+      flushAndRefresh(true);
     };
+
+    const onFocus = () => {
+      flushAndRefresh(false);
+    };
+
+    // Periodic automatic outbox retry (zero Firestore reads when outbox is empty)
+    const outboxAutoRetryTimer = window.setInterval(() => {
+      if (
+        !disposed &&
+        outboxRef.current.length > 0 &&
+        navigator.onLine &&
+        !offlineAutonomousRef.current
+      ) {
+        void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
+      }
+    }, 20_000);
 
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     const speciesQuery = query(
@@ -1409,7 +1438,6 @@ export function useCblsStore() {
     const pendingCounts = { sp: 0, si: 0 };
     const updatePending = () => setPendingCloudWrites(pendingCounts.sp + pendingCounts.si);
 
-    let disposed = false;
     const retryTimers: number[] = [];
     const activeUnsubs = new Set<() => void>();
     const reconnectHooks: Array<() => void> = [];
@@ -1780,10 +1808,12 @@ export function useCblsStore() {
 
     return () => {
       disposed = true;
+      window.clearInterval(outboxAutoRetryTimer);
       retryTimers.forEach((t) => window.clearTimeout(t));
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('online', onReconnectListeners);
       document.removeEventListener('visibilitychange', onReconnectListeners);
@@ -4428,9 +4458,11 @@ export function useCblsStore() {
       };
 
       await idbSaveSighting(localEntry).catch(() => undefined);
-      setSightings((prev) =>
-        prev.map((item) => (item.id === sightingId ? localEntry : item)),
-      );
+      setSightings((prev) => {
+        const next = prev.map((item) => (item.id === sightingId ? localEntry : item));
+        latestDataRef.current = { ...latestDataRef.current, sightings: next };
+        return next;
+      });
       const nowIso = new Date().toISOString();
       setLastSavedIso(nowIso);
       setStorageError(null);
@@ -4504,6 +4536,12 @@ export function useCblsStore() {
       try {
         // Full document replace (no merge) physically removes fotoTemporal / localPhotoId from Firestore
         await setDoc(doc(db, 'sightings', payload.id), payload);
+        // Remove any stale queued create/update items for this sighting so older drafts never overwrite verification
+        await idbRemoveOutboxItem(`outbox-si-${localEntry.id}`).catch(() => undefined);
+        await idbRemoveOutboxItem(`outbox-si-val-${localEntry.id}`).catch(() => undefined);
+        const remainingOutbox = await idbGetAllOutboxItems().catch(() => outboxRef.current);
+        outboxRef.current = remainingOutbox;
+        setOutboxItems(remainingOutbox);
         await appendCloudChangeLog(
           'Validó avistamiento',
           sp ? `${sp.commonName} (${sp.catalogCode})` : 'Avistamiento CBLS',
@@ -4518,6 +4556,7 @@ export function useCblsStore() {
         notifyAuthorOfValidation();
         return { ok: true };
       } catch (err) {
+        const formatted = formatFirebaseSyncError(err);
         await enqueueOutbox({
           id: `outbox-si-val-${localEntry.id}`,
           kind: 'sighting_update',
@@ -4528,9 +4567,9 @@ export function useCblsStore() {
         });
         notifyAuthorOfValidation();
         setStatusMessage(
-          'Validación guardada localmente y encolada para sincronizar con Firebase.',
+          `Validación guardada localmente y encolada para reintento automático (${formatted.code}).`,
         );
-        console.warn('Validación encolada offline:', err);
+        console.warn('Validación encolada para reintento automático:', formatted.code, err);
         return { ok: true };
       }
     },

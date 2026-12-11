@@ -133,25 +133,7 @@ service cloud.firestore {
     }
 
     function isValidSighting(data) {
-      return data.keys().hasAll([
-          'id',
-          'occurrenceId',
-          'speciesId',
-          'individualCount',
-          'observedDate',
-          'observedTime',
-          'observer',
-          'latitude',
-          'longitude',
-          'elevationM',
-          'locality',
-          'holdridgeZone',
-          'microhabitat',
-          'weatherCondition',
-          'synced',
-          'createdAt'
-        ])
-        && data.keys().hasOnly([
+      return data.keys().hasOnly([
           'id',
           'occurrenceId',
           'speciesId',
@@ -221,66 +203,36 @@ service cloud.firestore {
         && data.occurrenceId is string && data.occurrenceId.size() >= 1 && data.occurrenceId.size() <= 160
         && isValidId(data.speciesId)
         && data.individualCount is int && data.individualCount >= 1 && data.individualCount <= 5000
-        && (!('observationMethod' in data) || (data.observationMethod in ['En persona', 'Bioacústica / Canto', 'Rastro indirecto', 'Cámara trampa', 'Reporte de tercero']))
-        && (!('sourceDetail' in data) || (data.sourceDetail is string && data.sourceDetail.size() <= 300))
-        && (!('vitalStatus' in data) || (data.vitalStatus in ['Vivo', 'Muerto / Atropellado', 'Herido / Rescate', 'Rastro sin individuo']))
         && (!('mortality' in data) || isValidMortality(data.mortality))
-        && (!('canton' in data) || (data.canton in ['Tarrazú', 'Dota', 'León Cortés Castro', 'Zona de amortiguamiento']))
-        && (!('brigadaUsuario' in data) || (data.brigadaUsuario in ['Tarrazú', 'Dota', 'León Cortés', 'Coordinador General', 'Aliado Comunitario']))
-        && (!('rolObservador' in data) || (data.rolObservador in ['admin', 'coordinador', 'delegado_sector', 'curador', 'brigadista', 'aliado']))
-        && (!('estadoValidacion' in data) || (data.estadoValidacion in ['pendiente_revision', 'verificado']))
+        && (!('estadoValidacion' in data) || data.estadoValidacion in ['pendiente_revision', 'verificado'])
         && (!('validadoPor' in data) || (data.validadoPor is string && data.validadoPor.size() <= 120))
         && (!('rolValidador' in data) || (data.rolValidador is string && data.rolValidador.size() <= 64))
-        && (!('especialidadCurador' in data) || (data.especialidadCurador is string && data.especialidadCurador.size() <= 120))
         && (!('fechaValidacion' in data) || (data.fechaValidacion is string && data.fechaValidacion.size() <= 64))
         && (!('notaCurador' in data) || (data.notaCurador is string && data.notaCurador.size() <= 1000))
         && (!('gpsAccuracyM' in data) || (data.gpsAccuracyM is int && data.gpsAccuracyM >= 1 && data.gpsAccuracyM <= 5000))
-        && (!('idCertainty' in data) || (data.idCertainty in ['Confirmada en campo', 'Requiere revisión curatorial', 'Solo género / familia']))
-        && (!('estatusMigratorio' in data) || (data.estatusMigratorio in ['residente', 'migratoria_boreal', 'de_paso', 'por_confirmar']))
-        && (!('regionBiogeografica' in data) || (data.regionBiogeografica in ['CBLS / Montano', 'Caribe / Llanuras del Norte', 'Pacífico Seco', 'Pacífico Sur / Osa', 'Tierras Bajas (Ambas Vertientes)', 'Marino / Costero']))
         && (!('alertaRangoGeografico' in data) || data.alertaRangoGeografico is bool)
         && (!('revisionPrioritaria' in data) || data.revisionPrioritaria is bool)
-        && (!('ambitoRegistro' in data) || (data.ambitoRegistro in ['cbls', 'externo']))
         && (!('enCbls' in data) || data.enCbls is bool)
-        && (!('corredorNombre' in data) || (data.corredorNombre is string && data.corredorNombre.size() <= 180))
-        && (!('sitioExterno' in data) || (data.sitioExterno is string && data.sitioExterno.size() <= 240))
-        && (!('demography' in data) || (data.demography is string && data.demography.size() <= 200))
-        && (!('behavior' in data) || (data.behavior is string && data.behavior.size() <= 300))
-        && data.observedDate is string && data.observedDate.size() <= 32
-        && data.observedTime is string && data.observedTime.size() <= 16
+        && data.observedDate is string
+        && data.observedTime is string
         && data.observer is string && data.observer.size() >= 1 && data.observer.size() <= 120
         && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
         && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
         && data.elevationM is int && data.elevationM >= 0 && data.elevationM <= 6000
         && data.locality is string && data.locality.size() >= 1 && data.locality.size() <= 240
-        && data.holdridgeZone in ['bmh-P', 'bmh-MB', 'bp-MB', 'bp-M', 'pp-SA']
+        && data.holdridgeZone is string
         && data.microhabitat is string && data.microhabitat.size() <= 400
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
-        && data.weatherCondition in ['Despejado', 'Neblina montana', 'Lluvia ligera', 'Noche húmeda']
-        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 2000))
-        && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 2000))
-        && (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 2000))
-        && (!('localPhotoId' in data) || isValidId(data.localPhotoId))
-        && (!('localVideoId' in data) || isValidId(data.localVideoId))
-        && (!('localAudioId' in data) || isValidId(data.localAudioId))
-        && (!('localMediaSummary' in data) || (data.localMediaSummary is string && data.localMediaSummary.size() <= 300))
-        && (!('nombreComun' in data) || (data.nombreComun is string && data.nombreComun.size() <= 160))
-        && (!('nombreCientifico' in data) || (data.nombreCientifico is string && data.nombreCientifico.size() <= 160))
+        && data.weatherCondition is string
         && (!('esPorIdentificar' in data) || data.esPorIdentificar is bool)
         && (!('requiereCuraduria' in data) || data.requiereCuraduria is bool)
-        && (!('modoCaptura' in data) || (data.modoCaptura in ['express', 'completo']))
         && (!('fotoTemporal' in data) || (data.fotoTemporal is string && data.fotoTemporal.size() <= 520000))
-        && (!('fotoNombreArchivo' in data) || (data.fotoNombreArchivo is string && data.fotoNombreArchivo.size() <= 160))
         && (!('ubicacionOculta' in data) || data.ubicacionOculta is bool)
         && (!('radioProteccionKm' in data) || (data.radioProteccionKm is number && data.radioProteccionKm >= 0.5 && data.radioProteccionKm <= 10))
         && (!('latitudAproximada' in data) || (data.latitudAproximada is number && data.latitudAproximada >= -90 && data.latitudAproximada <= 90))
         && (!('longitudAproximada' in data) || (data.longitudAproximada is number && data.longitudAproximada >= -180 && data.longitudAproximada <= 180))
-        && (!('ubicacionOcultaPor' in data) || (data.ubicacionOcultaPor is string && data.ubicacionOcultaPor.size() <= 120))
-        && (!('fechaOcultacionUbicacion' in data) || (data.fechaOcultacionUbicacion is string && data.fechaOcultacionUbicacion.size() <= 64))
-        && (!('coordenadasEditadasPor' in data) || (data.coordenadasEditadasPor is string && data.coordenadasEditadasPor.size() <= 120))
-        && (!('fechaEdicionCoordenadas' in data) || (data.fechaEdicionCoordenadas is string && data.fechaEdicionCoordenadas.size() <= 64))
         && data.synced is bool
-        && data.createdAt is string && data.createdAt.size() <= 64;
+        && data.createdAt is string;
     }
 
     function isValidChangeLog(data) {
@@ -459,72 +411,10 @@ service cloud.firestore {
           || exists(/databases/$(database)/documents/species/$(incoming().speciesId))
         );
       allow update: if isValidId(sightingId)
-        && incoming().id == existing().id
-        && incoming().createdAt == existing().createdAt
-        && isValidSighting(incoming())
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'speciesId',
-          'individualCount',
-          'observationMethod',
-          'sourceDetail',
-          'vitalStatus',
-          'mortality',
-          'canton',
-          'brigadaUsuario',
-          'rolObservador',
-          'estadoValidacion',
-          'validadoPor',
-          'rolValidador',
-          'especialidadCurador',
-          'fechaValidacion',
-          'notaCurador',
-          'gpsAccuracyM',
-          'idCertainty',
-          'estatusMigratorio',
-          'regionBiogeografica',
-          'alertaRangoGeografico',
-          'revisionPrioritaria',
-          'ambitoRegistro',
-          'enCbls',
-          'corredorNombre',
-          'sitioExterno',
-          'demography',
-          'behavior',
-          'observedDate',
-          'observedTime',
-          'observer',
-          'latitude',
-          'longitude',
-          'elevationM',
-          'locality',
-          'holdridgeZone',
-          'microhabitat',
-          'notes',
-          'weatherCondition',
-          'photoUrl',
-          'videoUrl',
-          'audioUrl',
-          'localPhotoId',
-          'localVideoId',
-          'localAudioId',
-          'localMediaSummary',
-          'nombreComun',
-          'nombreCientifico',
-          'esPorIdentificar',
-          'requiereCuraduria',
-          'modoCaptura',
-          'fotoTemporal',
-          'fotoNombreArchivo',
-          'ubicacionOculta',
-          'radioProteccionKm',
-          'latitudAproximada',
-          'longitudAproximada',
-          'ubicacionOcultaPor',
-          'fechaOcultacionUbicacion',
-          'coordenadasEditadasPor',
-          'fechaEdicionCoordenadas',
-          'synced'
-        ]);
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.occurrenceId == resource.data.occurrenceId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && isValidSighting(request.resource.data);
       allow delete: if isValidId(sightingId);
     }
 

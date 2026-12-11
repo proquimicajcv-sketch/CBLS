@@ -421,6 +421,44 @@ export function getKingdomSchema(taxon?: TaxonGroup | null): KingdomSchemaConfig
     };
   }
 
+  if (taxon === 'Anfibios') {
+    return {
+      isPlant: false,
+      isFungi: false,
+      kingdomLabel: 'Fauna (Animalia · Anfibios)',
+      codePrefix: 'CBLS-SP-',
+      taxonGroupLabel: 'Grupo taxonómico',
+      botanicalGroupLabel: 'Orden / Familia (opcional)',
+      botanicalGroupPlaceholder: 'Ej. Anura · Bufonidae / Dendrobatidae / Hylidae',
+      activityLabel: 'Horario de actividad',
+      alertCheckboxLabel: 'Secretan toxinas (glándulas parotídeas o cutáneas)',
+      alertBadgeShort: 'Secretan toxinas',
+      alertDetailLabel: '▲ Secretan toxinas (no manipular)',
+      abundanceLabel: 'Individuos observados en muestra (opcional)',
+      abundancePlaceholder: 'Ej. 1 ind. / Coro de 3–5 machos en quebrada',
+      photoTagLabel: 'Etiqueta anatómica de la foto',
+      macroOrExtraUrlLabel: 'URL de Canto / Audio (opcional)',
+      macroOrExtraUrlHint: 'MP3, WAV o enlace sonoro de canto nupcial',
+      macroOrExtraUrlPlaceholder: 'https://ejemplo.com/canto_anfibio.mp3',
+      substrateOrBioHeader: 'Registro bioacústico de referencia',
+      substrateOrBioNotesLabel: 'Notas de bioacústica y contexto de emisión',
+      substrateOrBioPlaceholder:
+        'Describe cantos de anuncio, coros nocturnos o llamadas de liberación...',
+      ecologySectionTitle: 'Campos de investigación herpetológica y ecología',
+      eco1Label: 'Cromática y anatomía del espécimen',
+      eco1Hint:
+        'Glándulas parotídeas, piel verrugosa o lisa, crestas craneales, discos adhesivos y coloración',
+      eco2Label: 'Etología y comportamiento en sitio',
+      eco2Hint: 'Actividad nocturna/diurna, microhábitat húmedo, forrajeo y postura defensiva',
+      eco3Label: 'Cortejo, reproducción y cuidado parental',
+      eco3Hint: 'Amplexo, sitios de oviposición, desarrollo directo o renacuajos y cuidado parental',
+      eco4Label: 'Relaciones intra e interespecíficas y defensas químicas',
+      eco4Hint:
+        'Defensas cutáneas/toxinas comprobadas, depredadores, presas y sensibilidad a quitridiomicosis',
+      eco5Label: 'Datos científicos confirmados y literatura regional',
+    };
+  }
+
   return {
     isPlant: false,
     isFungi: false,

@@ -735,7 +735,7 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
     orderFamily: 'Anura · Bufonidae',
     regionBiogeografica: 'Pacífico Seco',
     iucn: 'LC',
-    medicalAlert: false,
+    medicalAlert: true,
     activityCycle: 'Nocturna',
     photoUrl:
       'https://inaturalist-open-data.s3.amazonaws.com/photos/11827771/medium.jpeg',
@@ -749,11 +749,11 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
     reproductionNotes:
       'Reproducción explosiva sumamente sincronizada en charcas temporales del bosque seco; los machos amarillos compiten intensamente por las hembras pardas.',
     safetyCurationNotes:
-      'Glándulas parotoides con bufotoxinas defensivas (lavar manos si hay contacto accidental; peligroso para perros si lo muerden). Propio del Pacífico Seco.',
+      'Secreta toxinas parotídeas y cutáneas (Bufonidae): bufadienólidos (esteroides cardiotónicos inhibidores de la bomba Na+/K+-ATPasa) y aminas biogénicas/alcaloides indólicos propios del género Incilius; no cuenta aún con un perfil químico individual exhaustivo publicado por compuesto específico. Lavar manos si hay contacto accidental; peligroso para perros si lo muerden. Propio del Pacífico Seco.',
     bioacousticsNotes:
       'Trino áspero, vibrante y prolongado emitido en coros masivos al inicio de la estación lluviosa.',
     featuredNote:
-      'Sapo del bosque seco guanacasteco famoso por la coloración amarillo brillante efímera de los machos en reproducción.',
+      'Sapo del bosque seco guanacasteco famoso por la coloración amarillo brillante efímera de los machos en reproducción; sus glándulas parotoides secretan bufadienólidos y aminas biogénicas.',
     references: REF_AMPH,
   },
   {
