@@ -184,6 +184,7 @@ export const TAXON_GROUPS: TaxonGroup[] = [
   'Hongos',
   'Insectos',
   'Arácnidos',
+  'Crustáceos',
 ];
 
 export const TAXON_COLOR_MAP: Record<TaxonGroup, string> = {
@@ -195,6 +196,7 @@ export const TAXON_COLOR_MAP: Record<TaxonGroup, string> = {
   Hongos: '#d4a3ff',
   Insectos: '#7cc6fe',
   Arácnidos: '#f472b6',
+  Crustáceos: '#38bdf8',
 };
 
 export const VALID_ACTIVITY_CYCLES = [
@@ -455,6 +457,43 @@ export function getKingdomSchema(taxon?: TaxonGroup | null): KingdomSchemaConfig
       eco4Label: 'Relaciones intra e interespecíficas y defensas químicas',
       eco4Hint:
         'Defensas cutáneas/toxinas comprobadas, depredadores, presas y sensibilidad a quitridiomicosis',
+      eco5Label: 'Datos científicos confirmados y literatura regional',
+    };
+  }
+
+  if (taxon === 'Crustáceos') {
+    return {
+      isPlant: false,
+      isFungi: false,
+      kingdomLabel: 'Fauna (Animalia · Crustáceos)',
+      codePrefix: 'CBLS-CR-',
+      taxonGroupLabel: 'Grupo taxonómico',
+      botanicalGroupLabel: 'Orden / Familia (opcional)',
+      botanicalGroupPlaceholder:
+        'Ej. Decapoda · Gecarcinidae / Palaemonidae / Pseudothelphusidae',
+      activityLabel: 'Horario de actividad',
+      alertCheckboxLabel: 'Alerta de veda / regulación / especie sensible',
+      alertBadgeShort: 'Veda / Sensible',
+      alertDetailLabel: '▲ Especie sensible o bajo regulación de captura',
+      abundanceLabel: 'Individuos observados en muestra (opcional)',
+      abundancePlaceholder: 'Ej. 1 ind. en madriguera / Grupo de 6 ind. en migración costera',
+      photoTagLabel: 'Etiqueta anatómica de la foto',
+      macroOrExtraUrlLabel: 'URL de Audio / Registro adicional (opcional)',
+      macroOrExtraUrlHint: 'Sonido de estridulación o enlace de referencia',
+      macroOrExtraUrlPlaceholder: 'https://ejemplo.com/registro_crustaceo.mp3',
+      substrateOrBioHeader: 'Microhábitat acuático / costero y notas de campo',
+      substrateOrBioNotesLabel: 'Notas de sustrato, salinidad o comportamiento',
+      substrateOrBioPlaceholder:
+        'Describe tipo de sustrato (manglar, quebrada montana, playa, arrecife), marea o madriguera...',
+      ecologySectionTitle: 'Campos de investigación carcinológica y ecología',
+      eco1Label: 'Caparazón, cromática y anatomía del espécimen',
+      eco1Hint: 'Forma y ancho del caparazón, quelas (pinzas), coloración y dimorfismo sexual',
+      eco2Label: 'Etología, hábitat y desplazamiento',
+      eco2Hint: 'Madrigueras, tolerancia a salinidad, migraciones reproductivas y hábitos nocturnos',
+      eco3Label: 'Reproducción, desove y desarrollo larval',
+      eco3Hint: 'Época de migración al mar, hembras ovígeras, larvas zoea/megalopa o desarrollo directo',
+      eco4Label: 'Rol ecológico y notas de curaduría',
+      eco4Hint: 'Reciclaje de hojarasca en manglares/ríos, bioindicación acuática y presión pesquera',
       eco5Label: 'Datos científicos confirmados y literatura regional',
     };
   }

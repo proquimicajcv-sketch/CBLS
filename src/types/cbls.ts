@@ -6,7 +6,8 @@ export type TaxonGroup =
   | 'Plantas'
   | 'Hongos'
   | 'Insectos'
-  | 'Arácnidos';
+  | 'Arácnidos'
+  | 'Crustáceos';
 
 export type HoldridgeZoneId =
   | 'bmh-P'
@@ -89,6 +90,7 @@ export type RegionBiogeograficaCBLS =
   | 'Pacífico Seco'
   | 'Pacífico Sur / Osa'
   | 'Tierras Bajas (Ambas Vertientes)'
+  | 'Dulceacuícola'
   | 'Marino / Costero';
 
 export type AmbitoRegistroCBLS = 'cbls' | 'externo';

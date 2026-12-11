@@ -9,7 +9,7 @@
         "catalogCode": { "type": "string", "minLength": 1, "maxLength": 64 },
         "scientificName": { "type": "string", "minLength": 1, "maxLength": 200 },
         "commonName": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "taxon": { "type": "string", "enum": ["Aves", "Anfibios", "Reptiles", "Mamíferos", "Plantas", "Hongos", "Insectos", "Arácnidos"] },
+        "taxon": { "type": "string", "enum": ["Aves", "Anfibios", "Reptiles", "Mamíferos", "Plantas", "Hongos", "Insectos", "Arácnidos", "Crustáceos"] },
         "botanicalGroup": { "type": "string", "maxLength": 160 },
         "iucn": { "type": "string", "enum": ["LC", "NT", "VU", "EN", "CR"] },
         "medicalAlert": { "type": "boolean" },
@@ -51,6 +51,7 @@
             "Pacífico Seco",
             "Pacífico Sur / Osa",
             "Tierras Bajas (Ambas Vertientes)",
+            "Dulceacuícola",
             "Marino / Costero"
           ]
         },
@@ -145,6 +146,7 @@
             "Pacífico Seco",
             "Pacífico Sur / Osa",
             "Tierras Bajas (Ambas Vertientes)",
+            "Dulceacuícola",
             "Marino / Costero"
           ]
         },

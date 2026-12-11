@@ -14,6 +14,7 @@ export const REGIONES_BIOGEOGRAFICAS_CBLS = [
   'Pacífico Seco',
   'Pacífico Sur / Osa',
   'Tierras Bajas (Ambas Vertientes)',
+  'Dulceacuícola',
   'Marino / Costero',
 ] as const;
 
@@ -56,6 +57,7 @@ export const REGION_BIOGEOGRAFICA_OPTIONS: ReadonlyArray<{
   { value: 'Pacífico Seco', label: 'Pacífico Seco', shortLabel: 'Pacífico Seco' },
   { value: 'Pacífico Sur / Osa', label: 'Pacífico Sur / Osa', shortLabel: 'Pacífico Sur / Osa' },
   { value: 'Tierras Bajas (Ambas Vertientes)', label: 'Tierras Bajas (Ambas Vertientes)', shortLabel: 'Tierras Bajas' },
+  { value: 'Dulceacuícola', label: 'Dulceacuícola', shortLabel: 'Dulceacuícola' },
   { value: 'Marino / Costero', label: 'Marino / Costero', shortLabel: 'Marino / Costero' },
 ];
 
@@ -332,7 +334,9 @@ export function evaluarAlertaRangoGeograficoCBLS(params: {
   const regionEspecie = normalizarRegionBiogeograficaCBLS(
     params.regionBiogeografica ?? params.species?.regionBiogeografica,
   );
-  const especieEsForanea = regionEspecie !== REGION_CBLS_DEFAULT;
+  const especieEsForanea =
+    regionEspecie !== REGION_CBLS_DEFAULT &&
+    regionEspecie !== 'Tierras Bajas (Ambas Vertientes)';
 
   const coordsEnCbls =
     typeof params.latitude === 'number' &&

@@ -218,7 +218,11 @@ export function speciesMatchesEncounter(
     case 'flora_hongos':
       return sp.taxon === 'Plantas' || sp.taxon === 'Hongos';
     case 'invertebrados':
-      return sp.taxon === 'Insectos' || sp.taxon === 'Arácnidos';
+      return (
+        sp.taxon === 'Insectos' ||
+        sp.taxon === 'Arácnidos' ||
+        sp.taxon === 'Crustáceos'
+      );
     case 'alerta':
       return ['CR', 'EN', 'VU'].includes(sp.iucn) || Boolean(sp.medicalAlert);
   }
@@ -257,6 +261,8 @@ export function getSpeciesQuickRole(sp: SpeciesRecord): string {
       return 'Polinizador o reciclador clave en cafetales bajo sombra, bordes y bosques del CBLS.';
     case 'Arácnidos':
       return 'Controlador biológico natural de insectos en sotobosque, hojarasca y fincas arboladas.';
+    case 'Crustáceos':
+      return 'Crustáceo bioindicador de ríos, manglares o ecosistemas costeros; recicla materia orgánica y sostiene redes tróficas acuáticas.';
     case 'Hongos':
       return 'Descomponedor o simbionte micorrícico esencial para reciclar nutrientes del suelo montano.';
     case 'Plantas':
