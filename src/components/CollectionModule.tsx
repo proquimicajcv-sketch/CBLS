@@ -39,6 +39,11 @@ import {
 } from '../utils/migratoryStatus';
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
+type CollectionSortMode = 'scientific' | 'common';
+
+const normalizeSortText = (value?: string | null): string =>
+  (value || '').replace(/\s+/g, ' ').trim();
+
 interface CollectionModuleProps {
   species: SpeciesRecord[];
   sightings: SightingEntry[];
@@ -76,6 +81,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
   const [regionFilter, setRegionFilter] = useState<
     RegionBiogeograficaCBLS | 'Todas'
   >('Todas');
+  const [sortBy, setSortBy] = useState<CollectionSortMode>('scientific');
   const permisos = useMemo(
     () => obtenerPermisosUsuarioCBLS(currentUser),
     [currentUser],
@@ -154,7 +160,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
 
   const filteredSpecies = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return scopedSpecies.filter((sp) => {
+    const filtered = scopedSpecies.filter((sp) => {
       if (selectedTaxon !== 'Todos' && sp.taxon !== selectedTaxon) return false;
       if (!speciesMatchesHabitat(sp, habitatFilter)) return false;
       if (curationFilter !== 'Todos' && sp.curationStatus !== curationFilter)
@@ -181,7 +187,38 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
         getSpeciesQuickRole(sp).toLowerCase().includes(normalized)
       );
     });
-  }, [scopedSpecies, selectedTaxon, habitatFilter, curationFilter, migratoryFilter, query]);
+
+    return [...filtered].sort((a, b) => {
+      const primaryA = normalizeSortText(
+        sortBy === 'scientific' ? a.scientificName : a.commonName,
+      );
+      const primaryB = normalizeSortText(
+        sortBy === 'scientific' ? b.scientificName : b.commonName,
+      );
+      const primaryCmp = primaryA.localeCompare(primaryB, 'es', {
+        sensitivity: 'base',
+      });
+      if (primaryCmp !== 0) return primaryCmp;
+
+      const secondaryA = normalizeSortText(
+        sortBy === 'scientific' ? a.commonName : a.scientificName,
+      );
+      const secondaryB = normalizeSortText(
+        sortBy === 'scientific' ? b.commonName : b.scientificName,
+      );
+      return secondaryA.localeCompare(secondaryB, 'es', {
+        sensitivity: 'base',
+      });
+    });
+  }, [
+    scopedSpecies,
+    selectedTaxon,
+    habitatFilter,
+    curationFilter,
+    migratoryFilter,
+    query,
+    sortBy,
+  ]);
 
   return (
     <div className="space-y-6">
@@ -338,25 +375,37 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
               </button>
             );
           })}
-          {inventoryScope === 'nacional' && (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             <select
-              aria-label="Filtrar por región biogeográfica"
-              value={regionFilter}
-              onChange={(e) =>
-                setRegionFilter(
-                  e.target.value as RegionBiogeograficaCBLS | 'Todas',
-                )
-              }
-              className="ml-auto min-h-8 rounded-lg border border-emerald-800/80 bg-[#0b1f18] px-2.5 text-xs text-emerald-100 focus:border-emerald-400 focus:outline-none"
+              id="collection-sort-select"
+              aria-label="Ordenar especies alfabéticamente"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as CollectionSortMode)}
+              className="min-h-8 rounded-lg border border-emerald-800/80 bg-[#0b1f18] px-2.5 text-xs text-emerald-100 focus:border-emerald-400 focus:outline-none"
             >
-              <option value="Todas">Región: Todas</option>
-              {REGION_BIOGEOGRAFICA_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
+              <option value="scientific">Ordenar: Nombre científico (A–Z)</option>
+              <option value="common">Ordenar: Nombre común (A–Z)</option>
             </select>
-          )}
+            {inventoryScope === 'nacional' && (
+              <select
+                aria-label="Filtrar por región biogeográfica"
+                value={regionFilter}
+                onChange={(e) =>
+                  setRegionFilter(
+                    e.target.value as RegionBiogeograficaCBLS | 'Todas',
+                  )
+                }
+                className="min-h-8 rounded-lg border border-emerald-800/80 bg-[#0b1f18] px-2.5 text-xs text-emerald-100 focus:border-emerald-400 focus:outline-none"
+              >
+                <option value="Todas">Región: Todas</option>
+                {REGION_BIOGEOGRAFICA_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
@@ -647,6 +696,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                   setHabitatFilter('todos');
                   setCurationFilter('Todos');
                   setMigratoryFilter('Todos');
+                  setRegionFilter('Todas');
                 }}
               >
                 Restablecer filtros
