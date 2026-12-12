@@ -221,7 +221,8 @@ export function speciesMatchesEncounter(
       return (
         sp.taxon === 'Insectos' ||
         sp.taxon === 'Arácnidos' ||
-        sp.taxon === 'Crustáceos'
+        sp.taxon === 'Crustáceos' ||
+        sp.taxon === 'Moluscos'
       );
     case 'alerta':
       return ['CR', 'EN', 'VU'].includes(sp.iucn) || Boolean(sp.medicalAlert);
@@ -263,6 +264,8 @@ export function getSpeciesQuickRole(sp: SpeciesRecord): string {
       return 'Controlador biológico natural de insectos en sotobosque, hojarasca y fincas arboladas.';
     case 'Crustáceos':
       return 'Crustáceo bioindicador de ríos, manglares o ecosistemas costeros; recicla materia orgánica y sostiene redes tróficas acuáticas.';
+    case 'Moluscos':
+      return 'Molusco costero, intermareal o de manglar; filtra agua, recicla nutrientes y sirve como bioindicador marino-costero.';
     case 'Hongos':
       return 'Descomponedor o simbionte micorrícico esencial para reciclar nutrientes del suelo montano.';
     case 'Plantas':

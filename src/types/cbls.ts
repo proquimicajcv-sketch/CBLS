@@ -7,7 +7,8 @@ export type TaxonGroup =
   | 'Hongos'
   | 'Insectos'
   | 'Arácnidos'
-  | 'Crustáceos';
+  | 'Crustáceos'
+  | 'Moluscos';
 
 export type HoldridgeZoneId =
   | 'bmh-P'

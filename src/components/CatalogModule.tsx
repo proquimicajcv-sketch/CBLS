@@ -2103,7 +2103,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                                 ? 'Arácnidos (Arachnida)'
                                 : t === 'Crustáceos'
                                   ? 'Crustáceos (Crustacea)'
-                                  : t}
+                                  : t === 'Moluscos'
+                                    ? 'Moluscos (Mollusca)'
+                                    : t}
                         </option>
                       ))}
                     </select>

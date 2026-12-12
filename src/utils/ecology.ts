@@ -185,6 +185,7 @@ export const TAXON_GROUPS: TaxonGroup[] = [
   'Insectos',
   'Arácnidos',
   'Crustáceos',
+  'Moluscos',
 ];
 
 export const TAXON_COLOR_MAP: Record<TaxonGroup, string> = {
@@ -197,6 +198,7 @@ export const TAXON_COLOR_MAP: Record<TaxonGroup, string> = {
   Insectos: '#7cc6fe',
   Arácnidos: '#f472b6',
   Crustáceos: '#38bdf8',
+  Moluscos: '#fb7185',
 };
 
 export const VALID_ACTIVITY_CYCLES = [
@@ -494,6 +496,43 @@ export function getKingdomSchema(taxon?: TaxonGroup | null): KingdomSchemaConfig
       eco3Hint: 'Época de migración al mar, hembras ovígeras, larvas zoea/megalopa o desarrollo directo',
       eco4Label: 'Rol ecológico y notas de curaduría',
       eco4Hint: 'Reciclaje de hojarasca en manglares/ríos, bioindicación acuática y presión pesquera',
+      eco5Label: 'Datos científicos confirmados y literatura regional',
+    };
+  }
+
+  if (taxon === 'Moluscos') {
+    return {
+      isPlant: false,
+      isFungi: false,
+      kingdomLabel: 'Fauna (Animalia · Moluscos)',
+      codePrefix: 'CBLS-MO-',
+      taxonGroupLabel: 'Grupo taxonómico',
+      botanicalGroupLabel: 'Clase / Familia (opcional)',
+      botanicalGroupPlaceholder:
+        'Ej. Gastropoda · Muricidae / Bivalvia · Arcidae / Polyplacophora · Chitonidae',
+      activityLabel: 'Horario de actividad',
+      alertCheckboxLabel: 'Alerta de veda / especie protegida / veneno defensivo',
+      alertBadgeShort: 'Protegida / Precaución',
+      alertDetailLabel: '▲ Especie protegida/regulada o con veneno defensivo (no manipular viva)',
+      abundanceLabel: 'Individuos o valvas observados en muestra (opcional)',
+      abundancePlaceholder: 'Ej. 3 ind. en zona intermareal rocosa / Concha vacía en playa',
+      photoTagLabel: 'Etiqueta anatómica de la foto',
+      macroOrExtraUrlLabel: 'URL de Audio / Registro adicional (opcional)',
+      macroOrExtraUrlHint: 'Enlace fotográfico de referencia o registro costero',
+      macroOrExtraUrlPlaceholder: 'https://ejemplo.com/registro_molusco.jpg',
+      substrateOrBioHeader: 'Microhábitat intermareal / costero y notas de campo',
+      substrateOrBioNotesLabel: 'Notas de sustrato, marea o comportamiento',
+      substrateOrBioPlaceholder:
+        'Describe sustrato (roca intermareal, raíces de mangle, arena, fango), marea o si es individuo vivo o concha vacía...',
+      ecologySectionTitle: 'Campos de investigación malacológica y ecología',
+      eco1Label: 'Concha, placas, cromática y anatomía del espécimen',
+      eco1Hint: 'Escultura de la concha, espira, abertura, valvas o placas dorsales y coloración',
+      eco2Label: 'Etología, hábitat y zona mareal',
+      eco2Hint: 'Zona intermareal, manglar, sustrato rocoso o arenoso, dieta y tolerancia a desecación',
+      eco3Label: 'Reproducción, desove y desarrollo larval',
+      eco3Hint: 'Cápsulas ovígeras, desove externo, larvas trocófora/velígera o desarrollo directo',
+      eco4Label: 'Rol ecológico, regulación y notas de curaduría',
+      eco4Hint: 'Filtración, bioindicación costera, especies protegidas/vedadas o precaución por veneno (Conus)',
       eco5Label: 'Datos científicos confirmados y literatura regional',
     };
   }
