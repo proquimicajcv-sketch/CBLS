@@ -54,6 +54,14 @@ import {
 import { formatElevationAmplitude } from '../utils/fieldGuide';
 import { obtenerNombreAvistamientoCBLS } from '../utils/expressPhoto';
 import {
+  coincideFiltroTipoEvidenciaCBLS,
+  esEvidenciaIndirectaCBLS,
+  getTipoEvidenciaBadgeClass,
+  normalizarTipoEvidenciaCBLS,
+  TIPOS_EVIDENCIA_CBLS,
+  type FiltroTipoEvidenciaCBLS,
+} from '../utils/evidencia';
+import {
   obtenerCoordenadasVisiblesCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
 } from '../utils/locationPrivacy';
@@ -185,9 +193,30 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
     'sightings',
   );
   const [selectedBrigadista, setSelectedBrigadista] = useState<string>('Todos');
+  const [selectedEvidencia, setSelectedEvidencia] =
+    useState<FiltroTipoEvidenciaCBLS>('todos');
   const [showAllSightings, setShowAllSightings] = useState<boolean>(false);
 
   const featuredSpecies = species[0] ?? null;
+
+  const evidenciaCounts = React.useMemo(() => {
+    let direct = 0;
+    let indirect = 0;
+    const byType: Record<string, number> = {};
+    for (const t of TIPOS_EVIDENCIA_CBLS) {
+      byType[t] = 0;
+    }
+    for (const s of sightings) {
+      const tipo = normalizarTipoEvidenciaCBLS(s.tipoEvidencia);
+      byType[tipo] = (byType[tipo] ?? 0) + 1;
+      if (esEvidenciaIndirectaCBLS(tipo)) {
+        indirect += 1;
+      } else {
+        direct += 1;
+      }
+    }
+    return { direct, indirect, byType };
+  }, [sightings]);
 
   const brigadistaSummary = React.useMemo(() => {
     const map = new Map<string, { sightings: number; individuals: number }>();
@@ -205,11 +234,19 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   }, [sightings]);
 
   const filteredTeamSightings = React.useMemo(() => {
-    if (selectedBrigadista === 'Todos') return sightings;
-    return sightings.filter(
-      (s) => (s.observer || 'Observador CBLS').trim() === selectedBrigadista,
-    );
-  }, [sightings, selectedBrigadista]);
+    return sightings.filter((s) => {
+      if (
+        selectedBrigadista !== 'Todos' &&
+        (s.observer || 'Observador CBLS').trim() !== selectedBrigadista
+      ) {
+        return false;
+      }
+      if (!coincideFiltroTipoEvidenciaCBLS(s, selectedEvidencia)) {
+        return false;
+      }
+      return true;
+    });
+  }, [sightings, selectedBrigadista, selectedEvidencia]);
 
   const visibleTeamSightings = showAllSightings
     ? filteredTeamSightings
@@ -961,6 +998,34 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {activityTab === 'sightings' && sightings.length > 0 && (
+                <select
+                  aria-label="Filtrar por tipo de evidencia"
+                  value={selectedEvidencia}
+                  onChange={(e) =>
+                    setSelectedEvidencia(
+                      e.target.value as FiltroTipoEvidenciaCBLS,
+                    )
+                  }
+                  className="min-h-9 rounded-control border border-border bg-input px-2.5 text-xs text-foreground"
+                >
+                  <option value="todos">
+                    Evidencia: Todas ({sightings.length})
+                  </option>
+                  <option value="Avistamiento directo">
+                    Directos ({evidenciaCounts.direct})
+                  </option>
+                  <option value="indirectos">
+                    Rastros / Indirectos ({evidenciaCounts.indirect})
+                  </option>
+                  {TIPOS_EVIDENCIA_CBLS.slice(1).map((tipo) => (
+                    <option key={tipo} value={tipo}>
+                      {tipo} ({evidenciaCounts.byType[tipo] ?? 0})
+                    </option>
+                  ))}
+                </select>
+              )}
+
               {activityTab === 'sightings' && brigadistaSummary.length > 0 && (
                 <select
                   aria-label="Filtrar por brigadista"
@@ -1117,6 +1182,13 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                                 Observación de campo
                               </span>
                             )}
+                            <span
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${getTipoEvidenciaBadgeClass(
+                                obs.tipoEvidencia,
+                              )}`}
+                            >
+                              {normalizarTipoEvidenciaCBLS(obs.tipoEvidencia)}
+                            </span>
                             <span className="rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-primary">
                               {obs.observationMethod || 'En persona'}
                             </span>

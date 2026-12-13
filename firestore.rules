@@ -139,6 +139,7 @@ service cloud.firestore {
           'speciesId',
           'individualCount',
           'observationMethod',
+          'tipoEvidencia',
           'sourceDetail',
           'vitalStatus',
           'mortality',
@@ -204,6 +205,7 @@ service cloud.firestore {
         && isValidId(data.speciesId)
         && data.individualCount is int && data.individualCount >= 1 && data.individualCount <= 5000
         && (!('mortality' in data) || isValidMortality(data.mortality))
+        && (!('tipoEvidencia' in data) || data.tipoEvidencia in ['Avistamiento directo', 'Huella / Rastro', 'Excreta', 'Muda / Restos', 'Canto / Vocalización'])
         && (!('estadoValidacion' in data) || data.estadoValidacion in ['pendiente_revision', 'verificado'])
         && (!('validadoPor' in data) || (data.validadoPor is string && data.validadoPor.size() <= 120))
         && (!('rolValidador' in data) || (data.rolValidador is string && data.rolValidador.size() <= 64))

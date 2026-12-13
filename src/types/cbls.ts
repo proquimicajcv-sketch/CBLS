@@ -227,12 +227,20 @@ export interface BrigadistaProfile {
   ultimaConexion?: string;
 }
 
+export type TipoEvidenciaAvistamiento =
+  | 'Avistamiento directo'
+  | 'Huella / Rastro'
+  | 'Excreta'
+  | 'Muda / Restos'
+  | 'Canto / Vocalización';
+
 export interface SightingEntry {
   id: string;
   occurrenceId: string;
   speciesId: string;
   individualCount: number;
   observationMethod?: SightingObservationMethod;
+  tipoEvidencia?: TipoEvidenciaAvistamiento;
   origen?: 'campo' | 'camara_trampa';
   estacionId?: string;
   sourceDetail?: string;

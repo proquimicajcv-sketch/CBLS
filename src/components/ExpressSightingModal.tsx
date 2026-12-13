@@ -25,6 +25,7 @@ import type {
   SightingCanton,
   SightingEntry,
   SpeciesRecord,
+  TipoEvidenciaAvistamiento,
   UserSession,
 } from '../types/cbls';
 import {
@@ -44,6 +45,12 @@ import {
   comprimirFotoTemporalCBLS,
   generarNombreFotoTemporalCBLS,
 } from '../utils/expressPhoto';
+import {
+  esRastroIndirectoCBLS,
+  TIP_CAMPO_RASTRO_ESCALA,
+  TIPO_EVIDENCIA_DEFAULT,
+  TIPOS_EVIDENCIA_CBLS,
+} from '../utils/evidencia';
 import {
   estaDentroDelCBLSPorCoords,
   getPuntoMapaActualCBLS,
@@ -132,6 +139,9 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const [quickNotes, setQuickNotes] = useState<string>('');
   const [estatusMigratorio, setEstatusMigratorio] =
     useState<EstatusMigratorioCBLS>(ESTATUS_MIGRATORIO_CBLS.POR_CONFIRMAR);
+  const [tipoEvidencia, setTipoEvidencia] = useState<TipoEvidenciaAvistamiento>(
+    TIPO_EVIDENCIA_DEFAULT,
+  );
   const userEditedMigratoryRef = useRef<boolean>(false);
 
   // GPS auto-capture & quick adjustment
@@ -325,6 +335,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     setUnknownMode(false);
     setUnknownHint('');
     setQuickNotes('');
+    setTipoEvidencia(TIPO_EVIDENCIA_DEFAULT);
     setCanton(defaultCanton);
     setLatitude(defaultAnchor.lat);
     setLongitude(defaultAnchor.lng);
@@ -614,9 +625,14 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
         noteParts.push(quickNotes.trim());
       }
 
-      const observationMethod = audioBlob && !photoFile && !videoFile
-        ? 'Bioacústica / Canto'
-        : 'En persona';
+      const observationMethod =
+        tipoEvidencia === 'Canto / Vocalización'
+          ? 'Bioacústica / Canto'
+          : esRastroIndirectoCBLS(tipoEvidencia)
+            ? 'Rastro indirecto'
+            : audioBlob && !photoFile && !videoFile
+              ? 'Bioacústica / Canto'
+              : 'En persona';
 
       const mediaInput: SightingMediaInput | undefined =
         photoFile || videoFile || audioBlob
@@ -640,8 +656,11 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
           ...expressFields,
           individualCount: 1,
           observationMethod,
+          tipoEvidencia,
           estatusMigratorio: normalizarEstatusMigratorioCBLS(estatusMigratorio),
-          vitalStatus: 'Vivo',
+          vitalStatus: esRastroIndirectoCBLS(tipoEvidencia)
+            ? 'Rastro sin individuo'
+            : 'Vivo',
           enCbls,
           ambitoRegistro: enCbls
             ? AMBITO_REGISTRO_CBLS.CBLS
@@ -1146,6 +1165,38 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
               )}
             </div>
 
+            {/* Tipo de evidencia (selector rápido tipo píldora) */}
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-emerald-100">
+                Tipo de evidencia
+              </p>
+              <div
+                role="radiogroup"
+                aria-label="Tipo de evidencia"
+                className="flex flex-wrap gap-1.5"
+              >
+                {TIPOS_EVIDENCIA_CBLS.map((option) => {
+                  const active = tipoEvidencia === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setTipoEvidencia(option)}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                        active
+                          ? 'border-emerald-400 bg-emerald-500/20 font-semibold text-emerald-100'
+                          : 'border-emerald-800/80 bg-[#0b1f18] text-emerald-100/80 hover:border-emerald-600/60 hover:text-emerald-100'
+                      }`}
+                    >
+                      {option}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Quick Media Capture: Photo (Camera/Gallery), Video (<=15MB), Audio (Record/File <=8MB) */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-1">
@@ -1264,6 +1315,12 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                   Subir audio desde archivos
                 </button>
               </div>
+
+              {esRastroIndirectoCBLS(tipoEvidencia) && (
+                <p className="rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-snug text-amber-100/90">
+                  {TIP_CAMPO_RASTRO_ESCALA}
+                </p>
+              )}
 
               {audioError && (
                 <p role="alert" className="text-xs text-rose-300">

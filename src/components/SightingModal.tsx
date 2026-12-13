@@ -29,6 +29,7 @@ import type {
   SightingObservationMethod,
   SightingVitalStatus,
   SpeciesRecord,
+  TipoEvidenciaAvistamiento,
   UserSession,
 } from '../types/cbls';
 import {
@@ -49,6 +50,13 @@ import {
   comprimirFotoTemporalCBLS,
   generarNombreFotoTemporalCBLS,
 } from '../utils/expressPhoto';
+import {
+  esRastroIndirectoCBLS,
+  normalizarTipoEvidenciaCBLS,
+  TIP_CAMPO_RASTRO_ESCALA,
+  TIPO_EVIDENCIA_DEFAULT,
+  TIPOS_EVIDENCIA_CBLS,
+} from '../utils/evidencia';
 import { idbGetMediaCapture } from '../utils/indexedDb';
 import {
   aplicarDatosPuntoAFormularioCBLS,
@@ -131,6 +139,9 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   const [individualCount, setIndividualCount] = useState<number>(1);
   const [observationMethod, setObservationMethod] =
     useState<SightingObservationMethod>('En persona');
+  const [tipoEvidencia, setTipoEvidencia] = useState<TipoEvidenciaAvistamiento>(
+    TIPO_EVIDENCIA_DEFAULT,
+  );
   const [sourceDetail, setSourceDetail] = useState<string>('');
   const [observerName, setObserverName] = useState<string>(
     editingSighting?.observer || currentUser?.observerName || '',
@@ -357,6 +368,9 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       setSpeciesId(editingSighting.speciesId);
       setIndividualCount(editingSighting.individualCount);
       setObservationMethod(editingSighting.observationMethod || 'En persona');
+      setTipoEvidencia(
+        normalizarTipoEvidenciaCBLS(editingSighting.tipoEvidencia),
+      );
       setSourceDetail(editingSighting.sourceDetail || '');
       setVitalStatus(editingSighting.vitalStatus || 'Vivo');
       setMortalityCause(editingSighting.mortality?.cause || 'Atropello vehicular');
@@ -466,6 +480,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     setObservedDate(now.toISOString().slice(0, 10));
     setObservedTime(now.toTimeString().slice(0, 5));
     setObservationMethod('En persona');
+    setTipoEvidencia(TIPO_EVIDENCIA_DEFAULT);
     setSourceDetail('');
     setVitalStatus('Vivo');
     setMortalityCause('Atropello vehicular');
@@ -1142,6 +1157,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
           speciesId,
           individualCount,
           observationMethod,
+          tipoEvidencia,
           estatusMigratorio: normalizarEstatusMigratorioCBLS(estatusMigratorio),
           sourceDetail: sourceDetail.trim() || undefined,
           vitalStatus,
@@ -1304,7 +1320,64 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               </select>
             </Field>
 
-            {/* 1. DETECCIÓN AMPLIADA (Incluye Bioacústica y Rastro indirecto) */}
+            {/* 1. TIPO DE EVIDENCIA (Selector rápido tipo píldora) */}
+            <div className="space-y-2 sm:col-span-2">
+              <span className="block text-sm font-medium text-emerald-100/90">
+                Tipo de evidencia
+              </span>
+              <div
+                role="radiogroup"
+                aria-label="Tipo de evidencia"
+                className="flex flex-wrap gap-1.5"
+              >
+                {TIPOS_EVIDENCIA_CBLS.map((option) => {
+                  const active = tipoEvidencia === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => {
+                        setTipoEvidencia(option);
+                        if (
+                          option === 'Canto / Vocalización' &&
+                          observationMethod === 'En persona'
+                        ) {
+                          setObservationMethod('Bioacústica / Canto');
+                        } else if (esRastroIndirectoCBLS(option)) {
+                          if (observationMethod === 'En persona') {
+                            setObservationMethod('Rastro indirecto');
+                          }
+                          if (vitalStatus === 'Vivo') {
+                            setVitalStatus('Rastro sin individuo');
+                          }
+                        } else if (option === 'Avistamiento directo') {
+                          if (
+                            observationMethod === 'Rastro indirecto' ||
+                            observationMethod === 'Bioacústica / Canto'
+                          ) {
+                            setObservationMethod('En persona');
+                          }
+                          if (vitalStatus === 'Rastro sin individuo') {
+                            setVitalStatus('Vivo');
+                          }
+                        }
+                      }}
+                      className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                        active
+                          ? 'border-emerald-400 bg-emerald-500/20 font-semibold text-emerald-100'
+                          : 'border-emerald-800/70 bg-[#0b1f18] text-emerald-100/80 hover:border-emerald-600/60 hover:text-emerald-100'
+                      }`}
+                    >
+                      {option}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 1B. DETECCIÓN AMPLIADA (Incluye Bioacústica y Rastro indirecto) */}
             <div className="space-y-3 sm:col-span-2">
               <span className="block text-sm font-medium text-emerald-100/90">
                 Forma de avistamiento / detección
@@ -2058,6 +2131,12 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                     />
                   </label>
                 </div>
+
+                {esRastroIndirectoCBLS(tipoEvidencia) && (
+                  <p className="rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-snug text-amber-100/90">
+                    {TIP_CAMPO_RASTRO_ESCALA}
+                  </p>
+                )}
 
                 {photoPreviewUrl && photoFile ? (
                   <div className="space-y-1.5 pt-1">

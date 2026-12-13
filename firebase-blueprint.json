@@ -98,6 +98,16 @@
             "Reporte de tercero"
           ]
         },
+        "tipoEvidencia": {
+          "type": "string",
+          "enum": [
+            "Avistamiento directo",
+            "Huella / Rastro",
+            "Excreta",
+            "Muda / Restos",
+            "Canto / Vocalización"
+          ]
+        },
         "sourceDetail": { "type": "string", "maxLength": 300 },
         "vitalStatus": {
           "type": "string",

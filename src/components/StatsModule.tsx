@@ -43,6 +43,14 @@ import {
   obtenerEtiquetaEstatusMigratorioCBLS,
 } from '../utils/migratoryStatus';
 import {
+  coincideFiltroTipoEvidenciaCBLS,
+  esEvidenciaIndirectaCBLS,
+  getTipoEvidenciaBadgeClass,
+  normalizarTipoEvidenciaCBLS,
+  TIPOS_EVIDENCIA_CBLS,
+  type FiltroTipoEvidenciaCBLS,
+} from '../utils/evidencia';
+import {
   BRIGADAS_TERRITORIALES_CBLS,
   type BrigadaTerritorialCBLS,
   type PeriodoConteoCBLS,
@@ -122,6 +130,8 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
   const [migratoryFilter, setMigratoryFilter] = useState<
     'todos' | EstatusMigratorioCBLS
   >('todos');
+  const [evidenciaFilter, setEvidenciaFilter] =
+    useState<FiltroTipoEvidenciaCBLS>('todos');
   const [migratoryCardPeriodo, setMigratoryCardPeriodo] = useState<
     'todos' | PeriodoConteoCBLS
   >('todos');
@@ -175,6 +185,28 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
     [scopedSightings],
   );
 
+  const evidenciaSummary = useMemo(() => {
+    let direct = 0;
+    let indirect = 0;
+    const byType: Record<string, number> = {};
+    for (const t of TIPOS_EVIDENCIA_CBLS) {
+      byType[t] = 0;
+    }
+    for (const s of scopedSightings) {
+      if (validationFilter === 'verificados' && !esAvistamientoVerificado(s)) {
+        continue;
+      }
+      const tipo = normalizarTipoEvidenciaCBLS(s.tipoEvidencia);
+      byType[tipo] = (byType[tipo] ?? 0) + 1;
+      if (esEvidenciaIndirectaCBLS(tipo)) {
+        indirect += 1;
+      } else {
+        direct += 1;
+      }
+    }
+    return { direct, indirect, total: direct + indirect, byType };
+  }, [scopedSightings, validationFilter]);
+
   const filteredSightings = useMemo(() => {
     return scopedSightings.filter((s) => {
       if (validationFilter === 'verificados' && !esAvistamientoVerificado(s)) {
@@ -187,9 +219,18 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
         );
         if (est !== migratoryFilter) return false;
       }
+      if (!coincideFiltroTipoEvidenciaCBLS(s, evidenciaFilter)) {
+        return false;
+      }
       return true;
     });
-  }, [scopedSightings, validationFilter, migratoryFilter, speciesMap]);
+  }, [
+    scopedSightings,
+    validationFilter,
+    migratoryFilter,
+    evidenciaFilter,
+    speciesMap,
+  ]);
 
   const verifiedMigratoryBreakdown = useMemo(
     () =>
@@ -531,6 +572,71 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
                 }`}
               >
                 {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Filtro opcional por Tipo de Evidencia (Directo vs. Rastros indirectos) */}
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-emerald-900/60 pt-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-medium text-emerald-200/85">
+              Filtrar por tipo de evidencia:
+            </span>
+            <span className="font-mono text-[11px] text-emerald-300/75">
+              {evidenciaSummary.direct} directos · {evidenciaSummary.indirect} rastros/indirectos
+            </span>
+          </div>
+          <div
+            role="group"
+            aria-label="Filtrar estadísticas por tipo de evidencia"
+            className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-emerald-900/80 bg-[#071711] p-1"
+          >
+            <button
+              type="button"
+              onClick={() => setEvidenciaFilter('todos')}
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                evidenciaFilter === 'todos'
+                  ? 'border border-emerald-400/55 bg-emerald-500/20 text-white'
+                  : 'border border-transparent text-emerald-200/75 hover:text-white'
+              }`}
+            >
+              Todas ({evidenciaSummary.total})
+            </button>
+            <button
+              type="button"
+              onClick={() => setEvidenciaFilter('Avistamiento directo')}
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                evidenciaFilter === 'Avistamiento directo'
+                  ? 'border border-emerald-400/55 bg-emerald-500/20 text-white'
+                  : 'border border-transparent text-emerald-200/75 hover:text-white'
+              }`}
+            >
+              Directo ({evidenciaSummary.direct})
+            </button>
+            <button
+              type="button"
+              onClick={() => setEvidenciaFilter('indirectos')}
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                evidenciaFilter === 'indirectos'
+                  ? 'border border-amber-400/55 bg-amber-500/20 text-amber-100'
+                  : 'border border-transparent text-emerald-200/75 hover:text-white'
+              }`}
+            >
+              Rastros / Indirectos ({evidenciaSummary.indirect})
+            </button>
+            {TIPOS_EVIDENCIA_CBLS.slice(1).map((tipo) => (
+              <button
+                key={tipo}
+                type="button"
+                onClick={() => setEvidenciaFilter(tipo)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  evidenciaFilter === tipo
+                    ? 'border border-emerald-400/55 bg-emerald-500/20 text-white'
+                    : 'border border-transparent text-emerald-200/75 hover:text-white'
+                }`}
+              >
+                {tipo} ({evidenciaSummary.byType[tipo] ?? 0})
               </button>
             ))}
           </div>
@@ -942,7 +1048,18 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
                         {migratoryLabel}
                       </td>
                       <td className="px-4 py-3 text-secondary">
-                        {obs.observationMethod || 'En persona'}
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium whitespace-nowrap ${getTipoEvidenciaBadgeClass(
+                              obs.tipoEvidencia,
+                            )}`}
+                          >
+                            {normalizarTipoEvidenciaCBLS(obs.tipoEvidencia)}
+                          </span>
+                          <span className="text-[11px] text-secondary/85">
+                            {obs.observationMethod || 'En persona'}
+                          </span>
+                        </div>
                       </td>
                       <td className="px-4 py-3 font-mono text-primary font-semibold">
                         {obs.individualCount} ind.

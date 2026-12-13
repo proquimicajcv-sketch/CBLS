@@ -50,6 +50,10 @@ import {
   obtenerEtiquetaEstatusMigratorioCBLS,
 } from '../utils/migratoryStatus';
 import {
+  getTipoEvidenciaBadgeClass,
+  normalizarTipoEvidenciaCBLS,
+} from '../utils/evidencia';
+import {
   FAUNA_ACTIVITY_CYCLES,
   FAUNA_PHOTO_TAGS,
   FLORA_PHENOLOGY_CYCLES,
@@ -1523,6 +1527,13 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                                 Ubicación protegida (~{vis.radiusKm} km)
                               </span>
                             )}
+                            <span
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${getTipoEvidenciaBadgeClass(
+                                si.tipoEvidencia,
+                              )}`}
+                            >
+                              {normalizarTipoEvidenciaCBLS(si.tipoEvidencia)}
+                            </span>
                             <span className="rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-primary">
                               {si.observationMethod || 'En persona'}
                             </span>

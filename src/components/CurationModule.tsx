@@ -62,6 +62,13 @@ import {
   normalizarRegionBiogeograficaCBLS,
   resolverAmbitoRegistroCBLS,
 } from '../utils/biogeographicRegion';
+import {
+  coincideFiltroTipoEvidenciaCBLS,
+  getTipoEvidenciaBadgeClass,
+  normalizarTipoEvidenciaCBLS,
+  TIPOS_EVIDENCIA_CBLS,
+  type FiltroTipoEvidenciaCBLS,
+} from '../utils/evidencia';
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
 type CurationQueueFilter =
@@ -211,6 +218,8 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
   );
 
   const [queueFilter, setQueueFilter] = useState<CurationQueueFilter>('pendientes');
+  const [evidenciaFilter, setEvidenciaFilter] =
+    useState<FiltroTipoEvidenciaCBLS>('todos');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [selectedSpeciesBySighting, setSelectedSpeciesBySighting] = useState<
@@ -332,6 +341,9 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
         if (queueFilter === 'camara_trampa' && !esRegistroCamaraTrampaCBLS(s)) {
           return false;
         }
+        if (!coincideFiltroTipoEvidenciaCBLS(s, evidenciaFilter)) {
+          return false;
+        }
         if (!q) return true;
         const labels = obtenerNombreAvistamientoCBLS(s, sp);
         const estacion = resolverEstacionCamaraTrampaCBLS(s);
@@ -363,7 +375,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
           a.createdAt || a.observedDate,
         );
       });
-  }, [sightings, speciesMap, queueFilter, searchQuery]);
+  }, [sightings, speciesMap, queueFilter, evidenciaFilter, searchQuery]);
 
   const pickerSpeciesResults = useMemo(() => {
     const q = speciesPickerQuery.trim().toLowerCase();
@@ -650,25 +662,45 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
             </button>
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-400/70" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar especie, observador o localidad..."
-              className={`${inputClassName} pl-9 pr-8`}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                aria-label="Limpiar búsqueda"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-300/70 hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <select
+              aria-label="Filtrar curaduría por tipo de evidencia"
+              value={evidenciaFilter}
+              onChange={(e) =>
+                setEvidenciaFilter(e.target.value as FiltroTipoEvidenciaCBLS)
+              }
+              className="min-h-9 rounded-xl border border-emerald-900/80 bg-[#0b1f18] px-2.5 text-xs text-emerald-100 focus:border-emerald-400 focus:outline-none"
+            >
+              <option value="todos">Evidencia: Todas</option>
+              <option value="Avistamiento directo">Avistamiento directo</option>
+              <option value="indirectos">Rastros / Indirectos</option>
+              {TIPOS_EVIDENCIA_CBLS.slice(1).map((tipo) => (
+                <option key={tipo} value={tipo}>
+                  {tipo}
+                </option>
+              ))}
+            </select>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-400/70" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar especie, observador o localidad..."
+                className={`${inputClassName} pl-9 pr-8`}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Limpiar búsqueda"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-300/70 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -781,6 +813,14 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                           Observación de campo
                         </span>
                       )}
+
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${getTipoEvidenciaBadgeClass(
+                          sighting.tipoEvidencia,
+                        )}`}
+                      >
+                        {normalizarTipoEvidenciaCBLS(sighting.tipoEvidencia)}
+                      </span>
 
                       {(sighting.alertaRangoGeografico || sighting.revisionPrioritaria) && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/65 bg-rose-500/20 px-2.5 py-0.5 text-[10px] font-bold text-rose-100">

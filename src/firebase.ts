@@ -440,6 +440,18 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
   ) {
     payload.observationMethod = raw.observationMethod;
   }
+  if (
+    raw.tipoEvidencia &&
+    [
+      'Avistamiento directo',
+      'Huella / Rastro',
+      'Excreta',
+      'Muda / Restos',
+      'Canto / Vocalización',
+    ].includes(raw.tipoEvidencia)
+  ) {
+    payload.tipoEvidencia = raw.tipoEvidencia;
+  }
   if (typeof raw.sourceDetail === 'string' && raw.sourceDetail.trim()) {
     payload.sourceDetail = raw.sourceDetail.trim().slice(0, 300);
   }
