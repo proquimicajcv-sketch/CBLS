@@ -58,17 +58,26 @@ let cachedAiClient: GoogleGenAI | null = null;
 let cachedApiKey: string | null = null;
 
 function resolveServerGeminiApiKey(): string {
-  const candidates = [
+  const candidates: Array<string | undefined> = [
     process.env.GEMINI_API_KEY,
     process.env.VITE_GEMINI_API_KEY,
+    process.env.NEXT_PUBLIC_GEMINI_API_KEY,
+    process.env.GOOGLE_GEMINI_API_KEY,
+    process.env.GOOGLE_AI_API_KEY,
     process.env.GOOGLE_API_KEY,
     process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+    process.env.GEMINI_KEY,
     process.env.API_KEY,
   ];
+  for (const [k, v] of Object.entries(process.env)) {
+    if (/GEMINI.*KEY/i.test(k) && typeof v === 'string') {
+      candidates.push(v);
+    }
+  }
   for (const raw of candidates) {
     if (typeof raw !== 'string') continue;
     const cleaned = raw.trim().replace(/^['"]|['"]$/g, '').trim();
-    if (cleaned) return cleaned;
+    if (cleaned && cleaned !== 'MY_GEMINI_API_KEY') return cleaned;
   }
   return '';
 }
