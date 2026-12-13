@@ -72,6 +72,34 @@ export function puedeEditarCoordenadasAvistamientoCBLS(
 }
 
 /**
+ * Permite abrir y editar un avistamiento (Express o completo) a:
+ * - Su propio observador / brigadista autor (ej. completar desde casa con internet)
+ * - Curadores Taxonómicos, Delegados de Sector, Coordinador General y Administrador
+ */
+export function puedeEditarAvistamientoCBLS(
+  usuarioActivo: UsuarioUbicacionInput,
+  sighting: Partial<SightingEntry> | null | undefined,
+): boolean {
+  return puedeEditarCoordenadasAvistamientoCBLS(usuarioActivo, sighting);
+}
+
+/**
+ * Solo Administrador o Coordinador General pueden reasignar la autoría (observer)
+ * al editar un avistamiento existente.
+ */
+export function puedeReasignarObservadorAvistamientoCBLS(
+  usuarioActivo: UsuarioUbicacionInput,
+): boolean {
+  if (!usuarioActivo) return false;
+  if (!isApprovedOrAdmin(usuarioActivo)) return false;
+  const permisos = obtenerPermisosUsuarioCBLS(usuarioActivo);
+  return (
+    permisos.rol === ROLES_CBLS.ADMIN ||
+    permisos.rol === ROLES_CBLS.COORDINADOR
+  );
+}
+
+/**
  * Permite activar o desactivar el ocultamiento de ubicación exacta (radio ~1 km)
  * a Jorge C (Admin), ErikS (Coordinador), Delegados de Sector y Curadores Taxonómicos.
  */

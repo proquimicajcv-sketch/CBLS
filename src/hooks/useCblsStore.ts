@@ -92,9 +92,12 @@ import {
 import {
   calcularCentroAproximado1KmCBLS,
   DEFAULT_PROTECTION_RADIUS_KM,
+  puedeEditarAvistamientoCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
   puedeOcultarUbicacionCBLS,
+  puedeReasignarObservadorAvistamientoCBLS,
 } from '../utils/locationPrivacy';
+import { normalizarTipoEvidenciaCBLS } from '../utils/evidencia';
 import {
   estimarHoldridgeIdPorAltitudCBLS,
   normalizarAltitudCBLS,
@@ -1006,6 +1009,7 @@ export function useCblsStore() {
                 const siRef = doc(db, 'sightings', cleanSi.id);
                 if (
                   item.kind === 'sighting_update' &&
+                  item.id.startsWith('outbox-si-prof-') &&
                   cleanSi.estadoValidacion !== 'verificado'
                 ) {
                   const serverSnap = await getDoc(siRef).catch(() => null);
@@ -3574,7 +3578,7 @@ export function useCblsStore() {
     ],
   );
 
-  // Edit existing field sighting (strictly restricted to authorized personal admin code)
+  // Edit existing field sighting (Express or full — allowed for author, Curators, Delegates, Coordinator, Admin)
   const updateSighting = useCallback(
     async (
       sightingId: string,
@@ -3584,12 +3588,6 @@ export function useCblsStore() {
     ): Promise<boolean> => {
       const authCode = overrideAdminCode || userSession?.observerCode || '';
       const authCheck = validateAccessCode(authCode);
-      if (!authCheck.isAdmin) {
-        setStorageError(
-          'Solo el código personal de administrador autorizado puede editar avistamientos.',
-        );
-        return false;
-      }
 
       const existing = sightings.find((s) => s.id === sightingId);
       if (!existing) {
@@ -3597,9 +3595,30 @@ export function useCblsStore() {
         return false;
       }
 
+      const canEditThisSighting =
+        authCheck.isAdmin || puedeEditarAvistamientoCBLS(userSession, existing);
+      if (!canEditThisSighting) {
+        setStorageError(
+          'Solo el brigadista autor o personal autorizado (Curador, Delegado, Coordinador o Admin) puede editar este avistamiento.',
+        );
+        return false;
+      }
+
       const nowIso = new Date().toISOString();
       const { observerCode: _omitObserverCode, ...cleanUpdates } = updates;
       void _omitObserverCode;
+
+      const nextIsPorIdentificar =
+        cleanUpdates.esPorIdentificar === true ||
+        cleanUpdates.especieId === null ||
+        !cleanUpdates.speciesId ||
+        cleanUpdates.speciesId === UNIDENTIFIED_SPECIES_ID;
+      const nextSpeciesId = nextIsPorIdentificar
+        ? UNIDENTIFIED_SPECIES_ID
+        : cleanUpdates.speciesId;
+      const updatedSpecies = nextIsPorIdentificar
+        ? undefined
+        : species.find((s) => s.id === nextSpeciesId);
 
       let nextLocalPhotoId = mediaInput?.removeExistingPhoto
         ? undefined
@@ -3656,10 +3675,9 @@ export function useCblsStore() {
             undefined;
         }
         if (nextFotoTemporal && !nextFotoNombreArchivo) {
-          const spHint = species.find((s) => s.id === cleanUpdates.speciesId)?.commonName;
           nextFotoNombreArchivo = generarNombreFotoTemporalCBLS(
             mediaInput.photoFile.name,
-            spHint || existing.nombreComun || 'hallazgo',
+            updatedSpecies?.commonName || existing.nombreComun || 'hallazgo',
           );
         }
       }
@@ -3738,6 +3756,9 @@ export function useCblsStore() {
       const mergedSightingCandidate = {
         ...existing,
         ...cleanUpdates,
+        speciesId: nextSpeciesId,
+        especieId: nextIsPorIdentificar ? null : nextSpeciesId,
+        esPorIdentificar: nextIsPorIdentificar,
         latitude: mergedLat,
         longitude: mergedLng,
       };
@@ -3749,13 +3770,12 @@ export function useCblsStore() {
             ? AMBITO_REGISTRO_CBLS.CBLS
             : resolverAmbitoRegistroCBLS(mergedSightingCandidate));
       const resolvedUpdateEnCbls = resolvedUpdateAmbito === AMBITO_REGISTRO_CBLS.CBLS;
-      const updatedSpecies = esAvistamientoPorIdentificar(mergedSightingCandidate)
-        ? undefined
-        : species.find((s) => s.id === mergedSightingCandidate.speciesId);
       const updateRangeAlert = evaluarAlertaRangoGeograficoCBLS({
         species: updatedSpecies,
         regionBiogeografica:
-          cleanUpdates.regionBiogeografica ?? updatedSpecies?.regionBiogeografica,
+          cleanUpdates.regionBiogeografica ??
+          updatedSpecies?.regionBiogeografica ??
+          existing.regionBiogeografica,
         ambitoRegistro: resolvedUpdateAmbito,
         enCbls: resolvedUpdateEnCbls,
         canton: mergedSightingCandidate.canton,
@@ -3764,8 +3784,11 @@ export function useCblsStore() {
         longitude: mergedLng,
       });
 
-      const resolvedUpdatedObserver =
-        (cleanUpdates.observer || '').trim() || existing.observer;
+      const canReassignObserver =
+        authCheck.isAdmin || puedeReasignarObservadorAvistamientoCBLS(userSession);
+      const resolvedUpdatedObserver = canReassignObserver
+        ? (cleanUpdates.observer || '').trim() || existing.observer
+        : existing.observer;
       const observerChanged =
         normalizeBrigadistaKey(resolvedUpdatedObserver) !==
         normalizeBrigadistaKey(existing.observer);
@@ -3781,9 +3804,66 @@ export function useCblsStore() {
             : existing.brigadaUsuario ??
               resolveBrigadaForObserver(resolvedUpdatedObserver, brigadistasRef.current);
 
+      const prevIsPorIdentificar = esAvistamientoPorIdentificar(existing);
+      const prevSpeciesId = prevIsPorIdentificar
+        ? UNIDENTIFIED_SPECIES_ID
+        : existing.speciesId;
+      const prevAmbito = resolverAmbitoRegistroCBLS(existing);
+      const prevTipoEvidencia = normalizarTipoEvidenciaCBLS(existing.tipoEvidencia);
+      const nextTipoEvidencia = normalizarTipoEvidenciaCBLS(
+        cleanUpdates.tipoEvidencia ?? existing.tipoEvidencia,
+      );
+
+      const wasVerified = esAvistamientoVerificado(existing);
+      const taxonomicOrScopeOrEvidenceChanged =
+        prevSpeciesId !== nextSpeciesId ||
+        prevIsPorIdentificar !== nextIsPorIdentificar ||
+        prevAmbito !== resolvedUpdateAmbito ||
+        prevTipoEvidencia !== nextTipoEvidencia;
+      const revertedVerifiedToReview =
+        wasVerified && taxonomicOrScopeOrEvidenceChanged;
+
+      const resolvedEstadoValidacion = revertedVerifiedToReview
+        ? ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION
+        : wasVerified
+          ? existing.estadoValidacion
+          : ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION;
+
+      const resolvedRequiereCuraduria = revertedVerifiedToReview
+        ? true
+        : nextIsPorIdentificar ||
+          updateRangeAlert.fueraDeRangoCbls ||
+          Boolean(cleanUpdates.preSugeridaPorIA) ||
+          (!wasVerified && Boolean(cleanUpdates.requiereCuraduria));
+
       const basePayload = toFirestoreSightingPayload({
         ...existing,
         ...cleanUpdates,
+        speciesId: nextSpeciesId,
+        especieId: nextIsPorIdentificar ? null : nextSpeciesId,
+        esPorIdentificar: nextIsPorIdentificar,
+        nombreComun: nextIsPorIdentificar
+          ? 'Por identificar'
+          : updatedSpecies?.commonName ||
+            cleanUpdates.nombreComun ||
+            (existing.nombreComun !== 'Por identificar' ? existing.nombreComun : undefined),
+        nombreCientifico: nextIsPorIdentificar
+          ? 'Taxonomía pendiente'
+          : updatedSpecies?.scientificName ||
+            cleanUpdates.nombreCientifico ||
+            (existing.nombreCientifico !== 'Taxonomía pendiente'
+              ? existing.nombreCientifico
+              : undefined),
+        tipoEvidencia: nextTipoEvidencia,
+        estadoValidacion: resolvedEstadoValidacion,
+        validadoPor: revertedVerifiedToReview ? undefined : existing.validadoPor,
+        rolValidador: revertedVerifiedToReview ? undefined : existing.rolValidador,
+        especialidadCurador: revertedVerifiedToReview
+          ? undefined
+          : existing.especialidadCurador,
+        fechaValidacion: revertedVerifiedToReview
+          ? undefined
+          : existing.fechaValidacion,
         observer: resolvedUpdatedObserver,
         rolObservador: resolvedUpdatedRol,
         brigadaUsuario: resolvedUpdatedBrigada,
@@ -3794,17 +3874,19 @@ export function useCblsStore() {
         longitude: mergedLng,
         ambitoRegistro: resolvedUpdateAmbito,
         enCbls: resolvedUpdateEnCbls,
-        regionBiogeografica: updateRangeAlert.regionEspecie,
+        regionBiogeografica:
+          cleanUpdates.regionBiogeografica ?? updateRangeAlert.regionEspecie,
         alertaRangoGeografico: updateRangeAlert.fueraDeRangoCbls,
         revisionPrioritaria: updateRangeAlert.fueraDeRangoCbls
           ? true
           : Boolean(cleanUpdates.revisionPrioritaria ?? false),
-        requiereCuraduria:
-          updateRangeAlert.fueraDeRangoCbls ||
-          Boolean(cleanUpdates.requiereCuraduria ?? existing.requiereCuraduria),
-        idCertainty: updateRangeAlert.fueraDeRangoCbls
-          ? 'Requiere revisión curatorial'
-          : (cleanUpdates.idCertainty ?? existing.idCertainty),
+        requiereCuraduria: resolvedRequiereCuraduria,
+        idCertainty:
+          revertedVerifiedToReview ||
+          nextIsPorIdentificar ||
+          updateRangeAlert.fueraDeRangoCbls
+            ? 'Requiere revisión curatorial'
+            : (cleanUpdates.idCertainty ?? existing.idCertainty),
         ubicacionOculta: keepHidden ? true : existing.ubicacionOculta,
         radioProteccionKm: recomputedApprox
           ? recomputedApprox.radioKm
@@ -3825,11 +3907,42 @@ export function useCblsStore() {
         synced: true,
       });
 
-      const sp = species.find((s) => s.id === basePayload.speciesId);
+      const sp = nextIsPorIdentificar
+        ? undefined
+        : species.find((s) => s.id === basePayload.speciesId);
       const isOfflineNow = effectiveOffline || !navigator.onLine;
       const localEntry: SightingEntry = {
         ...basePayload,
         synced: !isOfflineNow,
+      };
+
+      const enqueueCoalescedSightingEdit = async (entryToQueue: SightingEntry) => {
+        const currentOutbox = await idbGetAllOutboxItems().catch(() => []);
+        const createId = `outbox-si-${entryToQueue.id}`;
+        const updateId = `outbox-si-upd-${entryToQueue.id}`;
+        const hasPendingCreate = currentOutbox.some(
+          (item) => item.id === createId && item.kind === 'sighting_create',
+        );
+        if (hasPendingCreate) {
+          await idbRemoveOutboxItem(updateId).catch(() => undefined);
+          await enqueueOutbox({
+            id: createId,
+            kind: 'sighting_create',
+            entityId: entryToQueue.id,
+            payload: { ...entryToQueue, synced: false },
+            createdAt: nowIso,
+            retries: 0,
+          });
+        } else {
+          await enqueueOutbox({
+            id: updateId,
+            kind: 'sighting_update',
+            entityId: entryToQueue.id,
+            payload: { ...entryToQueue, synced: false },
+            createdAt: nowIso,
+            retries: 0,
+          });
+        }
       };
 
       await idbSaveSighting(localEntry).catch(() => undefined);
@@ -3839,25 +3952,24 @@ export function useCblsStore() {
       setLastSavedIso(nowIso);
       setStorageError(null);
 
-      const logDetails = `${localEntry.individualCount} ind. · ${localEntry.observationMethod || 'En persona'} · ${localEntry.locality}`;
+      const logDetails = `${localEntry.individualCount} ind. · ${localEntry.observationMethod || 'En persona'} · ${localEntry.locality}${
+        revertedVerifiedToReview ? ' · Reenviado a Curaduría' : ''
+      }`;
+      const actorNameForLog =
+        authCheck.assignedName || userSession?.observerName || existing.observer;
 
       if (isOfflineNow) {
-        await enqueueOutbox({
-          id: `outbox-si-upd-${localEntry.id}`,
-          kind: 'sighting_update',
-          entityId: localEntry.id,
-          payload: localEntry,
-          createdAt: nowIso,
-          retries: 0,
-        });
+        await enqueueCoalescedSightingEdit(localEntry);
         await appendCloudChangeLog(
           'Editó avistamiento',
           sp ? `${sp.commonName} (${sp.catalogCode})` : existing.occurrenceId,
           logDetails,
-          authCheck.assignedName || userSession?.observerName,
+          actorNameForLog,
         );
         setStatusMessage(
-          `Avistamiento editado offline. Se sincronizará con Firebase al recuperar señal.`,
+          revertedVerifiedToReview
+            ? 'Cambios guardados offline (volverá a Curaduría al sincronizarse con internet).'
+            : 'Avistamiento guardado localmente en cola de sincronización. Se subirá al recuperar internet.',
         );
         return true;
       }
@@ -3922,6 +4034,12 @@ export function useCblsStore() {
         });
 
         await setDoc(doc(db, 'sightings', cloudPayload.id), cloudPayload);
+        await idbRemoveOutboxItem(`outbox-si-${cloudPayload.id}`).catch(() => undefined);
+        await idbRemoveOutboxItem(`outbox-si-upd-${cloudPayload.id}`).catch(() => undefined);
+        const remainingOutbox = await idbGetAllOutboxItems().catch(() => outboxRef.current);
+        outboxRef.current = remainingOutbox;
+        setOutboxItems(remainingOutbox);
+
         if (syncedPhotoViaFirestoreId || (nextLocalPhotoId && cloudPayload.fotoTemporal)) {
           await idbUpdateMediaUploadedUrl(
             syncedPhotoViaFirestoreId || nextLocalPhotoId!,
@@ -3929,7 +4047,11 @@ export function useCblsStore() {
           ).catch(() => undefined);
         }
         await refreshMediaStats();
-        await idbSaveSighting({ ...cloudPayload, synced: true }).catch(() => undefined);
+        const syncedEntry: SightingEntry = { ...cloudPayload, synced: true };
+        await idbSaveSighting(syncedEntry).catch(() => undefined);
+        setSightings((prev) =>
+          prev.map((s) => (s.id === syncedEntry.id ? syncedEntry : s)),
+        );
         if (mediaErrorNote) {
           setStorageError(
             `Avistamiento actualizado en la nube, pero un archivo multimedia quedó pendiente: ${mediaErrorNote}`,
@@ -3940,31 +4062,33 @@ export function useCblsStore() {
           'Editó avistamiento',
           sp ? `${sp.commonName} (${sp.catalogCode})` : existing.occurrenceId,
           logDetails,
-          authCheck.assignedName || userSession?.observerName,
+          actorNameForLog,
         );
 
         setStatusMessage(
-          `Avistamiento actualizado y sincronizado en tiempo real (${cloudPayload.individualCount} ind. · ${cloudPayload.locality}).`,
+          revertedVerifiedToReview
+            ? `Avistamiento actualizado y devuelto a Curaduría para nueva verificación (${cloudPayload.locality}).`
+            : `Avistamiento actualizado y sincronizado en la nube (${cloudPayload.individualCount} ind. · ${cloudPayload.locality}).`,
         );
         return true;
       } catch (err) {
         console.warn('Edición de avistamiento encolada offline tras fallo de red:', err);
-        await enqueueOutbox({
-          id: `outbox-si-upd-${localEntry.id}`,
-          kind: 'sighting_update',
-          entityId: localEntry.id,
-          payload: { ...localEntry, synced: false },
-          createdAt: nowIso,
-          retries: 0,
-        });
+        const unsyncedEntry: SightingEntry = { ...localEntry, synced: false };
+        await idbSaveSighting(unsyncedEntry).catch(() => undefined);
+        setSightings((prev) =>
+          prev.map((s) => (s.id === unsyncedEntry.id ? unsyncedEntry : s)),
+        );
+        await enqueueCoalescedSightingEdit(unsyncedEntry);
         await appendCloudChangeLog(
           'Editó avistamiento',
           sp ? `${sp.commonName} (${sp.catalogCode})` : existing.occurrenceId,
           logDetails,
-          authCheck.assignedName || userSession?.observerName,
+          actorNameForLog,
         );
         setStatusMessage(
-          `Conexión inestable: cambios del avistamiento guardados localmente para sincronización automática.`,
+          revertedVerifiedToReview
+            ? 'Conexión inestable: cambios guardados localmente y volverá a Curaduría al sincronizar.'
+            : 'Conexión inestable: cambios del avistamiento guardados localmente para sincronización automática.',
         );
         return true;
       }

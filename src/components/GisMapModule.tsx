@@ -46,6 +46,7 @@ import {
 } from '../utils/brigadistas';
 import {
   descargarFotoTemporalCBLS,
+  esAvistamientoPorCompletarCBLS,
   obtenerNombreAvistamientoCBLS,
   puedeDescargarFotoTemporalCBLS,
 } from '../utils/expressPhoto';
@@ -59,6 +60,7 @@ import {
 } from '../utils/mapPointSync';
 import {
   obtenerCoordenadasVisiblesCBLS,
+  puedeEditarAvistamientoCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
   puedeOcultarUbicacionCBLS,
 } from '../utils/locationPrivacy';
@@ -1354,17 +1356,19 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                 )}
 
                 {!communityMode &&
-                  (currentUser?.isAdmin ||
+                  (puedeEditarAvistamientoCBLS(currentUser, activeSighting) ||
                     puedeEliminarAvistamientosCBLS(currentUser)) && (
                     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-                      {currentUser?.isAdmin && (
+                      {puedeEditarAvistamientoCBLS(currentUser, activeSighting) && (
                         <Button
                           tone="secondary"
                           onClick={() => onEditSighting(activeSighting)}
                           className="min-h-9 flex-1 text-xs"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
-                          Editar avistamiento
+                          {esAvistamientoPorCompletarCBLS(activeSighting, activeSpecies)
+                            ? 'Completar / editar'
+                            : 'Editar avistamiento'}
                         </Button>
                       )}
                       {puedeEliminarAvistamientosCBLS(currentUser) && (

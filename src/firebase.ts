@@ -387,6 +387,7 @@ export function toFirestoreSpeciesPayload(
       'Pacífico Seco',
       'Pacífico Sur / Osa',
       'Tierras Bajas (Ambas Vertientes)',
+      'Dulceacuícola',
       'Marino / Costero',
     ].includes(raw.regionBiogeografica)
       ? raw.regionBiogeografica
@@ -570,6 +571,7 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
       'Pacífico Seco',
       'Pacífico Sur / Osa',
       'Tierras Bajas (Ambas Vertientes)',
+      'Dulceacuícola',
       'Marino / Costero',
     ].includes(raw.regionBiogeografica)
   ) {

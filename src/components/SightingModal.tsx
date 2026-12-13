@@ -24,6 +24,7 @@ import type {
   ConfianzaSugerenciaIA,
   EstatusMigratorioCBLS,
   HoldridgeZoneId,
+  RegionBiogeograficaCBLS,
   SightingCanton,
   SightingEntry,
   SightingIdCertainty,
@@ -33,6 +34,7 @@ import type {
   TipoEvidenciaAvistamiento,
   UserSession,
 } from '../types/cbls';
+import { esAvistamientoVerificado } from '../utils/brigadistas';
 import {
   CORREDORES_EXTERNOS_CR,
   NOMBRE_CORREDOR_CBLS,
@@ -40,6 +42,9 @@ import {
 import {
   AMBITO_REGISTRO_CBLS,
   evaluarAlertaRangoGeograficoCBLS,
+  normalizarRegionBiogeograficaCBLS,
+  REGION_BIOGEOGRAFICA_OPTIONS,
+  REGION_CBLS_DEFAULT,
   resolverAmbitoRegistroCBLS,
 } from '../utils/biogeographicRegion';
 import {
@@ -49,7 +54,11 @@ import {
 } from '../utils/ecology';
 import {
   comprimirFotoTemporalCBLS,
+  esAvistamientoPorCompletarCBLS,
+  esAvistamientoPorIdentificar,
+  EXPRESS_PENDING_MICROHABITAT,
   generarNombreFotoTemporalCBLS,
+  UNIDENTIFIED_SPECIES_ID,
 } from '../utils/expressPhoto';
 import {
   esRastroIndirectoCBLS,
@@ -58,6 +67,10 @@ import {
   TIPO_EVIDENCIA_DEFAULT,
   TIPOS_EVIDENCIA_CBLS,
 } from '../utils/evidencia';
+import {
+  puedeEditarAvistamientoCBLS,
+  puedeReasignarObservadorAvistamientoCBLS,
+} from '../utils/locationPrivacy';
 import { idbGetMediaCapture } from '../utils/indexedDb';
 import {
   aplicarDatosPuntoAFormularioCBLS,
@@ -216,6 +229,13 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   );
   const [canton, setCanton] = useState<SightingCanton>('Dota');
   const [enCbls, setEnCbls] = useState<boolean>(true);
+  const [regionBiogeografica, setRegionBiogeografica] =
+    useState<RegionBiogeograficaCBLS>(
+      normalizarRegionBiogeograficaCBLS(
+        editingSighting?.regionBiogeografica ?? defaultSp?.regionBiogeografica,
+      ),
+    );
+  const userEditedRegionRef = useRef<boolean>(false);
   const [corredorNombre, setCorredorNombre] = useState<string>(
     CORREDORES_EXTERNOS_CR[0],
   );
@@ -285,17 +305,46 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     setIsRecordingAudio(false);
   };
 
+  const isPorIdentificarSelected = speciesId === UNIDENTIFIED_SPECIES_ID;
   const selectedSpecies = useMemo(
-    () => speciesList.find((sp) => sp.id === speciesId) ?? null,
-    [speciesList, speciesId],
+    () =>
+      isPorIdentificarSelected
+        ? null
+        : speciesList.find((sp) => sp.id === speciesId) ?? null,
+    [speciesList, speciesId, isPorIdentificarSelected],
   );
   const isPlantSelected =
     selectedSpecies?.taxon === 'Plantas' || selectedSpecies?.taxon === 'Hongos';
+
+  const canEditCurrentSighting =
+    !isEditing || puedeEditarAvistamientoCBLS(currentUser, editingSighting);
+  const canReassignObserver =
+    isEditing && puedeReasignarObservadorAvistamientoCBLS(currentUser);
+
+  const isVerifiedEditRevertingToReview = useMemo(() => {
+    if (!isEditing || !editingSighting || !esAvistamientoVerificado(editingSighting)) {
+      return false;
+    }
+    const prevPorId = esAvistamientoPorIdentificar(editingSighting);
+    const prevSpecies = prevPorId ? UNIDENTIFIED_SPECIES_ID : editingSighting.speciesId;
+    const prevAmbito = resolverAmbitoRegistroCBLS(editingSighting);
+    const nextAmbito = enCbls
+      ? AMBITO_REGISTRO_CBLS.CBLS
+      : AMBITO_REGISTRO_CBLS.EXTERNO;
+    const prevEvidencia = normalizarTipoEvidenciaCBLS(editingSighting.tipoEvidencia);
+    return (
+      prevSpecies !== speciesId ||
+      prevPorId !== isPorIdentificarSelected ||
+      prevAmbito !== nextAmbito ||
+      prevEvidencia !== normalizarTipoEvidenciaCBLS(tipoEvidencia)
+    );
+  }, [isEditing, editingSighting, speciesId, isPorIdentificarSelected, enCbls, tipoEvidencia]);
 
   const rangeAlert = useMemo(
     () =>
       evaluarAlertaRangoGeograficoCBLS({
         species: selectedSpecies,
+        regionBiogeografica,
         ambitoRegistro: enCbls
           ? AMBITO_REGISTRO_CBLS.CBLS
           : AMBITO_REGISTRO_CBLS.EXTERNO,
@@ -305,7 +354,15 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         latitude,
         longitude,
       }),
-    [selectedSpecies, enCbls, canton, currentUser?.brigada, latitude, longitude],
+    [
+      selectedSpecies,
+      regionBiogeografica,
+      enCbls,
+      canton,
+      currentUser?.brigada,
+      latitude,
+      longitude,
+    ],
   );
 
   const sortedFilteredSpecies = useMemo(() => {
@@ -376,7 +433,15 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     userEditedZoneRef.current = false;
 
     if (editingSighting) {
-      setSpeciesId(editingSighting.speciesId);
+      const editIsPorId = esAvistamientoPorIdentificar(editingSighting);
+      const editMatchedSpecies = editIsPorId
+        ? null
+        : speciesList.find((s) => s.id === editingSighting.speciesId) ?? null;
+      setSpeciesId(
+        editIsPorId
+          ? UNIDENTIFIED_SPECIES_ID
+          : editingSighting.speciesId || speciesList[0]?.id || '',
+      );
       setIndividualCount(editingSighting.individualCount);
       setObservationMethod(editingSighting.observationMethod || 'En persona');
       setTipoEvidencia(
@@ -399,6 +464,14 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       const isRecordCbls =
         resolverAmbitoRegistroCBLS(editingSighting) === AMBITO_REGISTRO_CBLS.CBLS;
       setEnCbls(isRecordCbls);
+      setRegionBiogeografica(
+        normalizarRegionBiogeograficaCBLS(
+          editingSighting.regionBiogeografica ??
+            editMatchedSpecies?.regionBiogeografica ??
+            REGION_CBLS_DEFAULT,
+        ),
+      );
+      userEditedRegionRef.current = Boolean(editingSighting.regionBiogeografica);
       setCorredorNombre(
         isRecordCbls
           ? CORREDORES_EXTERNOS_CR[0]
@@ -447,7 +520,11 @@ export const SightingModal: React.FC<SightingModalProps> = ({
             : 'bp-MB'),
       );
       setLocality(editingSighting.locality);
-      setMicrohabitat(editingSighting.microhabitat);
+      setMicrohabitat(
+        editingSighting.microhabitat?.trim() === EXPRESS_PENDING_MICROHABITAT
+          ? ''
+          : editingSighting.microhabitat || '',
+      );
       setNotes(editingSighting.notes || '');
       setWeatherCondition(editingSighting.weatherCondition);
       setPhotoUrl(editingSighting.photoUrl || '');
@@ -525,9 +602,14 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     if (sp) {
       setSpeciesId(sp.id);
       setEstatusMigratorio(normalizarEstatusMigratorioCBLS(sp.estatusMigratorio));
+      setRegionBiogeografica(
+        normalizarRegionBiogeograficaCBLS(sp.regionBiogeografica),
+      );
     } else {
       setEstatusMigratorio(ESTATUS_MIGRATORIO_CBLS.POR_CONFIRMAR);
+      setRegionBiogeografica(REGION_CBLS_DEFAULT);
     }
+    userEditedRegionRef.current = false;
     userEditedMigratoryRef.current = false;
     if (presetCoords) {
       const cleanLat = Number(presetCoords.latitude.toFixed(6));
@@ -1112,7 +1194,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       onRequestUserSession();
       return;
     }
-    if (isEditing && !currentUser.isAdmin) {
+    if (isEditing && !canEditCurrentSighting) {
       onRequestUserSession();
       return;
     }
@@ -1139,7 +1221,9 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     setSaving(true);
     try {
       const effectiveObserver = isEditing
-        ? observerName.trim() || editingSighting?.observer || currentUser.observerName
+        ? canReassignObserver
+          ? observerName.trim() || editingSighting?.observer || currentUser.observerName
+          : editingSighting?.observer || currentUser.observerName
         : currentUser.observerName;
 
       const parsedAccuracy = Number(gpsAccuracyM);
@@ -1167,20 +1251,32 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         ? fotoNombreArchivo ||
           generarNombreFotoTemporalCBLS(
             photoFile?.name,
-            selectedSpecies?.commonName || 'avistamiento',
+            isPorIdentificarSelected
+              ? 'por_identificar'
+              : selectedSpecies?.commonName || 'avistamiento',
           )
         : undefined;
 
       await onSave(
         {
           speciesId,
+          especieId: isPorIdentificarSelected ? null : speciesId,
+          esPorIdentificar: isPorIdentificarSelected,
+          nombreComun: isPorIdentificarSelected
+            ? 'Por identificar'
+            : selectedSpecies?.commonName,
+          nombreCientifico: isPorIdentificarSelected
+            ? 'Taxonomía pendiente'
+            : selectedSpecies?.scientificName,
           individualCount,
           observationMethod,
           tipoEvidencia,
-          preSugeridaPorIA: preSugeridaPorIA || undefined,
-          confianzaSugerenciaIA: preSugeridaPorIA
-            ? confianzaSugerenciaIA
-            : undefined,
+          preSugeridaPorIA:
+            preSugeridaPorIA && !isPorIdentificarSelected ? true : undefined,
+          confianzaSugerenciaIA:
+            preSugeridaPorIA && !isPorIdentificarSelected
+              ? confianzaSugerenciaIA
+              : undefined,
           estatusMigratorio: normalizarEstatusMigratorioCBLS(estatusMigratorio),
           sourceDetail: sourceDetail.trim() || undefined,
           vitalStatus,
@@ -1195,18 +1291,22 @@ export const SightingModal: React.FC<SightingModalProps> = ({
           ambitoRegistro: enCbls
             ? AMBITO_REGISTRO_CBLS.CBLS
             : AMBITO_REGISTRO_CBLS.EXTERNO,
-          regionBiogeografica: rangeAlert.regionEspecie,
+          regionBiogeografica,
           alertaRangoGeografico: rangeAlert.fueraDeRangoCbls,
           revisionPrioritaria: rangeAlert.fueraDeRangoCbls,
           requiereCuraduria:
-            rangeAlert.fueraDeRangoCbls || preSugeridaPorIA || undefined,
+            isPorIdentificarSelected ||
+            rangeAlert.fueraDeRangoCbls ||
+            preSugeridaPorIA ||
+            undefined,
           corredorNombre: resolvedCorredor,
           sitioExterno: resolvedSitioExterno || undefined,
           canton: enCbls ? canton : undefined,
           gpsAccuracyM: validAccuracy,
-          idCertainty: rangeAlert.fueraDeRangoCbls
-            ? 'Requiere revisión curatorial'
-            : idCertainty,
+          idCertainty:
+            isPorIdentificarSelected || rangeAlert.fueraDeRangoCbls
+              ? 'Requiere revisión curatorial'
+              : idCertainty,
           demography:
             selectedDemography.length > 0 ? selectedDemography.join(', ') : undefined,
           behavior: selectedBehavior.length > 0 ? selectedBehavior.join(', ') : undefined,
@@ -1245,6 +1345,11 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     }
   };
 
+  const isEditingDraftOrExpress =
+    isEditing &&
+    editingSighting &&
+    esAvistamientoPorCompletarCBLS(editingSighting, selectedSpecies);
+
   return (
     <div
       role="dialog"
@@ -1261,18 +1366,49 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl sm:rounded-card"
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-1">
             <h2 id="sighting-dialog-title" className="text-lg font-semibold text-foreground">
               {isEditing
-                ? 'Editar avistamiento registrado'
+                ? isEditingDraftOrExpress
+                  ? 'Completar y editar registro de campo'
+                  : 'Editar avistamiento registrado'
                 : 'Registrar avistamiento en campo'}
             </h2>
             <p className="text-xs text-muted">
-              {isEditing ? 'Editando como administrador:' : 'Brigadista registrado en el equipo:'}{' '}
+              {isEditing ? 'Editando como:' : 'Brigadista registrado en el equipo:'}{' '}
               <span className="font-semibold text-primary">
                 {currentUser?.observerName || 'Sin identificar'}
               </span>
             </p>
+            {isEditing && editingSighting && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                {editingSighting.modoCaptura === 'express' && (
+                  <span className="rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                    Captura Express
+                  </span>
+                )}
+                <span
+                  className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                    esAvistamientoVerificado(editingSighting)
+                      ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                      : 'border-emerald-800/80 bg-[#071711] text-emerald-200/80'
+                  }`}
+                >
+                  {esAvistamientoVerificado(editingSighting)
+                    ? `Estado actual: Verificado (${editingSighting.validadoPor || 'CBLS'})`
+                    : 'Estado actual: Pendiente de revisión / Curaduría'}
+                </span>
+                <span
+                  className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${
+                    editingSighting.synced
+                      ? 'border-secondary/35 bg-secondary/10 text-secondary'
+                      : 'border-coral/45 bg-coral/15 text-coral'
+                  }`}
+                >
+                  {editingSighting.synced ? 'Sincronizado en nube' : 'Offline · En cola local'}
+                </span>
+              </div>
+            )}
           </div>
           <Button tone="ghost" onClick={onClose} aria-label="Cerrar ventana">
             <X className="h-5 w-5" />
@@ -1280,6 +1416,20 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5 p-5">
+          {isVerifiedEditRevertingToReview && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-400/60 bg-amber-950/35 px-3.5 py-2.5 text-xs text-amber-100"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <p className="leading-relaxed">
+                Este avistamiento ya estaba <strong>Verificado</strong>. Al modificar la
+                especie, el ámbito (CBLS / Externo) o el tipo de evidencia, al guardar volverá
+                automáticamente a <strong>Pendiente de Curaduría</strong> para proteger los
+                conteos oficiales y los 13 rangos.
+              </p>
+            </div>
+          )}
           {!currentUser && (
             <div className="rounded-control border border-coral bg-coral/15 p-3 text-xs text-foreground flex items-center justify-between">
               <span>Debes ingresar tu nombre y código autorizado antes de registrar.</span>
@@ -1333,15 +1483,25 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                     setConfianzaSugerenciaIA(undefined);
                     setAppliedAiSpeciesId(null);
                   }
-                  if (!userEditedMigratoryRef.current) {
-                    const nextSp = speciesList.find((s) => s.id === nextId);
+                  const nextSp = speciesList.find((s) => s.id === nextId);
+                  if (nextSp && !userEditedMigratoryRef.current) {
                     setEstatusMigratorio(
-                      normalizarEstatusMigratorioCBLS(nextSp?.estatusMigratorio),
+                      normalizarEstatusMigratorioCBLS(nextSp.estatusMigratorio),
+                    );
+                  }
+                  if (nextSp && !userEditedRegionRef.current) {
+                    setRegionBiogeografica(
+                      normalizarRegionBiogeograficaCBLS(nextSp.regionBiogeografica),
                     );
                   }
                 }}
                 className={inputClassName}
               >
+                {(isEditing || isPorIdentificarSelected) && (
+                  <option value={UNIDENTIFIED_SPECIES_ID}>
+                    Por identificar (enviar a Curaduría taxonómica)
+                  </option>
+                )}
                 {speciesList.length === 0 ? (
                   <option value="">No hay especies catalogadas aún (agrega una primero)</option>
                 ) : sortedFilteredSpecies.length === 0 ? (
@@ -1862,6 +2022,30 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                   </div>
                 </div>
               )}
+
+              <div>
+                <label
+                  htmlFor="obs-region-bio"
+                  className="mb-1 block text-xs font-medium text-emerald-100/90"
+                >
+                  Región biogeográfica del registro
+                </label>
+                <select
+                  id="obs-region-bio"
+                  value={regionBiogeografica}
+                  onChange={(e) => {
+                    userEditedRegionRef.current = true;
+                    setRegionBiogeografica(e.target.value as RegionBiogeograficaCBLS);
+                  }}
+                  className="w-full rounded-xl border border-emerald-800/70 bg-[#0b1f18] px-3 py-2 text-xs text-emerald-50 focus:border-emerald-400 focus:outline-none"
+                >
+                  {REGION_BIOGEOGRAFICA_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {/* 3. CANTÓN CBLS + PRECISIÓN GPS + CERTEZA TAXONÓMICA */}
@@ -2062,6 +2246,11 @@ export const SightingModal: React.FC<SightingModalProps> = ({
             {isEditing && (
               <Field
                 label="Brigadista responsable del registro"
+                hint={
+                  canReassignObserver
+                    ? 'Editable por Admin / Coordinador'
+                    : 'Autoría protegida'
+                }
                 htmlFor="obs-observer"
                 className="sm:col-span-2"
               >
@@ -2069,9 +2258,11 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                   id="obs-observer"
                   type="text"
                   required
+                  readOnly={!canReassignObserver}
+                  disabled={!canReassignObserver}
                   value={observerName}
                   onChange={(e) => setObserverName(e.target.value)}
-                  className={inputClassName}
+                  className={`${inputClassName} ${!canReassignObserver ? 'opacity-75 cursor-not-allowed' : ''}`}
                 />
               </Field>
             )}
@@ -2194,18 +2385,28 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                     </p>
                   </div>
                 ) : (
-                  (existingLocalPhotoPreview || editingSighting?.fotoTemporal) &&
+                  (existingLocalPhotoPreview ||
+                    editingSighting?.fotoTemporal ||
+                    photoUrl.trim()) &&
                   !removeExistingPhoto && (
                     <div className="space-y-1.5 pt-1">
                       <SpecimenImage
-                        src={existingLocalPhotoPreview || editingSighting?.fotoTemporal}
-                        alt="Fotografía temporal guardada en este avistamiento"
+                        src={
+                          existingLocalPhotoPreview ||
+                          editingSighting?.fotoTemporal ||
+                          photoUrl.trim()
+                        }
+                        alt="Fotografía guardada en este avistamiento"
                         scientificName="Registro de campo"
-                        title="Fotografía temporal del avistamiento"
+                        title="Fotografía del avistamiento"
                         className="h-36 w-full rounded-md border border-border"
                       />
                       <p className="truncate font-mono text-[11px] text-secondary">
-                        Foto temporal lista para Curaduría (se libera al validarse)
+                        {existingLocalPhotoPreview
+                          ? 'Foto local guardada offline en este dispositivo'
+                          : editingSighting?.fotoTemporal
+                            ? 'Foto temporal lista para Curaduría (se libera al validarse)'
+                            : 'Fotografía sincronizada en el registro'}
                       </p>
                     </div>
                   )
@@ -2242,7 +2443,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                   appliedAiSpeciesId={appliedAiSpeciesId}
                   scope={enCbls ? 'cbls' : 'externo'}
                   taxonHint={selectedSpecies?.taxon}
-                  regionHint={enCbls ? 'CBLS / Montano' : sitioExterno || corredorNombre}
+                  regionHint={enCbls ? regionBiogeografica : sitioExterno || corredorNombre}
                   tipoEvidencia={tipoEvidencia}
                   elevationM={elevationM}
                   effectiveOffline={effectiveOffline}
@@ -2252,14 +2453,21 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                     setPreSugeridaPorIA(true);
                     setConfianzaSugerenciaIA(sug.confianza);
                     setAppliedAiSpeciesId(sug.speciesId);
-                    if (!userEditedMigratoryRef.current) {
-                      const matchedSp = speciesList.find(
-                        (s) => s.id === sug.speciesId,
-                      );
-                      if (matchedSp) {
+                    const matchedSp = speciesList.find(
+                      (s) => s.id === sug.speciesId,
+                    );
+                    if (matchedSp) {
+                      if (!userEditedMigratoryRef.current) {
                         setEstatusMigratorio(
                           normalizarEstatusMigratorioCBLS(
                             matchedSp.estatusMigratorio,
+                          ),
+                        );
+                      }
+                      if (!userEditedRegionRef.current) {
+                        setRegionBiogeografica(
+                          normalizarRegionBiogeograficaCBLS(
+                            matchedSp.regionBiogeografica,
                           ),
                         );
                       }
@@ -2711,7 +2919,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               disabled={
                 !speciesId ||
                 !currentUser ||
-                (isEditing && !currentUser.isAdmin) ||
+                (isEditing && !canEditCurrentSighting) ||
                 compressingPhoto ||
                 saving
               }
@@ -2721,7 +2929,9 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                 : compressingPhoto
                   ? 'Preparando fotografía…'
                   : isEditing
-                    ? 'Guardar cambios del avistamiento'
+                    ? isEditingDraftOrExpress
+                      ? 'Guardar y completar registro'
+                      : 'Guardar cambios del avistamiento'
                     : 'Guardar avistamiento en bitácora'}
             </Button>
           </div>

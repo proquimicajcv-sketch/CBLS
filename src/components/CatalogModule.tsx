@@ -80,6 +80,8 @@ import {
 } from '../utils/brigadistas';
 import {
   descargarFotoTemporalCBLS,
+  esAvistamientoPorCompletarCBLS,
+  obtenerEtiquetaBorradorCBLS,
   puedeDescargarFotoTemporalCBLS,
 } from '../utils/expressPhoto';
 import type { BrigadistaProfile } from '../types/cbls';
@@ -95,6 +97,7 @@ import {
 import { idbGetMediaCapture } from '../utils/indexedDb';
 import {
   obtenerCoordenadasVisiblesCBLS,
+  puedeEditarAvistamientoCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
 } from '../utils/locationPrivacy';
 import {
@@ -1549,6 +1552,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       !communityMode &&
                       Boolean(onEditCoordinates) &&
                       puedeEditarCoordenadasAvistamientoCBLS(currentUser, si);
+                    const canEditSighting =
+                      !communityMode &&
+                      puedeEditarAvistamientoCBLS(currentUser, si);
+                    const draftBadge = obtenerEtiquetaBorradorCBLS(si, activeSpecies);
+                    const isDraftEntry = esAvistamientoPorCompletarCBLS(si, activeSpecies);
                     return (
                       <div
                         key={si.id}
@@ -1570,6 +1578,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                                 Brigada {si.brigadaUsuario}
                               </span>
                             ) : null}
+                            {draftBadge && (
+                              <span className="rounded border border-amber-400/55 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                                {draftBadge}
+                              </span>
+                            )}
                             {isVerified ? (
                               <span className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
                                 <CheckCircle2 className="h-3 w-3 text-emerald-300" />
@@ -1658,14 +1671,18 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                               Editar coords
                             </button>
                           )}
-                          {isAdmin && (
+                          {canEditSighting && (
                             <button
                               type="button"
                               onClick={() => onEditSighting(si)}
-                              className="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-2.5 py-1 text-xs font-medium text-secondary hover:bg-secondary/20"
+                              className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium ${
+                                isDraftEntry
+                                  ? 'border-amber-400/55 bg-amber-500/15 font-semibold text-amber-100 hover:bg-amber-500/25'
+                                  : 'border-secondary/35 bg-secondary/10 text-secondary hover:bg-secondary/20'
+                              }`}
                             >
                               <Edit3 className="h-3.5 w-3.5" />
-                              Editar
+                              {isDraftEntry ? 'Completar' : 'Editar'}
                             </button>
                           )}
                           {canDeleteSightings && (

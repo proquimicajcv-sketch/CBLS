@@ -46,13 +46,18 @@ import {
   COORDINADOR_GENERAL_LABEL,
   esAvistamientoVerificado,
   formatBrigadaLabel,
+  normalizeBrigadistaKey,
   obtenerPermisosUsuarioCBLS,
   puedeEliminarAvistamientosCBLS,
   resolveRolForObserver,
   ROLES_CBLS,
 } from '../utils/brigadistas';
 import { formatElevationAmplitude } from '../utils/fieldGuide';
-import { obtenerNombreAvistamientoCBLS } from '../utils/expressPhoto';
+import {
+  esAvistamientoPorCompletarCBLS,
+  obtenerEtiquetaBorradorCBLS,
+  obtenerNombreAvistamientoCBLS,
+} from '../utils/expressPhoto';
 import {
   coincideFiltroTipoEvidenciaCBLS,
   esEvidenciaIndirectaCBLS,
@@ -63,6 +68,7 @@ import {
 } from '../utils/evidencia';
 import {
   obtenerCoordenadasVisiblesCBLS,
+  puedeEditarAvistamientoCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
 } from '../utils/locationPrivacy';
 import type { SightingMediaInput } from '../hooks/useCblsStore';
@@ -195,9 +201,43 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   const [selectedBrigadista, setSelectedBrigadista] = useState<string>('Todos');
   const [selectedEvidencia, setSelectedEvidencia] =
     useState<FiltroTipoEvidenciaCBLS>('todos');
+  const [selectedWorkFilter, setSelectedWorkFilter] = useState<
+    'todos' | 'borradores' | 'pendientes' | 'mios'
+  >('todos');
   const [showAllSightings, setShowAllSightings] = useState<boolean>(false);
 
   const featuredSpecies = species[0] ?? null;
+
+  const speciesMap = React.useMemo(
+    () => new Map(species.map((s) => [s.id, s])),
+    [species],
+  );
+
+  const currentUserKey = React.useMemo(
+    () => normalizeBrigadistaKey(currentUser?.observerName || ''),
+    [currentUser?.observerName],
+  );
+
+  const workFilterCounts = React.useMemo(() => {
+    let borradores = 0;
+    let pendientes = 0;
+    let mios = 0;
+    const myDrafts: SightingEntry[] = [];
+    for (const s of sightings) {
+      const sp = speciesMap.get(s.speciesId);
+      const isDraft = esAvistamientoPorCompletarCBLS(s, sp);
+      if (isDraft) borradores += 1;
+      if (!esAvistamientoVerificado(s)) pendientes += 1;
+      const isMine = Boolean(
+        currentUserKey && normalizeBrigadistaKey(s.observer || '') === currentUserKey,
+      );
+      if (isMine) {
+        mios += 1;
+        if (isDraft) myDrafts.push(s);
+      }
+    }
+    return { borradores, pendientes, mios, myDrafts };
+  }, [sightings, speciesMap, currentUserKey]);
 
   const evidenciaCounts = React.useMemo(() => {
     let direct = 0;
@@ -235,6 +275,22 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
 
   const filteredTeamSightings = React.useMemo(() => {
     return sightings.filter((s) => {
+      if (selectedWorkFilter === 'borradores') {
+        if (!esAvistamientoPorCompletarCBLS(s, speciesMap.get(s.speciesId))) {
+          return false;
+        }
+      } else if (selectedWorkFilter === 'pendientes') {
+        if (esAvistamientoVerificado(s)) {
+          return false;
+        }
+      } else if (selectedWorkFilter === 'mios') {
+        if (
+          !currentUserKey ||
+          normalizeBrigadistaKey(s.observer || '') !== currentUserKey
+        ) {
+          return false;
+        }
+      }
       if (
         selectedBrigadista !== 'Todos' &&
         (s.observer || 'Observador CBLS').trim() !== selectedBrigadista
@@ -246,7 +302,14 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
       }
       return true;
     });
-  }, [sightings, selectedBrigadista, selectedEvidencia]);
+  }, [
+    sightings,
+    selectedWorkFilter,
+    speciesMap,
+    currentUserKey,
+    selectedBrigadista,
+    selectedEvidencia,
+  ]);
 
   const visibleTeamSightings = showAllSightings
     ? filteredTeamSightings
@@ -260,8 +323,6 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   const threatenedCount = species.filter((s) =>
     ['CR', 'EN', 'VU'].includes(s.iucn),
   ).length;
-
-  const speciesMap = new Map(species.map((s) => [s.id, s]));
 
   const handleToggleAudio = (sp: SpeciesRecord) => {
     if (playingId === sp.id && stopAudioFn) {
@@ -1080,40 +1141,152 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
             </div>
           </div>
 
-          {activityTab === 'sightings' && brigadistaSummary.length > 1 && (
-            <div className="flex flex-wrap items-center gap-2 bg-[#04140D] px-5 py-2.5 text-xs">
-              <span className="font-mono text-[11px] uppercase tracking-wider text-muted">
-                Brigadistas:
-              </span>
-              {brigadistaSummary.map((b) => {
-                const active = selectedBrigadista === b.name;
-                return (
-                  <button
-                    key={b.name}
-                    type="button"
-                    onClick={() =>
-                      setSelectedBrigadista((prev) => (prev === b.name ? 'Todos' : b.name))
-                    }
-                    className={`rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors ${
-                      active
-                        ? 'border-primary bg-primary/20 text-primary'
-                        : 'border-border bg-surface text-foreground/85 hover:border-primary/40'
-                    }`}
-                  >
-                    {b.name}: {b.sightings}
-                  </button>
-                );
-              })}
+          {activityTab === 'sightings' && (
+            <div className="space-y-2.5 bg-[#04140D] px-5 py-3 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    {
+                      id: 'todos' as const,
+                      label: `Todos (${sightings.length})`,
+                      highlight: false,
+                    },
+                    {
+                      id: 'borradores' as const,
+                      label: `Borradores / Por completar (${workFilterCounts.borradores})`,
+                      highlight: workFilterCounts.borradores > 0,
+                    },
+                    {
+                      id: 'pendientes' as const,
+                      label: `Pendientes de curaduría (${workFilterCounts.pendientes})`,
+                      highlight: false,
+                    },
+                    ...(currentUser
+                      ? [
+                          {
+                            id: 'mios' as const,
+                            label: `Mis registros (${workFilterCounts.mios})`,
+                            highlight: false,
+                          },
+                        ]
+                      : []),
+                  ] as const
+                ).map((item) => {
+                  const active = selectedWorkFilter === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setSelectedWorkFilter(item.id);
+                        setShowAllSightings(item.id !== 'todos');
+                      }}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        active
+                          ? item.id === 'borradores'
+                            ? 'border-amber-400 bg-amber-500/20 font-semibold text-amber-100'
+                            : 'border-primary bg-primary/20 font-semibold text-primary'
+                          : item.highlight
+                            ? 'border-amber-400/45 bg-amber-500/10 text-amber-200 hover:border-amber-400/80'
+                            : 'border-border bg-surface text-foreground/85 hover:border-primary/40'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {!isCommunityMode && workFilterCounts.myDrafts.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-950/25 px-3 py-2 text-xs text-amber-100">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Zap className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    <span className="leading-snug">
+                      Tienes <strong>{workFilterCounts.myDrafts.length}</strong>{' '}
+                      {workFilterCounts.myDrafts.length === 1
+                        ? 'entrada rápida o pendiente'
+                        : 'entradas rápidas o pendientes'}{' '}
+                      lista(s) para completar y editar desde casa.
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onEditSighting(workFilterCounts.myDrafts[0])}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-400/60 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
+                    >
+                      <Edit3 className="h-3 w-3" />
+                      Completar última
+                    </button>
+                    {selectedWorkFilter !== 'borradores' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedWorkFilter('borradores');
+                          setSelectedBrigadista('Todos');
+                          setShowAllSightings(true);
+                        }}
+                        className="rounded-lg border border-amber-400/35 bg-transparent px-2 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-500/15"
+                      >
+                        Ver todas
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {brigadistaSummary.length > 1 && (
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-muted">
+                    Brigadistas:
+                  </span>
+                  {brigadistaSummary.map((b) => {
+                    const active = selectedBrigadista === b.name;
+                    return (
+                      <button
+                        key={b.name}
+                        type="button"
+                        onClick={() =>
+                          setSelectedBrigadista((prev) => (prev === b.name ? 'Todos' : b.name))
+                        }
+                        className={`rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                          active
+                            ? 'border-primary bg-primary/20 text-primary'
+                            : 'border-border bg-surface text-foreground/85 hover:border-primary/40'
+                        }`}
+                      >
+                        {b.name}: {b.sightings}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
           <div className="divide-y divide-border">
             {activityTab === 'sightings' ? (
               filteredTeamSightings.length === 0 ? (
-                <div className="p-6 text-center text-xs text-muted">
-                  No hay avistamientos registrados todavía. Usa el botón{' '}
-                  <strong className="text-primary">+</strong> en la barra
-                  inferior o selecciona un punto exacto en el Mapa SIG.
+                <div className="space-y-2 p-6 text-center text-xs text-muted">
+                  <p>
+                    {sightings.length === 0
+                      ? 'No hay avistamientos registrados todavía. Usa el botón + en la barra inferior o selecciona un punto exacto en el Mapa SIG.'
+                      : 'No hay registros que coincidan con el filtro seleccionado.'}
+                  </p>
+                  {sightings.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedWorkFilter('todos');
+                        setSelectedBrigadista('Todos');
+                        setSelectedEvidencia('todos');
+                      }}
+                      className="rounded-control border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-medium text-primary hover:bg-primary/20"
+                    >
+                      Mostrar todos los avistamientos
+                    </button>
+                  )}
                 </div>
               ) : (
                 <>
@@ -1123,6 +1296,8 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                       obtenerNombreAvistamientoCBLS(obs, rawSp);
                     const sp = isPorIdentificar ? undefined : rawSp;
                     const isVerified = esAvistamientoVerificado(obs);
+                    const draftBadgeLabel = obtenerEtiquetaBorradorCBLS(obs, rawSp);
+                    const isDraftEntry = esAvistamientoPorCompletarCBLS(obs, rawSp);
                     const obsRol =
                       obs.rolObservador ??
                       resolveRolForObserver(obs.observer, brigadistas);
@@ -1138,6 +1313,9 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                       !isCommunityMode &&
                       Boolean(onEditCoordinates) &&
                       puedeEditarCoordenadasAvistamientoCBLS(currentUser, obs);
+                    const canEditSighting =
+                      !isCommunityMode &&
+                      puedeEditarAvistamientoCBLS(currentUser, obs);
                     return (
                       <div
                         key={obs.id}
@@ -1168,6 +1346,12 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                             </span>
                           </p>
                           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                            {draftBadgeLabel && (
+                              <span className="inline-flex items-center gap-1 rounded border border-amber-400/55 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
+                                <Zap className="h-2.5 w-2.5 text-amber-300" />
+                                {draftBadgeLabel}
+                              </span>
+                            )}
                             {isVerified ? (
                               <span className="inline-flex items-center gap-1 rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
                                 <CheckCircle2 className="h-3 w-3 text-emerald-300" />
@@ -1295,15 +1479,23 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                                 Editar coords
                               </button>
                             )}
-                            {currentUser?.isAdmin && !isCommunityMode && (
+                            {canEditSighting && (
                               <button
                                 type="button"
                                 onClick={() => onEditSighting(obs)}
-                                title="Editar avistamiento"
-                                className="inline-flex items-center gap-1 rounded border border-secondary/35 bg-secondary/10 px-2 py-1 text-[11px] font-medium text-secondary hover:bg-secondary/20"
+                                title={
+                                  isDraftEntry
+                                    ? 'Abrir para completar y editar registro'
+                                    : 'Editar avistamiento'
+                                }
+                                className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium ${
+                                  isDraftEntry
+                                    ? 'border-amber-400/55 bg-amber-500/15 font-semibold text-amber-100 hover:bg-amber-500/25'
+                                    : 'border-secondary/35 bg-secondary/10 text-secondary hover:bg-secondary/20'
+                                }`}
                               >
                                 <Edit3 className="h-3 w-3" />
-                                Editar
+                                {isDraftEntry ? 'Completar' : 'Editar'}
                               </button>
                             )}
                             {puedeEliminarAvistamientosCBLS(currentUser) &&

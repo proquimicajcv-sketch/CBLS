@@ -64,7 +64,10 @@ import {
   resolverAmbitoRegistroCBLS,
 } from './utils/biogeographicRegion';
 import { obtenerNombreAvistamientoCBLS } from './utils/expressPhoto';
-import { puedeEditarCoordenadasAvistamientoCBLS } from './utils/locationPrivacy';
+import {
+  puedeEditarAvistamientoCBLS,
+  puedeEditarCoordenadasAvistamientoCBLS,
+} from './utils/locationPrivacy';
 import {
   estimarHoldridgeIdPorAltitudCBLS,
   getPuntoMapaActualCBLS,
@@ -431,8 +434,11 @@ export default function App() {
 
   const handleEditSighting = useCallback(
     (sighting: SightingEntry) => {
-      if (!store.userSession?.isAdmin) {
+      if (!store.userSession) {
         setUserSessionModalOpen(true);
+        return;
+      }
+      if (!puedeEditarAvistamientoCBLS(store.userSession, sighting)) {
         return;
       }
       setEditingSighting(sighting);

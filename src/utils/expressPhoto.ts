@@ -260,6 +260,61 @@ export function armarRegistroCapturaExpressCBLS({
   };
 }
 
+export const EXPRESS_PENDING_MICROHABITAT = 'Pendiente de completar en edición' as const;
+
+/**
+ * Detecta si una entrada creada en Captura Express aún conserva datos incompletos
+ * (especie sin asignar o microhábitat pendiente de completar en casa).
+ */
+export function esAvistamientoExpressIncompletoCBLS(
+  avistamiento: Partial<SightingEntry> | null | undefined,
+  species?: SpeciesRecord | null,
+): boolean {
+  if (!avistamiento) return false;
+  if (avistamiento.modoCaptura !== 'express') return false;
+  if (esAvistamientoPorIdentificar(avistamiento, species)) return true;
+  const mh = (avistamiento.microhabitat || '').trim();
+  if (!mh || mh === EXPRESS_PENDING_MICROHABITAT) return true;
+  return false;
+}
+
+/**
+ * Identifica entradas rápidas de campo, borradores por completar o registros
+ * guardados localmente aún pendientes de sincronizar con la nube.
+ */
+export function esAvistamientoPorCompletarCBLS(
+  avistamiento: Partial<SightingEntry> | null | undefined,
+  species?: SpeciesRecord | null,
+): boolean {
+  if (!avistamiento) return false;
+  if (avistamiento.synced === false) return true;
+  if (esAvistamientoPorIdentificar(avistamiento, species)) return true;
+  if (esAvistamientoExpressIncompletoCBLS(avistamiento, species)) return true;
+  return false;
+}
+
+/**
+ * Devuelve una etiqueta corta y clara para destacar borradores/entradas rápidas en las listas.
+ */
+export function obtenerEtiquetaBorradorCBLS(
+  avistamiento: Partial<SightingEntry> | null | undefined,
+  species?: SpeciesRecord | null,
+): string | null {
+  if (!avistamiento) return null;
+  if (esAvistamientoPorIdentificar(avistamiento, species)) {
+    return avistamiento.modoCaptura === 'express'
+      ? 'Express · Por identificar'
+      : 'Por identificar';
+  }
+  if (esAvistamientoExpressIncompletoCBLS(avistamiento, species)) {
+    return 'Express · Por completar';
+  }
+  if (avistamiento.synced === false) {
+    return 'Offline · En cola';
+  }
+  return null;
+}
+
 type UsuarioDescargaInput =
   | UserSession
   | (Partial<BrigadistaProfile> & { observerName?: string })
