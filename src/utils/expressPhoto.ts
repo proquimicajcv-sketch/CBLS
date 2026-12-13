@@ -6,6 +6,7 @@ import type {
 } from '../types/cbls';
 import {
   esAvistamientoBorradorPendiente,
+  esAvistamientoVerificado,
   obtenerPermisosUsuarioCBLS,
   ROLES_CBLS,
 } from './brigadistas';
@@ -273,6 +274,12 @@ export function esAvistamientoExpressIncompletoCBLS(
 ): boolean {
   if (!avistamiento) return false;
   if (avistamiento.modoCaptura !== 'express') return false;
+  if (
+    esAvistamientoVerificado(avistamiento) &&
+    !esAvistamientoPorIdentificar(avistamiento, species)
+  ) {
+    return false;
+  }
   if (esAvistamientoPorIdentificar(avistamiento, species)) return true;
   const mh = (avistamiento.microhabitat || '').trim();
   if (!mh || mh === EXPRESS_PENDING_MICROHABITAT) return true;

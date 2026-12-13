@@ -56,6 +56,7 @@ import {
   COORDINADOR_GENERAL_LABEL,
   esAvistamientoBorradorPendiente,
   esAvistamientoVerificado,
+  ESTADOS_VALIDACION_CBLS,
   puedeEliminarAvistamientosCBLS,
   ROLES_CBLS,
 } from './utils/brigadistas';
@@ -64,7 +65,11 @@ import {
   esAvistamientoOficialCBLS,
   resolverAmbitoRegistroCBLS,
 } from './utils/biogeographicRegion';
-import { obtenerNombreAvistamientoCBLS } from './utils/expressPhoto';
+import {
+  EXPRESS_PENDING_MICROHABITAT,
+  obtenerNombreAvistamientoCBLS,
+  UNIDENTIFIED_SPECIES_ID,
+} from './utils/expressPhoto';
 import {
   puedeEditarAvistamientoCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
@@ -454,6 +459,46 @@ export default function App() {
       setSightingModalOpen(true);
     },
     [store.userSession],
+  );
+
+  const handleSendSightingAsIs = useCallback(
+    async (sighting: SightingEntry): Promise<boolean> => {
+      if (!store.userSession) {
+        setUserSessionModalOpen(true);
+        return false;
+      }
+      if (!puedeEditarAvistamientoCBLS(store.userSession, sighting)) {
+        return false;
+      }
+      const {
+        id: _id,
+        occurrenceId: _occ,
+        synced: _synced,
+        createdAt: _created,
+        ...rest
+      } = sighting;
+      const rawMh = (sighting.microhabitat || '').trim();
+      const normalizedMh =
+        !rawMh || rawMh === EXPRESS_PENDING_MICROHABITAT
+          ? 'Observación directa en campo'
+          : rawMh;
+      const effectiveSpeciesId = sighting.speciesId || UNIDENTIFIED_SPECIES_ID;
+      const isPorIdentificar = effectiveSpeciesId === UNIDENTIFIED_SPECIES_ID;
+      return await store.updateSighting(sighting.id, {
+        ...rest,
+        speciesId: effectiveSpeciesId,
+        especieId: isPorIdentificar
+          ? null
+          : sighting.especieId ?? effectiveSpeciesId,
+        esPorIdentificar: isPorIdentificar,
+        microhabitat: normalizedMh,
+        modoCaptura: 'completo',
+        estadoValidacion: esAvistamientoVerificado(sighting)
+          ? sighting.estadoValidacion
+          : ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION,
+      });
+    },
+    [store],
   );
 
   const handleEditSightingCoordinates = useCallback(
@@ -988,6 +1033,7 @@ export default function App() {
               onQuickSighting={handleQuickSighting}
               onOpenExpressSighting={handleOpenExpressSighting}
               onEditSighting={handleEditSighting}
+              onSendSightingAsIs={handleSendSightingAsIs}
               onEditCoordinates={handleEditSightingCoordinates}
               onDeleteSighting={requestDeleteSighting}
               onShareSighting={(sighting, sp) =>
@@ -1178,10 +1224,10 @@ export default function App() {
           }}
           onSave={async (entry, mediaInput) => {
             if (editingSighting) {
-              await store.updateSighting(editingSighting.id, entry, mediaInput);
-            } else {
-              await handleAddSightingWithRankCheck(entry, mediaInput);
+              return await store.updateSighting(editingSighting.id, entry, mediaInput);
             }
+            await handleAddSightingWithRankCheck(entry, mediaInput);
+            return true;
           }}
         />
 

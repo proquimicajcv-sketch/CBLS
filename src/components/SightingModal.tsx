@@ -12,6 +12,7 @@ import {
   Minus,
   Plus,
   Search,
+  Send,
   Square,
   Trash2,
   Users,
@@ -124,7 +125,7 @@ interface SightingModalProps {
   onSave: (
     entry: Omit<SightingEntry, 'id' | 'occurrenceId' | 'synced' | 'createdAt'>,
     mediaInput?: SightingMediaInput,
-  ) => Promise<void> | void;
+  ) => Promise<boolean | void> | boolean | void;
 }
 
 function formatSize(bytes: number): string {
@@ -259,6 +260,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   const [fotoNombreArchivo, setFotoNombreArchivo] = useState<string | null>(null);
   const [compressingPhoto, setCompressingPhoto] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [saveAsDraft, setSaveAsDraft] = useState<boolean>(false);
   const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -278,6 +280,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   useEffect(() => {
     if (open) {
       setSaveAsDraft(false);
+      setSaveError(null);
     }
   }, [open, editingSighting?.id]);
 
@@ -1202,7 +1205,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   const isMortalityAlert =
     vitalStatus === 'Muerto / Atropellado' || vitalStatus === 'Herido / Rescate';
 
-  const performSave = async (intent: 'draft' | 'send') => {
+  const performSave = async (intent: 'draft' | 'send' | 'send-as-is') => {
     if (!currentUser) {
       onRequestUserSession();
       return;
@@ -1211,21 +1214,38 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       onRequestUserSession();
       return;
     }
-    if (!speciesId || saving) return;
+    if (saving) return;
 
-    const validatedElevation = normalizarAltitudCBLS(elevationInput);
-    if (elevationInput.trim() === '' || validatedElevation === null) {
-      setElevationError(
-        'No se pudo leer la altitud automáticamente; ingresa los m s.n.m. manualmente',
-      );
-      elevationInputRef.current?.focus();
-      elevationInputRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
-      return;
+    const isSendAsIs = intent === 'send-as-is';
+    const effectiveSpeciesId =
+      speciesId || (isSendAsIs || intent === 'draft' ? UNIDENTIFIED_SPECIES_ID : '');
+    if (!effectiveSpeciesId) return;
+    const effectiveIsPorIdentificar = effectiveSpeciesId === UNIDENTIFIED_SPECIES_ID;
+    const effectiveSpecies = effectiveIsPorIdentificar
+      ? null
+      : speciesList.find((sp) => sp.id === effectiveSpeciesId) ?? selectedSpecies;
+
+    const parsedElevation = normalizarAltitudCBLS(elevationInput);
+    let validatedElevation: number;
+    if (elevationInput.trim() === '' || parsedElevation === null) {
+      if (isSendAsIs || intent === 'draft') {
+        validatedElevation = normalizarAltitudCBLS(elevationM) ?? 1500;
+      } else {
+        setElevationError(
+          'No se pudo leer la altitud automáticamente; ingresa los m s.n.m. manualmente',
+        );
+        elevationInputRef.current?.focus();
+        elevationInputRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+        return;
+      }
+    } else {
+      validatedElevation = parsedElevation;
     }
     setElevationError(null);
+    setSaveError(null);
 
     if (isRecordingAudio) {
       stopActiveAudioRecording(true);
@@ -1264,23 +1284,34 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         ? fotoNombreArchivo ||
           generarNombreFotoTemporalCBLS(
             photoFile?.name,
-            isPorIdentificarSelected
+            effectiveIsPorIdentificar
               ? 'por_identificar'
-              : selectedSpecies?.commonName || 'avistamiento',
+              : effectiveSpecies?.commonName || 'avistamiento',
           )
         : undefined;
 
-      await onSave(
+      const rawMicrohabitat = microhabitat.trim();
+      const resolvedMicrohabitat =
+        intent === 'draft'
+          ? rawMicrohabitat ||
+            (editingSighting?.modoCaptura === 'express'
+              ? EXPRESS_PENDING_MICROHABITAT
+              : 'Observación directa en campo')
+          : !rawMicrohabitat || rawMicrohabitat === EXPRESS_PENDING_MICROHABITAT
+            ? 'Observación directa en campo'
+            : rawMicrohabitat;
+
+      const saveResult = await onSave(
         {
-          speciesId,
-          especieId: isPorIdentificarSelected ? null : speciesId,
-          esPorIdentificar: isPorIdentificarSelected,
-          nombreComun: isPorIdentificarSelected
+          speciesId: effectiveSpeciesId,
+          especieId: effectiveIsPorIdentificar ? null : effectiveSpeciesId,
+          esPorIdentificar: effectiveIsPorIdentificar,
+          nombreComun: effectiveIsPorIdentificar
             ? 'Por identificar'
-            : selectedSpecies?.commonName,
-          nombreCientifico: isPorIdentificarSelected
+            : effectiveSpecies?.commonName,
+          nombreCientifico: effectiveIsPorIdentificar
             ? 'Taxonomía pendiente'
-            : selectedSpecies?.scientificName,
+            : effectiveSpecies?.scientificName,
           individualCount,
           observationMethod,
           tipoEvidencia,
@@ -1302,7 +1333,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
           alertaRangoGeografico: rangeAlert.fueraDeRangoCbls,
           revisionPrioritaria: rangeAlert.fueraDeRangoCbls,
           requiereCuraduria:
-            isPorIdentificarSelected ||
+            effectiveIsPorIdentificar ||
             rangeAlert.fueraDeRangoCbls ||
             undefined,
           corredorNombre: resolvedCorredor,
@@ -1310,7 +1341,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
           canton: enCbls ? canton : undefined,
           gpsAccuracyM: validAccuracy,
           idCertainty:
-            isPorIdentificarSelected || rangeAlert.fueraDeRangoCbls
+            effectiveIsPorIdentificar || rangeAlert.fueraDeRangoCbls
               ? 'Requiere revisión curatorial'
               : idCertainty,
           demography:
@@ -1325,7 +1356,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
           locality: resolvedLocality,
           holdridgeZone:
             holdridgeZone || estimarHoldridgeIdPorAltitudCBLS(validatedElevation),
-          microhabitat: microhabitat.trim() || 'Observación directa en transecto',
+          microhabitat: resolvedMicrohabitat,
           notes: notes.trim() || undefined,
           weatherCondition,
           photoUrl: photoUrl.trim() || undefined,
@@ -1339,7 +1370,10 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                   esAvistamientoVerificado(editingSighting)
                 ? editingSighting.estadoValidacion
                 : ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION,
-          modoCaptura: editingSighting?.modoCaptura || 'completo',
+          modoCaptura:
+            intent === 'draft'
+              ? editingSighting?.modoCaptura || 'completo'
+              : 'completo',
           fotoTemporal: resolvedFotoTemporal,
           fotoNombreArchivo: resolvedFotoNombreArchivo,
         },
@@ -1353,7 +1387,19 @@ export const SightingModal: React.FC<SightingModalProps> = ({
           removeExistingAudio,
         },
       );
+      if (saveResult === false) {
+        setSaveError(
+          'No se pudo guardar el avistamiento. Verifica tus permisos o intenta nuevamente.',
+        );
+        return;
+      }
       onClose();
+    } catch (err) {
+      setSaveError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Ocurrió un problema al guardar el registro. Puedes reintentar o usar "Enviar así".',
+      );
     } finally {
       setSaving(false);
     }
@@ -2901,7 +2947,17 @@ export const SightingModal: React.FC<SightingModalProps> = ({
             </label>
           )}
 
-          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
+          {saveError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-coral/50 bg-coral/15 px-3.5 py-2.5 text-xs text-coral"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{saveError}</span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-border pt-4">
             <Button tone="quiet" onClick={onClose} disabled={saving}>
               Cancelar
             </Button>
@@ -2910,7 +2966,6 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                 tone="quiet"
                 type="button"
                 disabled={
-                  !speciesId ||
                   !currentUser ||
                   !canEditCurrentSighting ||
                   compressingPhoto ||
@@ -2920,6 +2975,24 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                 className="border-amber-400/50 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20"
               >
                 {saving ? 'Guardando…' : 'Guardar borrador'}
+              </Button>
+            )}
+            {(!isEditing || isEditingLocalDraft || isEditingDraftOrExpress) && (
+              <Button
+                tone="quiet"
+                type="button"
+                disabled={
+                  !currentUser ||
+                  (isEditing && !canEditCurrentSighting) ||
+                  compressingPhoto ||
+                  saving
+                }
+                onClick={() => void performSave('send-as-is')}
+                title="Enviar el registro tal como está, aunque falten campos opcionales por completar"
+                className="inline-flex items-center gap-1.5 border-emerald-400/55 bg-emerald-500/15 font-semibold text-emerald-100 hover:bg-emerald-500/25"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {saving ? 'Enviando…' : 'Enviar así'}
               </Button>
             )}
             <Button

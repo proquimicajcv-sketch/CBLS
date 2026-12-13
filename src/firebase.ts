@@ -41,8 +41,8 @@ export const db = initializeFirestore(
 
 export const auth = getAuth(app);
 export const storage = getStorage(app);
-storage.maxUploadRetryTime = 25000;
-storage.maxOperationRetryTime = 25000;
+storage.maxUploadRetryTime = 5000;
+storage.maxOperationRetryTime = 5000;
 
 export enum OperationType {
   CREATE = 'create',
@@ -272,10 +272,15 @@ export function isFirebaseStorageUnavailableError(
     c === 'storage/project-not-found' ||
     c === 'storage/unauthorized' ||
     c === 'storage/unauthenticated' ||
+    c === 'storage/retry-limit-exceeded' ||
+    c === 'storage/unavailable' ||
+    c === 'storage/timeout' ||
     m.includes('storage/unknown') ||
+    m.includes('retry-limit') ||
     m.includes('bucket') ||
     m.includes('server response') ||
-    m.includes('no está habilitado')
+    m.includes('no está habilitado') ||
+    m.includes('no respondió a tiempo')
   );
 }
 
@@ -605,7 +610,11 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
   if (typeof raw.notes === 'string' && raw.notes.trim()) {
     payload.notes = raw.notes.trim().slice(0, 2000);
   }
-  if (typeof raw.photoUrl === 'string' && raw.photoUrl.trim()) {
+  if (
+    typeof raw.photoUrl === 'string' &&
+    raw.photoUrl.trim() &&
+    raw.photoUrl.trim() !== 'firestore:fotoTemporal'
+  ) {
     payload.photoUrl = raw.photoUrl.trim().slice(0, 2000);
   }
   if (typeof raw.videoUrl === 'string' && raw.videoUrl.trim()) {
@@ -931,10 +940,25 @@ export async function uploadSightingMediaCapture(
       storage,
       `cbls-sightings/${targetCapture.sightingId}/${targetCapture.id}_${safeName}`,
     );
-    const snapshot = await uploadBytes(storageRef, targetCapture.blob, {
-      contentType: targetCapture.mimeType || 'application/octet-stream',
+    const uploadPromise = (async () => {
+      const snapshot = await uploadBytes(storageRef, targetCapture.blob, {
+        contentType: targetCapture.mimeType || 'application/octet-stream',
+      });
+      return getDownloadURL(snapshot.ref);
+    })();
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      timeoutId = setTimeout(() => {
+        const err = new Error(
+          'Firebase Storage no respondió a tiempo; se respaldará directamente en Firestore.',
+        ) as Error & { code?: string };
+        err.code = 'storage/timeout';
+        reject(err);
+      }, 6000);
     });
-    const url = await getDownloadURL(snapshot.ref);
+    const url = await Promise.race([uploadPromise, timeoutPromise]).finally(() => {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    });
     return {
       ok: true,
       url,

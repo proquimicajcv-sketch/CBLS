@@ -777,6 +777,9 @@ export function useCblsStore() {
       errorMessage?: string;
     }> => {
       if (capture.uploadedUrl) {
+        if (capture.uploadedUrl === 'firestore:fotoTemporal') {
+          return { ok: true, storageUnavailable: true };
+        }
         return { ok: true, url: capture.uploadedUrl };
       }
 
@@ -1939,7 +1942,12 @@ export function useCblsStore() {
       }
 
       try {
-        await setDoc(doc(db, 'changelogs', entry.id), entry);
+        await Promise.race([
+          setDoc(doc(db, 'changelogs', entry.id), entry),
+          new Promise<never>((_resolve, reject) => {
+            setTimeout(() => reject(new Error('changelog-timeout')), 5000);
+          }),
+        ]);
       } catch (err) {
         console.warn('Changelog guardado offline en cola:', err);
         await enqueueOutbox({
@@ -3577,14 +3585,19 @@ export function useCblsStore() {
           fotoTemporal: finalFotoTemporal,
         });
 
-        await setDoc(doc(db, 'sightings', cloudPayload.id), cloudPayload);
+        await Promise.race([
+          setDoc(doc(db, 'sightings', cloudPayload.id), cloudPayload),
+          new Promise<never>((_resolve, reject) => {
+            setTimeout(() => reject(new Error('firestore-sighting-write-timeout')), 10000);
+          }),
+        ]);
         if (syncedPhotoViaFirestoreId || (localPhotoId && cloudPayload.fotoTemporal)) {
           await idbUpdateMediaUploadedUrl(
             syncedPhotoViaFirestoreId || localPhotoId!,
             'firestore:fotoTemporal',
           ).catch(() => undefined);
         }
-        await refreshMediaStats();
+        void refreshMediaStats();
         await idbSaveSighting({ ...cloudPayload, synced: true }).catch(() => undefined);
         if (mediaErrorNote) {
           setStorageError(
@@ -3592,7 +3605,7 @@ export function useCblsStore() {
           );
         }
 
-        await appendCloudChangeLog(
+        void appendCloudChangeLog(
           'Registró avistamiento',
           targetSpeciesLabel,
           logDetails,
@@ -4137,7 +4150,12 @@ export function useCblsStore() {
           fotoTemporal: finalFotoTemporal,
         });
 
-        await setDoc(doc(db, 'sightings', cloudPayload.id), cloudPayload);
+        await Promise.race([
+          setDoc(doc(db, 'sightings', cloudPayload.id), cloudPayload),
+          new Promise<never>((_resolve, reject) => {
+            setTimeout(() => reject(new Error('firestore-sighting-update-timeout')), 10000);
+          }),
+        ]);
         await idbRemoveOutboxItem(`outbox-si-${cloudPayload.id}`).catch(() => undefined);
         await idbRemoveOutboxItem(`outbox-si-upd-${cloudPayload.id}`).catch(() => undefined);
         const remainingOutbox = await idbGetAllOutboxItems().catch(() => outboxRef.current);
@@ -4150,7 +4168,7 @@ export function useCblsStore() {
             'firestore:fotoTemporal',
           ).catch(() => undefined);
         }
-        await refreshMediaStats();
+        void refreshMediaStats();
         const syncedEntry: SightingEntry = { ...cloudPayload, synced: true };
         await idbSaveSighting(syncedEntry).catch(() => undefined);
         setSightings((prev) =>
@@ -4162,7 +4180,7 @@ export function useCblsStore() {
           );
         }
 
-        await appendCloudChangeLog(
+        void appendCloudChangeLog(
           logAction,
           sp ? `${sp.commonName} (${sp.catalogCode})` : existing.occurrenceId,
           logDetails,

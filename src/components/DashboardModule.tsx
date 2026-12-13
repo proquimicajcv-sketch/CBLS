@@ -13,6 +13,7 @@ import {
   MapPin,
   Microscope,
   Plus,
+  Send,
   Share2,
   Shield,
   Sprout,
@@ -115,6 +116,7 @@ interface DashboardModuleProps {
   onQuickSighting: (speciesId?: string) => void;
   onOpenExpressSighting: (speciesId?: string) => void;
   onEditSighting: (sighting: SightingEntry) => void;
+  onSendSightingAsIs?: (sighting: SightingEntry) => Promise<boolean> | void;
   onEditCoordinates?: (sighting: SightingEntry) => void;
   onDeleteSighting: (sightingId: string) => Promise<boolean> | void;
   onShareSighting: (sighting: SightingEntry, species: SpeciesRecord | null) => void;
@@ -163,6 +165,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   onQuickSighting,
   onOpenExpressSighting,
   onEditSighting,
+  onSendSightingAsIs,
   onEditCoordinates,
   onDeleteSighting,
   onShareSighting,
@@ -206,6 +209,17 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
     'todos' | 'borradores' | 'pendientes' | 'mios'
   >('todos');
   const [showAllSightings, setShowAllSightings] = useState<boolean>(false);
+  const [sendingAsIsId, setSendingAsIsId] = useState<string | null>(null);
+
+  const handleQuickSendAsIs = async (obs: SightingEntry) => {
+    if (!onSendSightingAsIs || sendingAsIsId) return;
+    setSendingAsIsId(obs.id);
+    try {
+      await onSendSightingAsIs(obs);
+    } finally {
+      setSendingAsIsId(null);
+    }
+  };
 
   const featuredSpecies = species[0] ?? null;
 
@@ -1219,7 +1233,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                       para revisar, editar y enviar a Curaduría desde casa.
                     </span>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => onEditSighting(workFilterCounts.myDrafts[0])}
@@ -1230,6 +1244,23 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                         ? 'Revisar y enviar'
                         : 'Completar última'}
                     </button>
+                    {onSendSightingAsIs &&
+                      !esAvistamientoVerificado(workFilterCounts.myDrafts[0]) && (
+                        <button
+                          type="button"
+                          disabled={sendingAsIsId === workFilterCounts.myDrafts[0].id}
+                          onClick={() =>
+                            void handleQuickSendAsIs(workFilterCounts.myDrafts[0])
+                          }
+                          title="Enviar este registro tal como está, sin completar campos adicionales"
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/55 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-60"
+                        >
+                          <Send className="h-3 w-3" />
+                          {sendingAsIsId === workFilterCounts.myDrafts[0].id
+                            ? 'Enviando…'
+                            : 'Enviar así'}
+                        </button>
+                      )}
                     {selectedWorkFilter !== 'borradores' && (
                       <button
                         type="button"
@@ -1497,6 +1528,18 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                               >
                                 <MapPin className="h-3 w-3" />
                                 Editar coords
+                              </button>
+                            )}
+                            {canEditSighting && isDraftEntry && !isVerified && onSendSightingAsIs && (
+                              <button
+                                type="button"
+                                disabled={sendingAsIsId === obs.id}
+                                onClick={() => void handleQuickSendAsIs(obs)}
+                                title="Enviar el registro tal como está, aunque no esté completo"
+                                className="inline-flex items-center gap-1 rounded border border-emerald-400/55 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-60"
+                              >
+                                <Send className="h-3 w-3" />
+                                {sendingAsIsId === obs.id ? 'Enviando…' : 'Enviar así'}
                               </button>
                             )}
                             {canEditSighting && (
