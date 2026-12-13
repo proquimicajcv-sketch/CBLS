@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import type { SightingMediaInput } from '../hooks/useCblsStore';
 import type {
-  ConfianzaSugerenciaIA,
   EstatusMigratorioCBLS,
   HoldridgeZoneId,
   SightingCanton,
@@ -71,7 +70,6 @@ import {
   normalizarEstatusMigratorioCBLS,
 } from '../utils/migratoryStatus';
 import { Button, inputClassName } from './ui';
-import { PhotoSpeciesSuggestPanel } from './PhotoSpeciesSuggestPanel';
 
 interface ExpressSightingModalProps {
   open: boolean;
@@ -146,13 +144,6 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     useState<EstatusMigratorioCBLS>(ESTATUS_MIGRATORIO_CBLS.POR_CONFIRMAR);
   const [tipoEvidencia, setTipoEvidencia] = useState<TipoEvidenciaAvistamiento>(
     TIPO_EVIDENCIA_DEFAULT,
-  );
-  const [preSugeridaPorIA, setPreSugeridaPorIA] = useState<boolean>(false);
-  const [confianzaSugerenciaIA, setConfianzaSugerenciaIA] = useState<
-    ConfianzaSugerenciaIA | undefined
-  >(undefined);
-  const [appliedAiSpeciesId, setAppliedAiSpeciesId] = useState<string | null>(
-    null,
   );
   const userEditedMigratoryRef = useRef<boolean>(false);
 
@@ -366,9 +357,6 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     setUnknownHint('');
     setQuickNotes('');
     setTipoEvidencia(TIPO_EVIDENCIA_DEFAULT);
-    setPreSugeridaPorIA(false);
-    setConfianzaSugerenciaIA(undefined);
-    setAppliedAiSpeciesId(null);
     setCanton(defaultCanton);
     setLatitude(defaultAnchor.lat);
     setLongitude(defaultAnchor.lng);
@@ -690,12 +678,6 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
           individualCount: 1,
           observationMethod,
           tipoEvidencia,
-          preSugeridaPorIA:
-            preSugeridaPorIA && !sinEspecieConcreta ? true : undefined,
-          confianzaSugerenciaIA:
-            preSugeridaPorIA && !sinEspecieConcreta
-              ? confianzaSugerenciaIA
-              : undefined,
           estatusMigratorio: normalizarEstatusMigratorioCBLS(estatusMigratorio),
           vitalStatus: esRastroIndirectoCBLS(tipoEvidencia)
             ? 'Rastro sin individuo'
@@ -713,7 +695,6 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
           requiereCuraduria:
             sinEspecieConcreta ||
             rangeAlert.fueraDeRangoCbls ||
-            preSugeridaPorIA ||
             undefined,
           corredorNombre: resolvedCorredor,
           sitioExterno: resolvedSitioExterno || undefined,
@@ -1462,49 +1443,6 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                   )}
                 </div>
               )}
-
-              <PhotoSpeciesSuggestPanel
-                compact
-                hasPhoto={Boolean(photoFile || fotoTemporal || photoPreviewUrl)}
-                photoSignature={
-                  photoFile
-                    ? `${photoFile.name}-${photoFile.size}-${photoFile.lastModified}`
-                    : fotoTemporal?.slice(0, 64) || photoPreviewUrl || ''
-                }
-                fotoTemporal={fotoTemporal}
-                photoFile={photoFile}
-                previewUrl={photoPreviewUrl}
-                speciesList={speciesList}
-                selectedSpeciesId={selectedSpeciesId}
-                appliedAiSpeciesId={appliedAiSpeciesId}
-                scope={enCbls ? 'cbls' : 'externo'}
-                regionHint={
-                  enCbls ? 'CBLS / Montano' : sitioExterno || corredorNombre
-                }
-                tipoEvidencia={tipoEvidencia}
-                elevationM={elevationM}
-                effectiveOffline={effectiveOffline}
-                onApplySuggestion={(sug) => {
-                  setUnknownMode(false);
-                  setSelectedSpeciesId(sug.speciesId);
-                  setSpeciesSearch('');
-                  setPreSugeridaPorIA(true);
-                  setConfianzaSugerenciaIA(sug.confianza);
-                  setAppliedAiSpeciesId(sug.speciesId);
-                  if (!userEditedMigratoryRef.current) {
-                    const matchedSp = speciesList.find(
-                      (s) => s.id === sug.speciesId,
-                    );
-                    if (matchedSp) {
-                      setEstatusMigratorio(
-                        normalizarEstatusMigratorioCBLS(
-                          matchedSp.estatusMigratorio,
-                        ),
-                      );
-                    }
-                  }
-                }}
-              />
             </div>
 
             {/* Species Quick Picker or "Por identificar" */}
@@ -1520,9 +1458,6 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                       const next = !prev;
                       if (next) {
                         setSelectedSpeciesId('');
-                        setPreSugeridaPorIA(false);
-                        setConfianzaSugerenciaIA(undefined);
-                        setAppliedAiSpeciesId(null);
                       }
                       return next;
                     });
@@ -1580,9 +1515,6 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                           type="button"
                           onClick={() => {
                             setSelectedSpeciesId('');
-                            setPreSugeridaPorIA(false);
-                            setConfianzaSugerenciaIA(undefined);
-                            setAppliedAiSpeciesId(null);
                           }}
                           aria-label="Quitar especie seleccionada"
                           title="Quitar especie y dejar Por identificar"
@@ -1609,11 +1541,6 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                           onClick={() => {
                             setSelectedSpeciesId(sp.id);
                             setUnknownMode(false);
-                            if (sp.id !== appliedAiSpeciesId) {
-                              setPreSugeridaPorIA(false);
-                              setConfianzaSugerenciaIA(undefined);
-                              setAppliedAiSpeciesId(null);
-                            }
                             if (!userEditedMigratoryRef.current) {
                               setEstatusMigratorio(
                                 normalizarEstatusMigratorioCBLS(
@@ -1746,8 +1673,8 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                 </strong>
                 <span className="mt-0.5 block text-[11px] text-amber-200/80">
                   {isOfflineNow
-                    ? 'Sin internet: se guardará como borrador local sin enviarse a Curaduría hasta que lo revises en casa y confirmes el envío.'
-                    : 'Guárdalo solo en este dispositivo para revisar la foto, usar «Sugerir especie con IA» y confirmar el envío más tarde.'}
+                    ? 'Sin internet: se guardará temporalmente como borrador local sin enviarse a Curaduría hasta que lo revises, edites y confirmes el envío.'
+                    : 'Guárdalo temporalmente en este dispositivo para revisar la foto, editar los datos y confirmar el envío más tarde.'}
                 </span>
               </span>
             </label>

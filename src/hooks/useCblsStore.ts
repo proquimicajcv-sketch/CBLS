@@ -3509,10 +3509,10 @@ export function useCblsStore() {
       if (saveAsLocalDraft) {
         setStatusMessage(
           isOfflineNow
-            ? `Sin internet: guardado como borrador local en IndexedDB (${localEntry.observer}${
+            ? `Sin internet: guardado temporalmente como borrador local en IndexedDB (${localEntry.observer}${
                 localEntry.localMediaSummary ? ` · ${localEntry.localMediaSummary}` : ''
-              }). Ábrelo en casa para revisarlo con IA y pulsar «Confirmar y enviar a curaduría».`
-            : `Borrador guardado localmente en este dispositivo (${localEntry.observer}). No se enviará a Curaduría hasta que lo revises y pulses «Confirmar y enviar a curaduría».`,
+              }). Ábrelo luego para revisarlo, editarlo y pulsar «Confirmar y enviar a curaduría».`
+            : `Borrador guardado temporalmente en este dispositivo (${localEntry.observer}). No se enviará a Curaduría hasta que lo revises y pulses «Confirmar y enviar a curaduría».`,
         );
         return;
       }

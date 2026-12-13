@@ -1216,7 +1216,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                       {workFilterCounts.myDrafts.length === 1
                         ? 'borrador local o entrada rápida'
                         : 'borradores locales o entradas rápidas'}{' '}
-                      para revisar con IA y enviar a Curaduría desde casa.
+                      para revisar, editar y enviar a Curaduría desde casa.
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -1505,7 +1505,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                                 onClick={() => onEditSighting(obs)}
                                 title={
                                   isLocalDraft
-                                    ? 'Revisar borrador, sugerir especie con IA y enviar a Curaduría'
+                                    ? 'Revisar y editar borrador antes de enviar a Curaduría'
                                     : isDraftEntry
                                       ? 'Abrir para completar y editar registro'
                                       : 'Editar avistamiento'

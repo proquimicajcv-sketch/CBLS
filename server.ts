@@ -12,11 +12,6 @@ import type {
   SpeciesRecord,
   SyncBatchLog,
 } from './src/types/cbls.ts';
-import {
-  identifySpeciesFromPhoto,
-  mapIdentifyErrorToHttp,
-  normalizeIdentifyRequestBody,
-} from './server/geminiIdentify.ts';
 
 interface PersistedCblsDatabase {
   version: number;
@@ -376,62 +371,6 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ apiKey });
   });
-
-  // Optional AI Photo Species Identification (server-side Gemini, never exposes API key)
-  const aiRateLimitMap = new Map<string, { count: number; resetAt: number }>();
-  app.options(
-    ['/api/ai/identify-species', '/api/identify-species'],
-    (_req: Request, res: Response) => {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-      res.status(204).end();
-    },
-  );
-  app.post(
-    ['/api/ai/identify-species', '/api/identify-species'],
-    async (req: Request, res: Response) => {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Cache-Control', 'no-store');
-      try {
-        const clientIp =
-          (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ||
-          req.socket.remoteAddress ||
-          'unknown';
-        const now = Date.now();
-        const bucket = aiRateLimitMap.get(clientIp);
-        if (!bucket || now > bucket.resetAt) {
-          aiRateLimitMap.set(clientIp, { count: 1, resetAt: now + 60_000 });
-        } else {
-          bucket.count += 1;
-          if (bucket.count > 20) {
-            res.status(429).json({
-              error:
-                'Demasiadas consultas seguidas. Espera un momento o selecciona la especie manualmente.',
-            });
-            return;
-          }
-        }
-
-        const fallbackCatalog = dbState.species.map((sp) => ({
-          id: sp.id,
-          nombreComun: sp.commonName,
-          nombreCientifico: sp.scientificName,
-          grupo: sp.taxon,
-          regionBiogeografica: sp.regionBiogeografica,
-        }));
-        const input = normalizeIdentifyRequestBody(req.body, fallbackCatalog);
-        const result = await identifySpeciesFromPhoto(input);
-
-        res.json({ ok: true, ...result });
-      } catch (err: unknown) {
-        const e = err as { message?: string };
-        console.error('Error en POST /api/ai/identify-species:', e?.message || err);
-        const mapped = mapIdentifyErrorToHttp(err);
-        res.status(mapped.status).json({ error: mapped.error });
-      }
-    },
-  );
 
   // Create or update a sample species (Requires Admin PIN 5531)
   app.post('/api/cbls/species', async (req: Request, res: Response) => {

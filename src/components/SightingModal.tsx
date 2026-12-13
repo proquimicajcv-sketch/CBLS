@@ -21,7 +21,6 @@ import {
 } from 'lucide-react';
 import type { SightingMediaInput } from '../hooks/useCblsStore';
 import type {
-  ConfianzaSugerenciaIA,
   EstatusMigratorioCBLS,
   HoldridgeZoneId,
   RegionBiogeograficaCBLS,
@@ -104,7 +103,6 @@ import {
   Surface,
   textareaClassName,
 } from './ui';
-import { PhotoSpeciesSuggestPanel } from './PhotoSpeciesSuggestPanel';
 
 interface SightingModalProps {
   open: boolean;
@@ -162,13 +160,6 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     useState<SightingObservationMethod>('En persona');
   const [tipoEvidencia, setTipoEvidencia] = useState<TipoEvidenciaAvistamiento>(
     TIPO_EVIDENCIA_DEFAULT,
-  );
-  const [preSugeridaPorIA, setPreSugeridaPorIA] = useState<boolean>(false);
-  const [confianzaSugerenciaIA, setConfianzaSugerenciaIA] = useState<
-    ConfianzaSugerenciaIA | undefined
-  >(undefined);
-  const [appliedAiSpeciesId, setAppliedAiSpeciesId] = useState<string | null>(
-    null,
   );
   const [sourceDetail, setSourceDetail] = useState<string>('');
   const [observerName, setObserverName] = useState<string>(
@@ -478,11 +469,6 @@ export const SightingModal: React.FC<SightingModalProps> = ({
       setTipoEvidencia(
         normalizarTipoEvidenciaCBLS(editingSighting.tipoEvidencia),
       );
-      setPreSugeridaPorIA(Boolean(editingSighting.preSugeridaPorIA));
-      setConfianzaSugerenciaIA(editingSighting.confianzaSugerenciaIA);
-      setAppliedAiSpeciesId(
-        editingSighting.preSugeridaPorIA ? editingSighting.speciesId : null,
-      );
       setSourceDetail(editingSighting.sourceDetail || '');
       setVitalStatus(editingSighting.vitalStatus || 'Vivo');
       setMortalityCause(editingSighting.mortality?.cause || 'Atropello vehicular');
@@ -605,9 +591,6 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     setObservedTime(now.toTimeString().slice(0, 5));
     setObservationMethod('En persona');
     setTipoEvidencia(TIPO_EVIDENCIA_DEFAULT);
-    setPreSugeridaPorIA(false);
-    setConfianzaSugerenciaIA(undefined);
-    setAppliedAiSpeciesId(null);
     setSourceDetail('');
     setVitalStatus('Vivo');
     setMortalityCause('Atropello vehicular');
@@ -1301,12 +1284,6 @@ export const SightingModal: React.FC<SightingModalProps> = ({
           individualCount,
           observationMethod,
           tipoEvidencia,
-          preSugeridaPorIA:
-            preSugeridaPorIA && !isPorIdentificarSelected ? true : undefined,
-          confianzaSugerenciaIA:
-            preSugeridaPorIA && !isPorIdentificarSelected
-              ? confianzaSugerenciaIA
-              : undefined,
           estatusMigratorio: normalizarEstatusMigratorioCBLS(estatusMigratorio),
           sourceDetail: sourceDetail.trim() || undefined,
           vitalStatus,
@@ -1327,7 +1304,6 @@ export const SightingModal: React.FC<SightingModalProps> = ({
           requiereCuraduria:
             isPorIdentificarSelected ||
             rangeAlert.fueraDeRangoCbls ||
-            preSugeridaPorIA ||
             undefined,
           corredorNombre: resolvedCorredor,
           sitioExterno: resolvedSitioExterno || undefined,
@@ -1478,9 +1454,8 @@ export const SightingModal: React.FC<SightingModalProps> = ({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
               <p className="leading-relaxed">
                 <strong>Borrador local en revisión:</strong> todavía no se ha enviado a
-                Curaduría. Revisa tu foto, usa <strong>«Sugerir especie con IA»</strong>{' '}
-                si ya tienes internet, ajusta cualquier dato y pulsa{' '}
-                <strong>«Confirmar y enviar a curaduría»</strong>.
+                Curaduría. Revisa tu foto, edita o completa cualquier dato y pulsa{' '}
+                <strong>«Confirmar y enviar a curaduría»</strong> cuando esté listo.
               </p>
             </div>
           )}
@@ -1528,11 +1503,6 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                       );
                       if (firstMatch) {
                         setSpeciesId(firstMatch.id);
-                        if (firstMatch.id !== appliedAiSpeciesId) {
-                          setPreSugeridaPorIA(false);
-                          setConfianzaSugerenciaIA(undefined);
-                          setAppliedAiSpeciesId(null);
-                        }
                       }
                     }}
                     className={`${inputClassName} min-h-9 pl-9 text-xs`}
@@ -1546,11 +1516,6 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                 onChange={(e) => {
                   const nextId = e.target.value;
                   setSpeciesId(nextId);
-                  if (nextId !== appliedAiSpeciesId) {
-                    setPreSugeridaPorIA(false);
-                    setConfianzaSugerenciaIA(undefined);
-                    setAppliedAiSpeciesId(null);
-                  }
                   const nextSp = speciesList.find((s) => s.id === nextId);
                   if (nextSp && !userEditedMigratoryRef.current) {
                     setEstatusMigratorio(
@@ -2479,77 +2444,6 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                     </div>
                   )
                 )}
-
-                <PhotoSpeciesSuggestPanel
-                  hasPhoto={Boolean(
-                    photoFile ||
-                      ((existingLocalPhotoPreview ||
-                        fotoTemporal ||
-                        editingSighting?.fotoTemporal ||
-                        photoUrl.trim() ||
-                        editingSighting?.photoUrl) &&
-                        !removeExistingPhoto),
-                  )}
-                  photoSignature={
-                    photoFile
-                      ? `${photoFile.name}-${photoFile.size}-${photoFile.lastModified}`
-                      : existingLocalPhotoPreview ||
-                        fotoTemporal?.slice(0, 64) ||
-                        editingSighting?.fotoTemporal?.slice(0, 64) ||
-                        photoUrl.trim() ||
-                        editingSighting?.photoUrl ||
-                        ''
-                  }
-                  fotoTemporal={
-                    removeExistingPhoto
-                      ? null
-                      : fotoTemporal || editingSighting?.fotoTemporal || null
-                  }
-                  photoFile={photoFile}
-                  previewUrl={
-                    photoPreviewUrl ||
-                    (removeExistingPhoto ? null : existingLocalPhotoPreview)
-                  }
-                  photoUrl={
-                    removeExistingPhoto
-                      ? null
-                      : photoUrl.trim() || editingSighting?.photoUrl || null
-                  }
-                  speciesList={speciesList}
-                  selectedSpeciesId={speciesId}
-                  appliedAiSpeciesId={appliedAiSpeciesId}
-                  scope={enCbls ? 'cbls' : 'externo'}
-                  regionHint={enCbls ? regionBiogeografica : sitioExterno || corredorNombre}
-                  tipoEvidencia={tipoEvidencia}
-                  elevationM={elevationM}
-                  effectiveOffline={effectiveOffline}
-                  onApplySuggestion={(sug) => {
-                    setSpeciesId(sug.speciesId);
-                    setSpeciesSearch('');
-                    setPreSugeridaPorIA(true);
-                    setConfianzaSugerenciaIA(sug.confianza);
-                    setAppliedAiSpeciesId(sug.speciesId);
-                    const matchedSp = speciesList.find(
-                      (s) => s.id === sug.speciesId,
-                    );
-                    if (matchedSp) {
-                      if (!userEditedMigratoryRef.current) {
-                        setEstatusMigratorio(
-                          normalizarEstatusMigratorioCBLS(
-                            matchedSp.estatusMigratorio,
-                          ),
-                        );
-                      }
-                      if (!userEditedRegionRef.current) {
-                        setRegionBiogeografica(
-                          normalizarRegionBiogeograficaCBLS(
-                            matchedSp.regionBiogeografica,
-                          ),
-                        );
-                      }
-                    }
-                  }}
-                />
               </div>
 
               {/* Local Video Capture / Picker */}
@@ -3000,8 +2894,8 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                 </strong>
                 <span className="mt-0.5 block text-[11px] text-amber-200/80">
                   {isOfflineNow
-                    ? 'Sin internet: se guardará como borrador local en IndexedDB sin enviarse a Curaduría hasta que lo revises y confirmes el envío.'
-                    : 'Déjalo guardado solo en tu dispositivo para revisar la foto con IA y enviarlo a Curaduría después.'}
+                    ? 'Sin internet: se guardará temporalmente como borrador local en IndexedDB sin enviarse a Curaduría hasta que lo revises, edites y confirmes el envío.'
+                    : 'Déjalo guardado temporalmente en tu dispositivo para revisarlo, editar los datos y enviarlo a Curaduría después.'}
                 </span>
               </span>
             </label>

@@ -842,16 +842,6 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                         {normalizarTipoEvidenciaCBLS(sighting.tipoEvidencia)}
                       </span>
 
-                      {sighting.preSugeridaPorIA && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/45 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-200">
-                          <Sparkles className="h-3 w-3 text-cyan-300" />
-                          Pre-sugerida por IA
-                          {sighting.confianzaSugerenciaIA
-                            ? ` (${sighting.confianzaSugerenciaIA})`
-                            : ''}
-                        </span>
-                      )}
-
                       {(sighting.alertaRangoGeografico || sighting.revisionPrioritaria) && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/65 bg-rose-500/20 px-2.5 py-0.5 text-[10px] font-bold text-rose-100">
                           <AlertTriangle className="h-3 w-3 text-amber-300" />
