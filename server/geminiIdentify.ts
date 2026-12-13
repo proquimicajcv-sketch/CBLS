@@ -57,12 +57,24 @@ const MAX_PROMPT_CATALOG_LINES = 300;
 let cachedAiClient: GoogleGenAI | null = null;
 let cachedApiKey: string | null = null;
 
+function resolveServerGeminiApiKey(): string {
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.VITE_GEMINI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+    process.env.API_KEY,
+  ];
+  for (const raw of candidates) {
+    if (typeof raw !== 'string') continue;
+    const cleaned = raw.trim().replace(/^['"]|['"]$/g, '').trim();
+    if (cleaned) return cleaned;
+  }
+  return '';
+}
+
 function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = (
-    process.env.GEMINI_API_KEY ||
-    process.env.GOOGLE_API_KEY ||
-    ''
-  ).trim();
+  const apiKey = resolveServerGeminiApiKey();
   if (!apiKey) return null;
   if (!cachedAiClient || cachedApiKey !== apiKey) {
     cachedAiClient = new GoogleGenAI({
@@ -388,7 +400,7 @@ export async function identifySpeciesFromPhoto(
   const ai = getGeminiClient();
   if (!ai) {
     const err = new Error(
-      'El servicio de sugerencia con IA no está configurado en el servidor (falta GEMINI_API_KEY).',
+      'Falta configurar la clave de Gemini en el servidor. En AI Studio revísala en Settings > Secrets; en Vercel agrégala en Project Settings > Environment Variables como GEMINI_API_KEY (o VITE_GEMINI_API_KEY) y vuelve a desplegar. Puedes guardar tu registro como borrador mientras tanto.',
     ) as Error & { statusCode?: number };
     err.statusCode = 503;
     throw err;
@@ -508,9 +520,19 @@ ${catalogText || '(Catálogo vacío)'}`;
         typeof err === 'object' && err !== null && 'status' in err
           ? Number((err as { status?: unknown }).status)
           : 0;
-      // Do not retry on invalid API key (401/403) or malformed client image (400);
-      // DO automatically fall back to the next model on 404/429/5xx/network errors.
-      if (status === 400 || status === 401 || status === 403) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+            ? String((err as { message?: unknown }).message)
+            : '';
+      const isInvalidKey =
+        status === 401 ||
+        status === 403 ||
+        /API_KEY_INVALID|API key not valid/i.test(msg);
+      // Do not retry on invalid/unauthorized API key;
+      // DO automatically fall back across models on 400 (unsupported model/config), 404, 429, 5xx, or network errors.
+      if (isInvalidKey) {
         throw err;
       }
     }
@@ -638,6 +660,13 @@ export function mapIdentifyErrorToHttp(err: unknown): {
 
   if (code === 400) {
     const rawMsg = typeof e?.message === 'string' ? e.message.trim() : '';
+    if (/API_KEY_INVALID|API key not valid/i.test(rawMsg)) {
+      return {
+        status: 503,
+        error:
+          'La clave GEMINI_API_KEY configurada en el servidor no es válida. Revísala en Settings > Secrets (AI Studio) o en Environment Variables (Vercel) y guarda tu registro como borrador mientras tanto.',
+      };
+    }
     return {
       status: 400,
       error:
