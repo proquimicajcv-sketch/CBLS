@@ -28,6 +28,7 @@ import type {
 } from '../types/cbls';
 import {
   ALIADO_COMUNITARIO_LABEL,
+  esAvistamientoBorradorPendiente,
   esAvistamientoVerificado,
   formatBrigadaLabel,
   obtenerPermisosUsuarioCBLS,
@@ -300,14 +301,27 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
     [species],
   );
 
+  // Los borradores locales (`borrador_pendiente`) permanecen en el dispositivo
+  // hasta que el autor los revise y pulse "Confirmar y enviar a curaduría".
+  const curationEligibleSightings = useMemo(
+    () => sightings.filter((s) => !esAvistamientoBorradorPendiente(s)),
+    [sightings],
+  );
+
   const stats = useMemo(() => {
-    const total = sightings.length;
-    const verified = sightings.filter((s) => esAvistamientoVerificado(s)).length;
-    const pending = total - verified;
-    const uncertainPending = sightings.filter(
-      (s) => !esAvistamientoVerificado(s) && isPriorityUncertain(s, speciesMap.get(s.speciesId)),
+    const total = curationEligibleSightings.length;
+    const verified = curationEligibleSightings.filter((s) =>
+      esAvistamientoVerificado(s),
     ).length;
-    const cameraTrapRecords = sightings.filter((s) => esRegistroCamaraTrampaCBLS(s));
+    const pending = total - verified;
+    const uncertainPending = curationEligibleSightings.filter(
+      (s) =>
+        !esAvistamientoVerificado(s) &&
+        isPriorityUncertain(s, speciesMap.get(s.speciesId)),
+    ).length;
+    const cameraTrapRecords = curationEligibleSightings.filter((s) =>
+      esRegistroCamaraTrampaCBLS(s),
+    );
     const cameraTrapTotal = cameraTrapRecords.length;
     const cameraTrapPending = cameraTrapRecords.filter(
       (s) => !esAvistamientoVerificado(s),
@@ -322,11 +336,11 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
       cameraTrapPending,
       pctVerified,
     };
-  }, [sightings, speciesMap]);
+  }, [curationEligibleSightings, speciesMap]);
 
   const filteredSightings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return sightings
+    return curationEligibleSightings
       .filter((s) => {
         const verified = esAvistamientoVerificado(s);
         const sp = speciesMap.get(s.speciesId);
@@ -375,7 +389,13 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
           a.createdAt || a.observedDate,
         );
       });
-  }, [sightings, speciesMap, queueFilter, evidenciaFilter, searchQuery]);
+  }, [
+    curationEligibleSightings,
+    speciesMap,
+    queueFilter,
+    evidenciaFilter,
+    searchQuery,
+  ]);
 
   const pickerSpeciesResults = useMemo(() => {
     const q = speciesPickerQuery.trim().toLowerCase();

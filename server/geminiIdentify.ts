@@ -12,9 +12,16 @@ export interface CatalogCandidateInput {
 
 export interface IdentifySpeciesRequestInput {
   imageDataUrl: string;
-  catalog: CatalogCandidateInput[];
+  catalog: Array<
+    Partial<CatalogCandidateInput> & {
+      nombreComun?: string;
+      nombreCientifico?: string;
+      grupo?: string;
+    }
+  >;
   scope: 'cbls' | 'externo';
   taxonHint?: string;
+  explicitTaxonFilter?: string;
   regionHint?: string;
   tipoEvidencia?: string;
   elevationM?: number;
@@ -26,12 +33,14 @@ export interface AiSpeciesSuggestion {
   nombreCientifico: string;
   confianza: ConfianzaSugerenciaIA;
   rasgoClave: string;
+  alertaConfusion: string;
   enCatalogo: boolean;
 }
 
 export interface IdentifySpeciesResult {
   sugerencias: AiSpeciesSuggestion[];
   notaGeneral?: string;
+  modeloUsado?: string;
 }
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -42,7 +51,8 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 
 const MAX_BASE64_LENGTH = 3_200_000; // ~2.4 MB decoded image cap
-const MAX_CATALOG_ITEMS = 850;
+const MAX_CATALOG_ITEMS = 950;
+const MAX_PROMPT_CATALOG_LINES = 300;
 
 let cachedAiClient: GoogleGenAI | null = null;
 let cachedApiKey: string | null = null;
@@ -83,7 +93,10 @@ export function parseAndValidateImageInput(raw: unknown): {
   error: string;
 } {
   if (typeof raw !== 'string' || !raw.trim()) {
-    return { ok: false, error: 'Se requiere una fotografía para sugerir la especie.' };
+    return {
+      ok: false,
+      error: 'Se requiere una fotografía para sugerir la especie.',
+    };
   }
   const trimmed = raw.trim();
   const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(
@@ -110,7 +123,8 @@ export function parseAndValidateImageInput(raw: unknown): {
   if (base64Data.length > MAX_BASE64_LENGTH) {
     return {
       ok: false,
-      error: 'La imagen es demasiado pesada para análisis rápido. Intenta con una foto más compacta.',
+      error:
+        'La imagen es demasiado pesada para análisis rápido. Intenta con una foto más compacta.',
     };
   }
   return { ok: true, mimeType, base64Data };
@@ -123,14 +137,27 @@ export function sanitizeCatalogInput(raw: unknown): CatalogCandidateInput[] {
     if (!item || typeof item !== 'object') continue;
     const obj = item as Record<string, unknown>;
     const id = typeof obj.id === 'string' ? obj.id.trim().slice(0, 128) : '';
-    const commonName =
-      typeof obj.commonName === 'string' ? obj.commonName.trim().slice(0, 140) : '';
-    const scientificName =
-      typeof obj.scientificName === 'string'
-        ? obj.scientificName.trim().slice(0, 160)
-        : '';
-    const taxon =
-      typeof obj.taxon === 'string' ? obj.taxon.trim().slice(0, 48) : 'Fauna';
+    const rawCommon =
+      typeof obj.nombreComun === 'string'
+        ? obj.nombreComun
+        : typeof obj.commonName === 'string'
+          ? obj.commonName
+          : '';
+    const rawScientific =
+      typeof obj.nombreCientifico === 'string'
+        ? obj.nombreCientifico
+        : typeof obj.scientificName === 'string'
+          ? obj.scientificName
+          : '';
+    const rawTaxon =
+      typeof obj.grupo === 'string'
+        ? obj.grupo
+        : typeof obj.taxon === 'string'
+          ? obj.taxon
+          : 'Fauna';
+    const commonName = rawCommon.trim().slice(0, 140);
+    const scientificName = rawScientific.trim().slice(0, 160);
+    const taxon = rawTaxon.trim().slice(0, 48) || 'Fauna';
     const regionBiogeografica =
       typeof obj.regionBiogeografica === 'string'
         ? obj.regionBiogeografica.trim().slice(0, 80)
@@ -171,6 +198,19 @@ function resolveCatalogMatch(
       (c) => normalizeLookup(c.scientificName) === normSci,
     );
     if (exactSci) return exactSci;
+
+    // Fallback binomial match (genus + epithet) ignoring subspecies/parentheses
+    const binomial = normSci.split(' ').slice(0, 2).join(' ');
+    if (binomial.includes(' ')) {
+      const binomialMatch = catalog.find((c) => {
+        const cBinomial = normalizeLookup(c.scientificName)
+          .split(' ')
+          .slice(0, 2)
+          .join(' ');
+        return cBinomial === binomial;
+      });
+      if (binomialMatch) return binomialMatch;
+    }
   }
 
   const normCommon = candidate.nombreComun
@@ -186,13 +226,165 @@ function resolveCatalogMatch(
   return null;
 }
 
+/**
+ * Selects a compact, fast prompt catalog slice while preserving balanced coverage
+ * across all taxonomic groups when no explicit group filter is chosen.
+ * Full catalog matching still happens post-response via `resolveCatalogMatch`.
+ */
+function buildCompactPromptCatalog(
+  fullCatalog: CatalogCandidateInput[],
+  options: {
+    scope: 'cbls' | 'externo';
+    explicitTaxonFilter?: string;
+    taxonHint?: string;
+    regionHint?: string;
+  },
+): CatalogCandidateInput[] {
+  if (fullCatalog.length === 0) return [];
+
+  const normExplicit = options.explicitTaxonFilter
+    ? normalizeLookup(options.explicitTaxonFilter)
+    : '';
+  const normHint = options.taxonHint ? normalizeLookup(options.taxonHint) : '';
+  const normRegion = options.regionHint
+    ? normalizeLookup(options.regionHint)
+    : '';
+
+  const scoreItem = (sp: CatalogCandidateInput): number => {
+    let s = 0;
+    const normReg = sp.regionBiogeografica
+      ? normalizeLookup(sp.regionBiogeografica)
+      : '';
+    const isCbls =
+      !normReg || normReg.includes('cbls') || normReg.includes('montano');
+    if (options.scope === 'cbls' && isCbls) s += 4;
+    if (normHint && normalizeLookup(sp.taxon) === normHint) s += 2;
+    if (normRegion && normReg && normReg.includes(normRegion)) s += 2;
+    return s;
+  };
+
+  if (normExplicit && normExplicit !== 'todos') {
+    const filtered = fullCatalog.filter(
+      (sp) => normalizeLookup(sp.taxon) === normExplicit,
+    );
+    if (filtered.length > 0) {
+      return [...filtered]
+        .sort((a, b) => scoreItem(b) - scoreItem(a))
+        .slice(0, MAX_PROMPT_CATALOG_LINES);
+    }
+  }
+
+  if (fullCatalog.length <= MAX_PROMPT_CATALOG_LINES) {
+    return [...fullCatalog].sort((a, b) => scoreItem(b) - scoreItem(a));
+  }
+
+  // Group-balanced round-robin selection so every taxonomic group (Aves, Anfibios,
+  // Reptiles, Mamíferos, Insectos, Arácnidos, Moluscos, Plantas, Hongos, etc.)
+  // stays well-represented without bloating the prompt tokens.
+  const buckets = new Map<string, CatalogCandidateInput[]>();
+  const sortedAll = [...fullCatalog].sort((a, b) => scoreItem(b) - scoreItem(a));
+  for (const sp of sortedAll) {
+    const key = sp.taxon || 'Otros';
+    const arr = buckets.get(key) ?? [];
+    arr.push(sp);
+    buckets.set(key, arr);
+  }
+
+  const selected: CatalogCandidateInput[] = [];
+  const bucketList = Array.from(buckets.values());
+  let round = 0;
+  while (selected.length < MAX_PROMPT_CATALOG_LINES) {
+    let addedInRound = false;
+    for (const bucket of bucketList) {
+      if (round < bucket.length) {
+        selected.push(bucket[round]);
+        addedInRound = true;
+        if (selected.length >= MAX_PROMPT_CATALOG_LINES) break;
+      }
+    }
+    if (!addedInRound) break;
+    round += 1;
+  }
+
+  return selected;
+}
+
+const RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    sugerencias: {
+      type: Type.ARRAY,
+      description: 'Hasta 3 especies candidatas ordenadas por probabilidad.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          speciesId: {
+            type: Type.STRING,
+            description:
+              'ID exacto del catálogo compacto si coincide, o cadena vacía "" si la especie no está en ese extracto.',
+          },
+          nombreComun: {
+            type: Type.STRING,
+            description: 'Nombre común en español.',
+          },
+          nombreCientifico: {
+            type: Type.STRING,
+            description: 'Nombre científico binomial exacto.',
+          },
+          confianza: {
+            type: Type.STRING,
+            enum: ['Alta', 'Media', 'Baja'],
+            description: 'Nivel de confianza visual: Alta, Media o Baja.',
+          },
+          rasgoClave: {
+            type: Type.STRING,
+            description:
+              'Frase breve y concreta en español (máx. 130 caracteres) con el rasgo diagnóstico visible.',
+          },
+          alertaConfusion: {
+            type: Type.STRING,
+            description:
+              'Precaución breve de confusión con especies parecidas en Costa Rica (máx. 130 caracteres) o cadena vacía si no aplica.',
+          },
+        },
+        required: [
+          'speciesId',
+          'nombreComun',
+          'nombreCientifico',
+          'confianza',
+          'rasgoClave',
+          'alertaConfusion',
+        ],
+      },
+    },
+    notaGeneral: {
+      type: Type.STRING,
+      description:
+        'Nota breve opcional sobre calidad de la foto o si se requiere mejor ángulo para curaduría.',
+    },
+  },
+  required: ['sugerencias'],
+};
+
+interface RawParsedSuggestions {
+  sugerencias?: Array<{
+    speciesId?: string;
+    nombreComun?: string;
+    nombreCientifico?: string;
+    confianza?: string;
+    rasgoClave?: string;
+    alertaConfusion?: string;
+  }>;
+  notaGeneral?: string;
+}
+
 export async function identifySpeciesFromPhoto(
   input: IdentifySpeciesRequestInput,
 ): Promise<IdentifySpeciesResult> {
   const ai = getGeminiClient();
   if (!ai) {
     const err = new Error(
-      'El servicio de sugerencia con IA no está configurado en el servidor.',
+      'El servicio de sugerencia con IA no está configurado en el servidor (falta GEMINI_API_KEY).',
     ) as Error & { statusCode?: number };
     err.statusCode = 503;
     throw err;
@@ -205,74 +397,57 @@ export async function identifySpeciesFromPhoto(
     throw err;
   }
 
-  const catalog = sanitizeCatalogInput(input.catalog);
-
-  // Prioritize catalog lines: matching taxon/region & active scope first
-  const normTaxonHint = input.taxonHint ? normalizeLookup(input.taxonHint) : '';
-  const normRegionHint = input.regionHint ? normalizeLookup(input.regionHint) : '';
-  const prioritized = [...catalog].sort((a, b) => {
-    const score = (sp: CatalogCandidateInput): number => {
-      let s = 0;
-      const isCbls =
-        !sp.regionBiogeografica ||
-        normalizeLookup(sp.regionBiogeografica).includes('cbls') ||
-        normalizeLookup(sp.regionBiogeografica).includes('montano');
-      if (input.scope === 'cbls' && isCbls) s += 4;
-      if (normTaxonHint && normalizeLookup(sp.taxon) === normTaxonHint) s += 3;
-      if (
-        normRegionHint &&
-        sp.regionBiogeografica &&
-        normalizeLookup(sp.regionBiogeografica).includes(normRegionHint)
-      ) {
-        s += 2;
-      }
-      return s;
-    };
-    return score(b) - score(a);
+  const fullCatalog = sanitizeCatalogInput(input.catalog);
+  const promptCatalog = buildCompactPromptCatalog(fullCatalog, {
+    scope: input.scope,
+    explicitTaxonFilter: input.explicitTaxonFilter,
+    taxonHint: input.taxonHint,
+    regionHint: input.regionHint,
   });
 
-  const catalogText = prioritized
-    .map(
-      (sp) =>
-        `${sp.id}|${sp.commonName}|${sp.scientificName}|${sp.taxon}${
-          sp.regionBiogeografica ? `|${sp.regionBiogeografica}` : ''
-        }`,
-    )
+  const catalogText = promptCatalog
+    .map((sp) => `${sp.id}|${sp.scientificName}|${sp.commonName}|${sp.taxon}`)
     .join('\n');
 
   const contextLines = [
-    `Ámbito activo del registro: ${
+    `Ámbito: ${
       input.scope === 'cbls'
-        ? 'Corredor Biológico Los Santos (CBLS, Zona de los Santos, bosque montano/nuboso de Costa Rica)'
-        : 'Otros sitios / Nacional Costa Rica'
+        ? 'Corredor Biológico Los Santos (CBLS, Cordillera de Talamanca, Costa Rica)'
+        : 'Costa Rica (Nacional / Otros sitios)'
     }`,
-    input.regionHint ? `Región o sitio indicado: ${input.regionHint}` : null,
-    input.taxonHint ? `Grupo taxonómico sugerido o seleccionado: ${input.taxonHint}` : null,
-    input.tipoEvidencia ? `Tipo de evidencia: ${input.tipoEvidencia}` : null,
+    input.regionHint ? `Región/sitio: ${input.regionHint}` : null,
+    input.explicitTaxonFilter
+      ? `Grupo filtrado por el usuario: ${input.explicitTaxonFilter}`
+      : null,
+    input.tipoEvidencia ? `Evidencia: ${input.tipoEvidencia}` : null,
     typeof input.elevationM === 'number' && Number.isFinite(input.elevationM)
-      ? `Altitud aproximada: ${Math.round(input.elevationM)} m s.n.m.`
+      ? `Altitud aprox.: ${Math.round(input.elevationM)} m s.n.m.`
       : null,
   ]
     .filter(Boolean)
     .join('\n');
 
-  const promptText = `Analiza esta fotografía de campo de Costa Rica y sugiere hasta 3 especies candidatas probables comparando prioritariamente con el catálogo oficial proporcionado abajo.
+  const promptText = `Identifica la especie de Costa Rica en esta foto y devuelve hasta 3 candidatos probables en JSON estricto.
 
-CONTEXTO DEL AVISTAMIENTO:
+CONTEXTO:
 ${contextLines}
 
-REGLAS ESTRICTAS:
-1. Devuelve entre 1 y 3 candidatos ordenados del más probable al menos probable. Si la foto es muy borrosa, no muestra fauna/flora/hongos o no permite distinguir la especie, indícalo en notaGeneral y usa confianza "Baja".
-2. Prioriza especies presentes en el CATÁLOGO CBLS listado abajo y devuelve su "speciesId" exacto junto con su "nombreComun" y "nombreCientifico". Solo si ninguna especie del catálogo coincide razonablemente, puedes proponer el candidato real de Costa Rica con speciesId "".
-3. En "rasgoClave" escribe UNA frase breve y práctica en español (máximo 140 caracteres) con el rasgo diagnóstico visible o una precaución de confusión con especies similares.
-4. Nunca afirmes validación definitiva: esta es una identificación previa orientativa para apoyo de campo y curaduría.
+REGLAS:
+1. Ordena de mayor a menor probabilidad (1 a 3 candidatos). Si la imagen está borrosa, lejana o no muestra fauna/flora/hongos, usa confianza "Baja" y explica brevemente en notaGeneral.
+2. Si coincide con el CATÁLOGO COMPACTO abajo, devuelve su "speciesId" exacto. Si la especie real de Costa Rica no aparece en este extracto, devuelve igual su "nombreCientifico" binomial exacto y "nombreComun" en español con speciesId "" (el servidor buscará también en el catálogo completo).
+3. "rasgoClave": 1 frase breve (máx. 130 caracteres) con el rasgo diagnóstico visible en la foto.
+4. "alertaConfusion": 1 frase breve (máx. 130 caracteres) indicando con qué especie similar de Costa Rica podría confundirse y qué revisar, o "" si es inconfundible.
+5. Nunca afirmes validación definitiva: es una guía previa para revisión de Curaduría.
 
-CATÁLOGO DISPONIBLE (id|nombreComun|nombreCientifico|grupo|región):
+CATÁLOGO COMPACTO (id|nombreCientifico|nombreComun|grupo):
 ${catalogText || '(Catálogo vacío)'}`;
 
-  const callModel = async () =>
+  const invokeModel = async (
+    modelName: string,
+    thinkingLevel: ThinkingLevel,
+  ) =>
     ai.models.generateContent({
-      model: 'gemini-3.5-flash-lite',
+      model: modelName,
       contents: {
         parts: [
           {
@@ -286,82 +461,52 @@ ${catalogText || '(Catálogo vacío)'}`;
       },
       config: {
         systemInstruction:
-          'Eres un taxónomo y naturalista de campo experto en biodiversidad de Costa Rica y del Corredor Biológico Los Santos (Cordillera de Talamanca). Respondes en español de forma concisa, honesta y cautelosa en formato JSON estricto.',
+          'Eres un taxónomo y naturalista experto en biodiversidad de Costa Rica y la Cordillera de Talamanca (CBLS). Respondes en español de forma concisa, precisa y cautelosa en JSON estricto.',
         thinkingConfig: {
-          thinkingLevel: ThinkingLevel.LOW,
+          thinkingLevel,
         },
         responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            sugerencias: {
-              type: Type.ARRAY,
-              description: 'Hasta 3 especies candidatas ordenadas por probabilidad.',
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  speciesId: {
-                    type: Type.STRING,
-                    description:
-                      'ID exacto del catálogo si existe coincidencia, o cadena vacía si no está en el catálogo.',
-                  },
-                  nombreComun: {
-                    type: Type.STRING,
-                    description: 'Nombre común en español.',
-                  },
-                  nombreCientifico: {
-                    type: Type.STRING,
-                    description: 'Nombre científico binomial.',
-                  },
-                  confianza: {
-                    type: Type.STRING,
-                    enum: ['Alta', 'Media', 'Baja'],
-                    description: 'Nivel de confianza visual: Alta, Media o Baja.',
-                  },
-                  rasgoClave: {
-                    type: Type.STRING,
-                    description:
-                      'Frase breve con rasgo diagnóstico clave o precaución de confusión.',
-                  },
-                },
-                required: [
-                  'speciesId',
-                  'nombreComun',
-                  'nombreCientifico',
-                  'confianza',
-                  'rasgoClave',
-                ],
-              },
-            },
-            notaGeneral: {
-              type: Type.STRING,
-              description:
-                'Nota breve opcional sobre calidad de la foto o precaución general.',
-            },
-          },
-          required: ['sugerencias'],
-        },
+        responseSchema: RESPONSE_SCHEMA,
       },
     });
 
-  let response;
-  try {
-    response = await callModel();
-  } catch (firstErr: unknown) {
-    const status =
-      typeof firstErr === 'object' && firstErr !== null && 'status' in firstErr
-        ? Number((firstErr as { status?: unknown }).status)
-        : 0;
-    if (status >= 500 || status === 0) {
-      await new Promise((r) => setTimeout(r, 700));
-      response = await callModel();
-    } else {
-      throw firstErr;
+  const modelAttempts: Array<{ model: string; thinking: ThinkingLevel }> = [
+    { model: 'gemini-3.5-flash-lite', thinking: ThinkingLevel.MINIMAL },
+    { model: 'gemini-4-hydrogen', thinking: ThinkingLevel.LOW },
+  ];
+
+  let parsed: RawParsedSuggestions | null = null;
+  let usedModel = modelAttempts[0].model;
+  let lastError: unknown = null;
+
+  for (const attempt of modelAttempts) {
+    try {
+      const response = await invokeModel(attempt.model, attempt.thinking);
+      const rawText = (response.text ?? '').trim();
+      if (!rawText) {
+        lastError = new Error(`Respuesta vacía del modelo ${attempt.model}.`);
+        continue;
+      }
+      parsed = JSON.parse(rawText) as RawParsedSuggestions;
+      usedModel = attempt.model;
+      break;
+    } catch (err: unknown) {
+      lastError = err;
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: unknown }).status)
+          : 0;
+      // Do not retry on invalid API key (401/403) or malformed client image (400)
+      if (status === 400 || status === 401 || status === 403) {
+        throw err;
+      }
     }
   }
 
-  const rawText = (response.text ?? '').trim();
-  if (!rawText) {
+  if (!parsed) {
+    if (lastError) {
+      throw lastError;
+    }
     return {
       sugerencias: [],
       notaGeneral:
@@ -369,36 +514,13 @@ ${catalogText || '(Catálogo vacío)'}`;
     };
   }
 
-  let parsed: {
-    sugerencias?: Array<{
-      speciesId?: string;
-      nombreComun?: string;
-      nombreCientifico?: string;
-      confianza?: string;
-      rasgoClave?: string;
-    }>;
-    notaGeneral?: string;
-  };
-  try {
-    parsed = JSON.parse(rawText);
-  } catch {
-    return {
-      sugerencias: [],
-      notaGeneral:
-        'La respuesta del modelo no pudo interpretarse. Selecciona la especie manualmente.',
-    };
-  }
-
   const seenKeys = new Set<string>();
   const sugerencias: AiSpeciesSuggestion[] = [];
   for (const item of Array.isArray(parsed.sugerencias) ? parsed.sugerencias : []) {
     if (sugerencias.length >= 3) break;
-    const matched = resolveCatalogMatch(item, catalog);
-    const nombreComun = (
-      matched?.commonName ||
-      item.nombreComun ||
-      ''
-    )
+    // Match against the FULL catalog (700+ species), not only the compact prompt slice
+    const matched = resolveCatalogMatch(item, fullCatalog);
+    const nombreComun = (matched?.commonName || item.nombreComun || '')
       .trim()
       .slice(0, 140);
     const nombreCientifico = (
@@ -410,7 +532,8 @@ ${catalogText || '(Catálogo vacío)'}`;
       .slice(0, 160);
     if (!nombreComun && !nombreCientifico) continue;
 
-    const dedupeKey = matched?.id || normalizeLookup(nombreCientifico || nombreComun);
+    const dedupeKey =
+      matched?.id || normalizeLookup(nombreCientifico || nombreComun);
     if (seenKeys.has(dedupeKey)) continue;
     seenKeys.add(dedupeKey);
 
@@ -424,6 +547,11 @@ ${catalogText || '(Catálogo vacío)'}`;
           0,
           180,
         ) || 'Verifica rasgos diagnósticos y ubicación antes de confirmar.',
+      alertaConfusion: (
+        typeof item.alertaConfusion === 'string'
+          ? item.alertaConfusion.trim()
+          : ''
+      ).slice(0, 180),
       enCatalogo: Boolean(matched),
     });
   }
@@ -433,5 +561,5 @@ ${catalogText || '(Catálogo vacío)'}`;
       ? parsed.notaGeneral.trim().slice(0, 220)
       : undefined;
 
-  return { sugerencias, notaGeneral };
+  return { sugerencias, notaGeneral, modeloUsado: usedModel };
 }

@@ -63,6 +63,7 @@ import {
   editarPerfilUsuarioCBLS,
   type EditarPerfilUsuarioInput,
   eliminarUsuarioCBLS,
+  esAvistamientoBorradorPendiente,
   esAvistamientoVerificado,
   ESTADOS_APROBACION_CBLS,
   ESTADOS_VALIDACION_CBLS,
@@ -257,6 +258,7 @@ function mergePendingSpecies(
 function mergePendingSightings(
   cloudItems: SightingEntry[],
   outbox: OfflineOutboxItem[],
+  localDrafts: SightingEntry[] = [],
 ): SightingEntry[] {
   const deletedSpeciesIds = new Set(
     outbox.filter((o) => o.kind === 'species_delete').map((o) => o.entityId),
@@ -276,11 +278,28 @@ function mergePendingSightings(
       if (
         si &&
         si.id &&
+        !esAvistamientoBorradorPendiente(si) &&
         !deletedSpeciesIds.has(si.speciesId) &&
         !deletedSightingIds.has(si.id)
       ) {
         byId.set(si.id, { ...si, synced: false });
       }
+    }
+  }
+  for (const draft of localDrafts) {
+    if (
+      draft &&
+      draft.id &&
+      esAvistamientoBorradorPendiente(draft) &&
+      !deletedSpeciesIds.has(draft.speciesId) &&
+      !deletedSightingIds.has(draft.id) &&
+      !byId.has(draft.id)
+    ) {
+      byId.set(draft.id, {
+        ...draft,
+        estadoValidacion: ESTADOS_VALIDACION_CBLS.BORRADOR_PENDIENTE,
+        synced: false,
+      });
     }
   }
   return Array.from(byId.values()).sort((a, b) =>
@@ -454,6 +473,8 @@ export function useCblsStore() {
   const outboxRef = useRef<OfflineOutboxItem[]>([]);
   outboxRef.current = outboxItems;
 
+  const localDraftsRef = useRef<SightingEntry[]>([]);
+
   const offlineAutonomousRef = useRef(offlineAutonomousMode);
   offlineAutonomousRef.current = offlineAutonomousMode;
 
@@ -534,10 +555,14 @@ export function useCblsStore() {
         const cleanSi = siList.filter(
           (s) => s.microhabitat !== 'Registro primario al catalogar la especie',
         );
+        const draftsFromIdb = cleanSi.filter((s) =>
+          esAvistamientoBorradorPendiente(s),
+        );
+        localDraftsRef.current = draftsFromIdb;
         const mergedSp = mergePendingSpecies(spList, queued).map(
           normalizeSpeciesPhotoRecord,
         );
-        const mergedSi = mergePendingSightings(cleanSi, queued);
+        const mergedSi = mergePendingSightings(cleanSi, queued, draftsFromIdb);
         const mergedCh = mergePendingChangeLogs(history, queued);
         const mergedBr = mergePendingBrigadistas(localBrigadistas, queued);
 
@@ -631,7 +656,11 @@ export function useCblsStore() {
         rawCloudBrigadistasRef.current = cloudBrigadistas;
 
         const mergedSp = mergePendingSpecies(cloudSpecies, outboxRef.current);
-        const mergedSi = mergePendingSightings(cloudSightings, outboxRef.current);
+        const mergedSi = mergePendingSightings(
+          cloudSightings,
+          outboxRef.current,
+          localDraftsRef.current,
+        );
         const mergedBr = mergePendingBrigadistas(cloudBrigadistas, outboxRef.current);
 
         setSpecies(mergedSp);
@@ -923,6 +952,10 @@ export function useCblsStore() {
                 syncedRecords += 1;
               } else if (item.kind === 'sighting_create' || item.kind === 'sighting_update') {
                 const rawSi = item.payload as SightingEntry;
+                if (esAvistamientoBorradorPendiente(rawSi)) {
+                  await idbRemoveOutboxItem(item.id).catch(() => undefined);
+                  continue;
+                }
                 let nextPhotoUrl = rawSi.photoUrl;
                 let nextVideoUrl = rawSi.videoUrl;
                 let nextAudioUrl = rawSi.audioUrl;
@@ -1140,6 +1173,9 @@ export function useCblsStore() {
             for (const si of latestDataRef.current.sightings) {
               knownSightings.set(si.id, si);
             }
+            for (const draft of localDraftsRef.current) {
+              knownSightings.set(draft.id, draft);
+            }
             if (knownSightings.size === 0) {
               const idbSightings = await idbGetAllSightings().catch(() => []);
               for (const si of idbSightings) {
@@ -1152,6 +1188,11 @@ export function useCblsStore() {
 
               try {
                 const parentSighting = knownSightings.get(cap.sightingId);
+
+                // Never auto-upload media belonging to an unconfirmed local draft
+                if (parentSighting && esAvistamientoBorradorPendiente(parentSighting)) {
+                  continue;
+                }
 
                 // Auto-resolve photos that are already verified, already synced in Firestore fotoTemporal/photoUrl, or orphaned
                 if (cap.kind === 'photo') {
@@ -1624,7 +1665,11 @@ export function useCblsStore() {
               );
             }
 
-            const merged = mergePendingSightings(items, outboxRef.current);
+            const merged = mergePendingSightings(
+              items,
+              outboxRef.current,
+              localDraftsRef.current,
+            );
             setSightings(merged);
             syncIdbMirror({ sightings: merged });
 
@@ -2917,13 +2962,17 @@ export function useCblsStore() {
   );
 
   const pendingValidationCount = useMemo(
-    () => sightings.filter((s) => !esAvistamientoVerificado(s)).length,
+    () =>
+      sightings.filter(
+        (s) => !esAvistamientoVerificado(s) && !esAvistamientoBorradorPendiente(s),
+      ).length,
     [sightings],
   );
 
   const pendingSyncCount = useMemo(() => {
     const unsyncedLocal =
-      species.filter((s) => !s.synced).length + sightings.filter((o) => !o.synced).length;
+      species.filter((s) => !s.synced).length +
+      sightings.filter((o) => !o.synced && !esAvistamientoBorradorPendiente(o)).length;
     return Math.max(pendingCloudWrites, unsyncedLocal, outboxItems.length);
   }, [pendingCloudWrites, species, sightings, outboxItems.length]);
 
@@ -3417,15 +3466,34 @@ export function useCblsStore() {
           ? `${sp.commonName} (${sp.catalogCode})`
           : 'Especie registrada';
       const isOfflineNow = effectiveOffline || !navigator.onLine;
+      const saveAsLocalDraft =
+        isOfflineNow ||
+        cleanEntry.estadoValidacion === ESTADOS_VALIDACION_CBLS.BORRADOR_PENDIENTE;
 
       // Save sighting immediately in IndexedDB & React state
       const localEntry: SightingEntry = {
         ...basePayload,
+        estadoValidacion: saveAsLocalDraft
+          ? ESTADOS_VALIDACION_CBLS.BORRADOR_PENDIENTE
+          : basePayload.estadoValidacion || ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION,
         especieId: isPorIdentificar ? null : basePayload.speciesId,
-        synced: !isOfflineNow,
+        synced: !saveAsLocalDraft && !isOfflineNow,
       };
+      if (saveAsLocalDraft) {
+        localDraftsRef.current = [
+          localEntry,
+          ...localDraftsRef.current.filter((d) => d.id !== localEntry.id),
+        ];
+      }
       await idbSaveSighting(localEntry).catch(() => undefined);
-      setSightings((prev) => [localEntry, ...prev]);
+      setSightings((prev) => [localEntry, ...prev.filter((s) => s.id !== localEntry.id)]);
+      latestDataRef.current = {
+        ...latestDataRef.current,
+        sightings: [
+          localEntry,
+          ...latestDataRef.current.sightings.filter((s) => s.id !== localEntry.id),
+        ],
+      };
       setLastSavedIso(nowIso);
       setStorageError(null);
 
@@ -3438,25 +3506,13 @@ export function useCblsStore() {
         localEntry.localMediaSummary ? ` · ${localEntry.localMediaSummary}` : ''
       }`;
 
-      if (isOfflineNow) {
-        await enqueueOutbox({
-          id: `outbox-si-${localEntry.id}`,
-          kind: 'sighting_create',
-          entityId: localEntry.id,
-          payload: localEntry,
-          createdAt: nowIso,
-          retries: 0,
-        });
-        await appendCloudChangeLog(
-          'Registró avistamiento',
-          targetSpeciesLabel,
-          logDetails,
-          localEntry.observer,
-        );
+      if (saveAsLocalDraft) {
         setStatusMessage(
-          `Guardado 100% offline en IndexedDB (${localEntry.observer}${
-            localEntry.localMediaSummary ? ` · ${localEntry.localMediaSummary}` : ''
-          }). Se subirá automáticamente a Firebase al volver a tener internet.`,
+          isOfflineNow
+            ? `Sin internet: guardado como borrador local en IndexedDB (${localEntry.observer}${
+                localEntry.localMediaSummary ? ` · ${localEntry.localMediaSummary}` : ''
+              }). Ábrelo en casa para revisarlo con IA y pulsar «Confirmar y enviar a curaduría».`
+            : `Borrador guardado localmente en este dispositivo (${localEntry.observer}). No se enviará a Curaduría hasta que lo revises y pulses «Confirmar y enviar a curaduría».`,
         );
         return;
       }
@@ -3599,7 +3655,7 @@ export function useCblsStore() {
         authCheck.isAdmin || puedeEditarAvistamientoCBLS(userSession, existing);
       if (!canEditThisSighting) {
         setStorageError(
-          'Solo el brigadista autor o personal autorizado (Curador, Delegado, Coordinador o Admin) puede editar este avistamiento.',
+          'Solo el usuario que creó el registro, el Coordinador General o un Administrador puede editar este avistamiento.',
         );
         return false;
       }
@@ -3815,6 +3871,12 @@ export function useCblsStore() {
       );
 
       const wasVerified = esAvistamientoVerificado(existing);
+      const wasLocalDraft = esAvistamientoBorradorPendiente(existing);
+      const keepAsLocalDraft =
+        !wasVerified &&
+        cleanUpdates.estadoValidacion === ESTADOS_VALIDACION_CBLS.BORRADOR_PENDIENTE;
+      const promotingDraftToCuration = wasLocalDraft && !keepAsLocalDraft;
+
       const taxonomicOrScopeOrEvidenceChanged =
         prevSpeciesId !== nextSpeciesId ||
         prevIsPorIdentificar !== nextIsPorIdentificar ||
@@ -3823,11 +3885,13 @@ export function useCblsStore() {
       const revertedVerifiedToReview =
         wasVerified && taxonomicOrScopeOrEvidenceChanged;
 
-      const resolvedEstadoValidacion = revertedVerifiedToReview
-        ? ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION
-        : wasVerified
-          ? existing.estadoValidacion
-          : ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION;
+      const resolvedEstadoValidacion = keepAsLocalDraft
+        ? ESTADOS_VALIDACION_CBLS.BORRADOR_PENDIENTE
+        : revertedVerifiedToReview
+          ? ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION
+          : wasVerified
+            ? existing.estadoValidacion
+            : ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION;
 
       const resolvedRequiereCuraduria = revertedVerifiedToReview
         ? true
@@ -3913,16 +3977,51 @@ export function useCblsStore() {
       const isOfflineNow = effectiveOffline || !navigator.onLine;
       const localEntry: SightingEntry = {
         ...basePayload,
-        synced: !isOfflineNow,
+        estadoValidacion: keepAsLocalDraft
+          ? ESTADOS_VALIDACION_CBLS.BORRADOR_PENDIENTE
+          : basePayload.estadoValidacion || ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION,
+        synced: !keepAsLocalDraft && !isOfflineNow,
       };
+
+      if (keepAsLocalDraft) {
+        localDraftsRef.current = [
+          localEntry,
+          ...localDraftsRef.current.filter((d) => d.id !== localEntry.id),
+        ];
+        await idbSaveSighting(localEntry).catch(() => undefined);
+        setSightings((prev) =>
+          prev.map((s) => (s.id === localEntry.id ? localEntry : s)),
+        );
+        latestDataRef.current = {
+          ...latestDataRef.current,
+          sightings: latestDataRef.current.sightings.map((s) =>
+            s.id === localEntry.id ? localEntry : s,
+          ),
+        };
+        setLastSavedIso(nowIso);
+        setStorageError(null);
+        setStatusMessage(
+          'Borrador local guardado en este dispositivo. Cuando tengas internet y estés listo, ábrelo y pulsa «Confirmar y enviar a curaduría».',
+        );
+        return true;
+      }
+
+      // Leaving local draft state (or editing an already-submitted sighting)
+      if (wasLocalDraft) {
+        localDraftsRef.current = localDraftsRef.current.filter(
+          (d) => d.id !== localEntry.id,
+        );
+      }
 
       const enqueueCoalescedSightingEdit = async (entryToQueue: SightingEntry) => {
         const currentOutbox = await idbGetAllOutboxItems().catch(() => []);
         const createId = `outbox-si-${entryToQueue.id}`;
         const updateId = `outbox-si-upd-${entryToQueue.id}`;
-        const hasPendingCreate = currentOutbox.some(
-          (item) => item.id === createId && item.kind === 'sighting_create',
-        );
+        const hasPendingCreate =
+          promotingDraftToCuration ||
+          currentOutbox.some(
+            (item) => item.id === createId && item.kind === 'sighting_create',
+          );
         if (hasPendingCreate) {
           await idbRemoveOutboxItem(updateId).catch(() => undefined);
           await enqueueOutbox({
@@ -3952,6 +4051,9 @@ export function useCblsStore() {
       setLastSavedIso(nowIso);
       setStorageError(null);
 
+      const logAction: ChangeLogAction = promotingDraftToCuration
+        ? 'Registró avistamiento'
+        : 'Editó avistamiento';
       const logDetails = `${localEntry.individualCount} ind. · ${localEntry.observationMethod || 'En persona'} · ${localEntry.locality}${
         revertedVerifiedToReview ? ' · Reenviado a Curaduría' : ''
       }`;
@@ -3961,15 +4063,17 @@ export function useCblsStore() {
       if (isOfflineNow) {
         await enqueueCoalescedSightingEdit(localEntry);
         await appendCloudChangeLog(
-          'Editó avistamiento',
+          logAction,
           sp ? `${sp.commonName} (${sp.catalogCode})` : existing.occurrenceId,
           logDetails,
           actorNameForLog,
         );
         setStatusMessage(
-          revertedVerifiedToReview
-            ? 'Cambios guardados offline (volverá a Curaduría al sincronizarse con internet).'
-            : 'Avistamiento guardado localmente en cola de sincronización. Se subirá al recuperar internet.',
+          promotingDraftToCuration
+            ? 'Borrador confirmado y encolado para envío a Curaduría en cuanto recuperes internet.'
+            : revertedVerifiedToReview
+              ? 'Cambios guardados offline (volverá a Curaduría al sincronizarse con internet).'
+              : 'Avistamiento guardado localmente en cola de sincronización. Se subirá al recuperar internet.',
         );
         return true;
       }
@@ -4059,16 +4163,18 @@ export function useCblsStore() {
         }
 
         await appendCloudChangeLog(
-          'Editó avistamiento',
+          logAction,
           sp ? `${sp.commonName} (${sp.catalogCode})` : existing.occurrenceId,
           logDetails,
           actorNameForLog,
         );
 
         setStatusMessage(
-          revertedVerifiedToReview
-            ? `Avistamiento actualizado y devuelto a Curaduría para nueva verificación (${cloudPayload.locality}).`
-            : `Avistamiento actualizado y sincronizado en la nube (${cloudPayload.individualCount} ind. · ${cloudPayload.locality}).`,
+          promotingDraftToCuration
+            ? `Borrador confirmado y enviado a Curaduría (${cloudPayload.individualCount} ind. · ${cloudPayload.locality}).`
+            : revertedVerifiedToReview
+              ? `Avistamiento actualizado y devuelto a Curaduría para nueva verificación (${cloudPayload.locality}).`
+              : `Avistamiento actualizado y sincronizado en la nube (${cloudPayload.individualCount} ind. · ${cloudPayload.locality}).`,
         );
         return true;
       } catch (err) {
@@ -4080,15 +4186,17 @@ export function useCblsStore() {
         );
         await enqueueCoalescedSightingEdit(unsyncedEntry);
         await appendCloudChangeLog(
-          'Editó avistamiento',
+          logAction,
           sp ? `${sp.commonName} (${sp.catalogCode})` : existing.occurrenceId,
           logDetails,
           actorNameForLog,
         );
         setStatusMessage(
-          revertedVerifiedToReview
-            ? 'Conexión inestable: cambios guardados localmente y volverá a Curaduría al sincronizar.'
-            : 'Conexión inestable: cambios del avistamiento guardados localmente para sincronización automática.',
+          promotingDraftToCuration
+            ? 'Conexión inestable: borrador confirmado y guardado en cola para enviarse a Curaduría al reconectar.'
+            : revertedVerifiedToReview
+              ? 'Conexión inestable: cambios guardados localmente y volverá a Curaduría al sincronizar.'
+              : 'Conexión inestable: cambios del avistamiento guardados localmente para sincronización automática.',
         );
         return true;
       }
@@ -4107,6 +4215,40 @@ export function useCblsStore() {
   // Delete field sighting (strictly restricted to Jorge C or ErikS with their own personal code, before or after approval)
   const deleteSighting = useCallback(
     async (sightingId: string, overridePin?: string): Promise<boolean> => {
+      const target = sightings.find((s) => s.id === sightingId);
+
+      // Unsent local draft (`borrador_pendiente`) only exists in local IndexedDB:
+      // allow its author, Admin, or Coordinador to discard it cleanly without hitting Firestore.
+      if (target && esAvistamientoBorradorPendiente(target)) {
+        const canDiscardDraft = puedeEditarAvistamientoCBLS(
+          userSessionRef.current,
+          target,
+        );
+        if (!canDiscardDraft) {
+          setStorageError(
+            'Solo el autor del borrador, el Coordinador General o un Administrador puede descartar este borrador local.',
+          );
+          return false;
+        }
+        localDraftsRef.current = localDraftsRef.current.filter(
+          (d) => d.id !== sightingId,
+        );
+        await idbDeleteSighting(sightingId).catch(() => undefined);
+        await idbDeleteMediaBySighting(sightingId).catch(() => undefined);
+        await idbRemoveOutboxItem(`outbox-si-${sightingId}`).catch(() => undefined);
+        await idbRemoveOutboxItem(`outbox-si-upd-${sightingId}`).catch(() => undefined);
+        void refreshMediaStats();
+        latestDataRef.current = {
+          ...latestDataRef.current,
+          sightings: latestDataRef.current.sightings.filter((s) => s.id !== sightingId),
+        };
+        setSightings((prev) => prev.filter((s) => s.id !== sightingId));
+        setLastSavedIso(new Date().toISOString());
+        setStorageError(null);
+        setStatusMessage('Borrador local descartado del dispositivo.');
+        return true;
+      }
+
       const authCheck = verificarCodigoPropioEliminacionAvistamientoCBLS(
         overridePin,
         userSessionRef.current,
@@ -4120,7 +4262,6 @@ export function useCblsStore() {
         return false;
       }
 
-      const target = sightings.find((s) => s.id === sightingId);
       const isPorId = target ? esAvistamientoPorIdentificar(target) : false;
       const sp =
         target && !isPorId
@@ -4141,6 +4282,9 @@ export function useCblsStore() {
         : undefined;
       const actorName = authCheck.actorName || userSession?.observerName || 'Administrador';
 
+      localDraftsRef.current = localDraftsRef.current.filter(
+        (d) => d.id !== sightingId,
+      );
       await idbDeleteSighting(sightingId).catch(() => undefined);
       await idbDeleteMediaBySighting(sightingId).catch(() => undefined);
       await idbRemoveOutboxItem(`outbox-si-${sightingId}`).catch(() => undefined);

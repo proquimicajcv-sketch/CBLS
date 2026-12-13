@@ -5,6 +5,7 @@ import type {
   UserSession,
 } from '../types/cbls';
 import {
+  esAvistamientoBorradorPendiente,
   obtenerPermisosUsuarioCBLS,
   ROLES_CBLS,
 } from './brigadistas';
@@ -287,6 +288,7 @@ export function esAvistamientoPorCompletarCBLS(
   species?: SpeciesRecord | null,
 ): boolean {
   if (!avistamiento) return false;
+  if (esAvistamientoBorradorPendiente(avistamiento)) return true;
   if (avistamiento.synced === false) return true;
   if (esAvistamientoPorIdentificar(avistamiento, species)) return true;
   if (esAvistamientoExpressIncompletoCBLS(avistamiento, species)) return true;
@@ -301,6 +303,11 @@ export function obtenerEtiquetaBorradorCBLS(
   species?: SpeciesRecord | null,
 ): string | null {
   if (!avistamiento) return null;
+  if (esAvistamientoBorradorPendiente(avistamiento)) {
+    return avistamiento.modoCaptura === 'express'
+      ? 'Borrador local · Express (sin enviar)'
+      : 'Borrador local · Sin enviar';
+  }
   if (esAvistamientoPorIdentificar(avistamiento, species)) {
     return avistamiento.modoCaptura === 'express'
       ? 'Express · Por identificar'

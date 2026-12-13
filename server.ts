@@ -396,6 +396,10 @@ async function startServer() {
       const body = (req.body || {}) as Record<string, unknown>;
       const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl : '';
       const scope = body.scope === 'externo' ? 'externo' : 'cbls';
+      const explicitTaxonFilter =
+        typeof body.explicitTaxonFilter === 'string'
+          ? body.explicitTaxonFilter.trim().slice(0, 64)
+          : undefined;
       const taxonHint =
         typeof body.taxonHint === 'string' ? body.taxonHint.trim().slice(0, 64) : undefined;
       const regionHint =
@@ -416,9 +420,9 @@ async function startServer() {
         ? body.catalog
         : dbState.species.map((sp) => ({
             id: sp.id,
-            commonName: sp.commonName,
-            scientificName: sp.scientificName,
-            taxon: sp.taxon,
+            nombreComun: sp.commonName,
+            nombreCientifico: sp.scientificName,
+            grupo: sp.taxon,
             regionBiogeografica: sp.regionBiogeografica,
           }));
 
@@ -426,6 +430,7 @@ async function startServer() {
         imageDataUrl,
         catalog,
         scope,
+        explicitTaxonFilter,
         taxonHint,
         regionHint,
         tipoEvidencia,
@@ -439,10 +444,13 @@ async function startServer() {
       const code = e.statusCode || e.status || 500;
       console.error('Error en POST /api/ai/identify-species:', e.message || err);
       if (code === 400) {
+        const rawMsg = typeof e.message === 'string' ? e.message.trim() : '';
+        const friendlyMsg =
+          rawMsg && !rawMsg.startsWith('{')
+            ? rawMsg
+            : 'No se pudo procesar la fotografía (formato no compatible o imagen dañada). Toma o adjunta una foto JPG/PNG e intenta nuevamente.';
         res.status(400).json({
-          error:
-            e.message ||
-            'No se pudo procesar la fotografía. Verifica la imagen o elige la especie manualmente.',
+          error: friendlyMsg,
         });
         return;
       }

@@ -26,6 +26,7 @@ export const ROLES_CBLS = {
 } as const satisfies Record<string, RolBrigadista>;
 
 export const ESTADOS_VALIDACION_CBLS = {
+  BORRADOR_PENDIENTE: 'borrador_pendiente',
   PENDIENTE_REVISION: 'pendiente_revision',
   VERIFICADO: 'verificado',
 } as const satisfies Record<string, EstadoValidacionAvistamiento>;
@@ -284,9 +285,15 @@ export function normalizeRolCBLS(
 export function obtenerEstadoValidacionAvistamiento(
   avistamiento: Partial<SightingEntry> | null | undefined,
 ): EstadoValidacionAvistamiento {
-  return avistamiento?.estadoValidacion === ESTADOS_VALIDACION_CBLS.VERIFICADO
-    ? ESTADOS_VALIDACION_CBLS.VERIFICADO
-    : ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION;
+  if (avistamiento?.estadoValidacion === ESTADOS_VALIDACION_CBLS.VERIFICADO) {
+    return ESTADOS_VALIDACION_CBLS.VERIFICADO;
+  }
+  if (
+    avistamiento?.estadoValidacion === ESTADOS_VALIDACION_CBLS.BORRADOR_PENDIENTE
+  ) {
+    return ESTADOS_VALIDACION_CBLS.BORRADOR_PENDIENTE;
+  }
+  return ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION;
 }
 
 export function esAvistamientoVerificado(
@@ -295,6 +302,15 @@ export function esAvistamientoVerificado(
   return (
     obtenerEstadoValidacionAvistamiento(avistamiento) ===
     ESTADOS_VALIDACION_CBLS.VERIFICADO
+  );
+}
+
+export function esAvistamientoBorradorPendiente(
+  avistamiento: Partial<SightingEntry> | null | undefined,
+): boolean {
+  return (
+    obtenerEstadoValidacionAvistamiento(avistamiento) ===
+    ESTADOS_VALIDACION_CBLS.BORRADOR_PENDIENTE
   );
 }
 

@@ -34,7 +34,11 @@ import type {
   TipoEvidenciaAvistamiento,
   UserSession,
 } from '../types/cbls';
-import { esAvistamientoVerificado } from '../utils/brigadistas';
+import {
+  esAvistamientoBorradorPendiente,
+  esAvistamientoVerificado,
+  ESTADOS_VALIDACION_CBLS,
+} from '../utils/brigadistas';
 import {
   CORREDORES_EXTERNOS_CR,
   NOMBRE_CORREDOR_CBLS,
@@ -264,6 +268,33 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   const [fotoNombreArchivo, setFotoNombreArchivo] = useState<string | null>(null);
   const [compressingPhoto, setCompressingPhoto] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
+  const [saveAsDraft, setSaveAsDraft] = useState<boolean>(false);
+  const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+
+  useEffect(() => {
+    const onOnline = () => setBrowserOnline(true);
+    const onOffline = () => setBrowserOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      setSaveAsDraft(false);
+    }
+  }, [open, editingSighting?.id]);
+
+  const isOfflineNow = effectiveOffline || !browserOnline;
+  const isEditingLocalDraft = Boolean(
+    isEditing && editingSighting && esAvistamientoBorradorPendiente(editingSighting),
+  );
+  const effectiveCreateAsDraft = !isEditing && (isOfflineNow || saveAsDraft);
 
   // Offline MediaRecorder state
   const [isRecordingAudio, setIsRecordingAudio] = useState<boolean>(false);
@@ -1188,8 +1219,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   const isMortalityAlert =
     vitalStatus === 'Muerto / Atropellado' || vitalStatus === 'Herido / Rescate';
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const performSave = async (intent: 'draft' | 'send') => {
     if (!currentUser) {
       onRequestUserSession();
       return;
@@ -1325,6 +1355,14 @@ export const SightingModal: React.FC<SightingModalProps> = ({
           photoUrl: photoUrl.trim() || undefined,
           videoUrl: videoUrl.trim() || undefined,
           audioUrl: audioUrl.trim() || undefined,
+          estadoValidacion:
+            intent === 'draft'
+              ? ESTADOS_VALIDACION_CBLS.BORRADOR_PENDIENTE
+              : isEditing &&
+                  editingSighting &&
+                  esAvistamientoVerificado(editingSighting)
+                ? editingSighting.estadoValidacion
+                : ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION,
           modoCaptura: editingSighting?.modoCaptura || 'completo',
           fotoTemporal: resolvedFotoTemporal,
           fotoNombreArchivo: resolvedFotoNombreArchivo,
@@ -1343,6 +1381,12 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const intent: 'draft' | 'send' = effectiveCreateAsDraft ? 'draft' : 'send';
+    await performSave(intent);
   };
 
   const isEditingDraftOrExpress =
@@ -1391,21 +1435,31 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                   className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                     esAvistamientoVerificado(editingSighting)
                       ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
-                      : 'border-emerald-800/80 bg-[#071711] text-emerald-200/80'
+                      : isEditingLocalDraft
+                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                        : 'border-emerald-800/80 bg-[#071711] text-emerald-200/80'
                   }`}
                 >
                   {esAvistamientoVerificado(editingSighting)
                     ? `Estado actual: Verificado (${editingSighting.validadoPor || 'CBLS'})`
-                    : 'Estado actual: Pendiente de revisión / Curaduría'}
+                    : isEditingLocalDraft
+                      ? 'Borrador local · Sin enviar a Curaduría'
+                      : 'Estado actual: Pendiente de revisión / Curaduría'}
                 </span>
                 <span
                   className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${
                     editingSighting.synced
                       ? 'border-secondary/35 bg-secondary/10 text-secondary'
-                      : 'border-coral/45 bg-coral/15 text-coral'
+                      : isEditingLocalDraft
+                        ? 'border-amber-400/45 bg-amber-500/10 text-amber-200'
+                        : 'border-coral/45 bg-coral/15 text-coral'
                   }`}
                 >
-                  {editingSighting.synced ? 'Sincronizado en nube' : 'Offline · En cola local'}
+                  {editingSighting.synced
+                    ? 'Sincronizado en nube'
+                    : isEditingLocalDraft
+                      ? 'Guardado solo en este dispositivo'
+                      : 'Offline · En cola local'}
                 </span>
               </div>
             )}
@@ -1416,6 +1470,20 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5 p-5">
+          {isEditingLocalDraft && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-400/50 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-100"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <p className="leading-relaxed">
+                <strong>Borrador local en revisión:</strong> todavía no se ha enviado a
+                Curaduría. Revisa tu foto, usa <strong>«Sugerir especie con IA»</strong>{' '}
+                si ya tienes internet, ajusta cualquier dato y pulsa{' '}
+                <strong>«Confirmar y enviar a curaduría»</strong>.
+              </p>
+            </div>
+          )}
           {isVerifiedEditRevertingToReview && (
             <div
               role="alert"
@@ -2417,7 +2485,9 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                     photoFile ||
                       ((existingLocalPhotoPreview ||
                         fotoTemporal ||
-                        editingSighting?.fotoTemporal) &&
+                        editingSighting?.fotoTemporal ||
+                        photoUrl.trim() ||
+                        editingSighting?.photoUrl) &&
                         !removeExistingPhoto),
                   )}
                   photoSignature={
@@ -2426,6 +2496,8 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                       : existingLocalPhotoPreview ||
                         fotoTemporal?.slice(0, 64) ||
                         editingSighting?.fotoTemporal?.slice(0, 64) ||
+                        photoUrl.trim() ||
+                        editingSighting?.photoUrl ||
                         ''
                   }
                   fotoTemporal={
@@ -2438,11 +2510,15 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                     photoPreviewUrl ||
                     (removeExistingPhoto ? null : existingLocalPhotoPreview)
                   }
+                  photoUrl={
+                    removeExistingPhoto
+                      ? null
+                      : photoUrl.trim() || editingSighting?.photoUrl || null
+                  }
                   speciesList={speciesList}
                   selectedSpeciesId={speciesId}
                   appliedAiSpeciesId={appliedAiSpeciesId}
                   scope={enCbls ? 'cbls' : 'externo'}
-                  taxonHint={selectedSpecies?.taxon}
                   regionHint={enCbls ? regionBiogeografica : sitioExterno || corredorNombre}
                   tipoEvidencia={tipoEvidencia}
                   elevationM={elevationM}
@@ -2909,10 +2985,49 @@ export const SightingModal: React.FC<SightingModalProps> = ({
             </div>
           )}
 
+          {!isEditing && (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-400/35 bg-amber-950/20 px-3.5 py-2.5 text-xs text-amber-100">
+              <input
+                type="checkbox"
+                checked={effectiveCreateAsDraft}
+                disabled={isOfflineNow}
+                onChange={(e) => setSaveAsDraft(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-amber-400/60 bg-[#071711] accent-amber-400"
+              />
+              <span className="leading-snug">
+                <strong className="font-semibold text-amber-100">
+                  Guardar borrador para editar en casa
+                </strong>
+                <span className="mt-0.5 block text-[11px] text-amber-200/80">
+                  {isOfflineNow
+                    ? 'Sin internet: se guardará como borrador local en IndexedDB sin enviarse a Curaduría hasta que lo revises y confirmes el envío.'
+                    : 'Déjalo guardado solo en tu dispositivo para revisar la foto con IA y enviarlo a Curaduría después.'}
+                </span>
+              </span>
+            </label>
+          )}
+
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
-            <Button tone="quiet" onClick={onClose}>
+            <Button tone="quiet" onClick={onClose} disabled={saving}>
               Cancelar
             </Button>
+            {isEditingLocalDraft && (
+              <Button
+                tone="quiet"
+                type="button"
+                disabled={
+                  !speciesId ||
+                  !currentUser ||
+                  !canEditCurrentSighting ||
+                  compressingPhoto ||
+                  saving
+                }
+                onClick={() => void performSave('draft')}
+                className="border-amber-400/50 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20"
+              >
+                {saving ? 'Guardando…' : 'Guardar borrador'}
+              </Button>
+            )}
             <Button
               tone="primary"
               type="submit"
@@ -2928,11 +3043,15 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                 ? 'Guardando…'
                 : compressingPhoto
                   ? 'Preparando fotografía…'
-                  : isEditing
-                    ? isEditingDraftOrExpress
-                      ? 'Guardar y completar registro'
-                      : 'Guardar cambios del avistamiento'
-                    : 'Guardar avistamiento en bitácora'}
+                  : isEditingLocalDraft
+                    ? 'Confirmar y enviar a curaduría'
+                    : isEditing
+                      ? isEditingDraftOrExpress
+                        ? 'Guardar y completar registro'
+                        : 'Guardar cambios del avistamiento'
+                      : effectiveCreateAsDraft
+                        ? 'Guardar borrador local'
+                        : 'Guardar avistamiento en bitácora'}
             </Button>
           </div>
         </form>

@@ -180,7 +180,10 @@ export type RolBrigadista =
   | 'brigadista'
   | 'aliado';
 
-export type EstadoValidacionAvistamiento = 'pendiente_revision' | 'verificado';
+export type EstadoValidacionAvistamiento =
+  | 'borrador_pendiente'
+  | 'pendiente_revision'
+  | 'verificado';
 
 export type TipoNotificacionCBLS = 'validacion' | 'emergencia' | 'rol' | 'sistema';
 

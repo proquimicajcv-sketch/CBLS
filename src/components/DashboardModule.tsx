@@ -44,6 +44,7 @@ import {
 import {
   ALIADO_COMUNITARIO_LABEL,
   COORDINADOR_GENERAL_LABEL,
+  esAvistamientoBorradorPendiente,
   esAvistamientoVerificado,
   formatBrigadaLabel,
   normalizeBrigadistaKey,
@@ -220,14 +221,17 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
 
   const workFilterCounts = React.useMemo(() => {
     let borradores = 0;
+    let localUnsentDrafts = 0;
     let pendientes = 0;
     let mios = 0;
     const myDrafts: SightingEntry[] = [];
     for (const s of sightings) {
       const sp = speciesMap.get(s.speciesId);
+      const isLocalDraft = esAvistamientoBorradorPendiente(s);
       const isDraft = esAvistamientoPorCompletarCBLS(s, sp);
       if (isDraft) borradores += 1;
-      if (!esAvistamientoVerificado(s)) pendientes += 1;
+      if (isLocalDraft) localUnsentDrafts += 1;
+      if (!esAvistamientoVerificado(s) && !isLocalDraft) pendientes += 1;
       const isMine = Boolean(
         currentUserKey && normalizeBrigadistaKey(s.observer || '') === currentUserKey,
       );
@@ -236,7 +240,12 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
         if (isDraft) myDrafts.push(s);
       }
     }
-    return { borradores, pendientes, mios, myDrafts };
+    myDrafts.sort(
+      (a, b) =>
+        (esAvistamientoBorradorPendiente(b) ? 1 : 0) -
+        (esAvistamientoBorradorPendiente(a) ? 1 : 0),
+    );
+    return { borradores, localUnsentDrafts, pendientes, mios, myDrafts };
   }, [sightings, speciesMap, currentUserKey]);
 
   const evidenciaCounts = React.useMemo(() => {
@@ -280,7 +289,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
           return false;
         }
       } else if (selectedWorkFilter === 'pendientes') {
-        if (esAvistamientoVerificado(s)) {
+        if (esAvistamientoVerificado(s) || esAvistamientoBorradorPendiente(s)) {
           return false;
         }
       } else if (selectedWorkFilter === 'mios') {
@@ -1205,9 +1214,9 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     <span className="leading-snug">
                       Tienes <strong>{workFilterCounts.myDrafts.length}</strong>{' '}
                       {workFilterCounts.myDrafts.length === 1
-                        ? 'entrada rápida o pendiente'
-                        : 'entradas rápidas o pendientes'}{' '}
-                      lista(s) para completar y editar desde casa.
+                        ? 'borrador local o entrada rápida'
+                        : 'borradores locales o entradas rápidas'}{' '}
+                      para revisar con IA y enviar a Curaduría desde casa.
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -1217,7 +1226,9 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                       className="inline-flex items-center gap-1 rounded-lg border border-amber-400/60 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
                     >
                       <Edit3 className="h-3 w-3" />
-                      Completar última
+                      {esAvistamientoBorradorPendiente(workFilterCounts.myDrafts[0])
+                        ? 'Revisar y enviar'
+                        : 'Completar última'}
                     </button>
                     {selectedWorkFilter !== 'borradores' && (
                       <button
@@ -1296,6 +1307,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                       obtenerNombreAvistamientoCBLS(obs, rawSp);
                     const sp = isPorIdentificar ? undefined : rawSp;
                     const isVerified = esAvistamientoVerificado(obs);
+                    const isLocalDraft = esAvistamientoBorradorPendiente(obs);
                     const draftBadgeLabel = obtenerEtiquetaBorradorCBLS(obs, rawSp);
                     const isDraftEntry = esAvistamientoPorCompletarCBLS(obs, rawSp);
                     const obsRol =
@@ -1357,6 +1369,10 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                                 <CheckCircle2 className="h-3 w-3 text-emerald-300" />
                                 Verificado · Curador: {obs.validadoPor || 'CBLS'}
                               </span>
+                            ) : isLocalDraft ? (
+                              <span className="rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-100">
+                                Sin enviar a Curaduría
+                              </span>
                             ) : isPorIdentificar ? (
                               <span className="rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
                                 Pendiente de curaduría
@@ -1396,6 +1412,10 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                             {obs.synced ? (
                               <span className="rounded border border-secondary/30 bg-secondary/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-secondary">
                                 Sincronizado Firebase
+                              </span>
+                            ) : isLocalDraft ? (
+                              <span className="rounded border border-amber-400/45 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-200">
+                                Guardado solo local
                               </span>
                             ) : (
                               <span className="rounded border border-coral/40 bg-coral/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-coral">
@@ -1484,9 +1504,11 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                                 type="button"
                                 onClick={() => onEditSighting(obs)}
                                 title={
-                                  isDraftEntry
-                                    ? 'Abrir para completar y editar registro'
-                                    : 'Editar avistamiento'
+                                  isLocalDraft
+                                    ? 'Revisar borrador, sugerir especie con IA y enviar a Curaduría'
+                                    : isDraftEntry
+                                      ? 'Abrir para completar y editar registro'
+                                      : 'Editar avistamiento'
                                 }
                                 className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium ${
                                   isDraftEntry
@@ -1495,19 +1517,28 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                                 }`}
                               >
                                 <Edit3 className="h-3 w-3" />
-                                {isDraftEntry ? 'Completar' : 'Editar'}
+                                {isLocalDraft
+                                  ? 'Revisar y enviar'
+                                  : isDraftEntry
+                                    ? 'Completar'
+                                    : 'Editar'}
                               </button>
                             )}
-                            {puedeEliminarAvistamientosCBLS(currentUser) &&
+                            {((isLocalDraft && canEditSighting) ||
+                              puedeEliminarAvistamientosCBLS(currentUser)) &&
                               !isCommunityMode && (
                                 <button
                                   type="button"
                                   onClick={() => void onDeleteSighting(obs.id)}
-                                  title="Eliminar avistamiento (requiere tu código personal)"
+                                  title={
+                                    isLocalDraft
+                                      ? 'Descartar borrador local'
+                                      : 'Eliminar avistamiento (requiere tu código personal)'
+                                  }
                                   className="inline-flex items-center gap-1 rounded border border-coral/35 bg-coral/10 px-2 py-1 text-[11px] font-medium text-coral hover:bg-coral/20"
                                 >
                                   <Trash2 className="h-3 w-3" />
-                                  Eliminar
+                                  {isLocalDraft ? 'Descartar' : 'Eliminar'}
                                 </button>
                               )}
                           </div>

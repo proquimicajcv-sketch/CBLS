@@ -54,6 +54,7 @@ import {
   ALIADO_COMUNITARIO_LABEL,
   aplicarPermisosEnInterfazCBLS,
   COORDINADOR_GENERAL_LABEL,
+  esAvistamientoBorradorPendiente,
   esAvistamientoVerificado,
   puedeEliminarAvistamientosCBLS,
   ROLES_CBLS,
@@ -250,10 +251,16 @@ export default function App() {
 
   const requestDeleteSighting = useCallback(
     (sightingId: string): Promise<boolean> => {
+      const target = store.sightings.find((s) => s.id === sightingId);
+      if (target && esAvistamientoBorradorPendiente(target)) {
+        if (!puedeEditarAvistamientoCBLS(store.userSession, target)) {
+          return Promise.resolve(false);
+        }
+        return store.deleteSighting(sightingId);
+      }
       if (!puedeEliminarAvistamientosCBLS(store.userSession)) {
         return Promise.resolve(false);
       }
-      const target = store.sightings.find((s) => s.id === sightingId);
       const sp = target
         ? store.species.find((s) => s.id === target.speciesId)
         : undefined;

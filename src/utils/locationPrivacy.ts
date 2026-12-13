@@ -72,15 +72,29 @@ export function puedeEditarCoordenadasAvistamientoCBLS(
 }
 
 /**
- * Permite abrir y editar un avistamiento (Express o completo) a:
- * - Su propio observador / brigadista autor (ej. completar desde casa con internet)
- * - Curadores Taxonómicos, Delegados de Sector, Coordinador General y Administrador
+ * Permite abrir y editar un avistamiento (borrador local, Express o completo) ÚNICAMENTE a:
+ * - Su propio observador / brigadista autor (ej. revisar/completar desde casa antes de enviar)
+ * - Administrador (Jorge C) o Coordinador General (ErikS)
+ * Los curadores evalúan y validan registros una vez enviados a Curaduría normal.
  */
 export function puedeEditarAvistamientoCBLS(
   usuarioActivo: UsuarioUbicacionInput,
   sighting: Partial<SightingEntry> | null | undefined,
 ): boolean {
-  return puedeEditarCoordenadasAvistamientoCBLS(usuarioActivo, sighting);
+  if (!usuarioActivo || !sighting) return false;
+  if (!isApprovedOrAdmin(usuarioActivo)) return false;
+
+  const permisos = obtenerPermisosUsuarioCBLS(usuarioActivo);
+  if (
+    permisos.rol === ROLES_CBLS.ADMIN ||
+    permisos.rol === ROLES_CBLS.COORDINADOR
+  ) {
+    return true;
+  }
+
+  const actorKey = normalizeBrigadistaKey(extractUserName(usuarioActivo));
+  const ownerKey = normalizeBrigadistaKey(sighting.observer || '');
+  return Boolean(actorKey && ownerKey && actorKey === ownerKey);
 }
 
 /**

@@ -41,6 +41,7 @@ import {
   detectHoldridgeZoneByElevation,
   estimateCblsElevationFromCoords,
 } from '../utils/ecology';
+import { ESTADOS_VALIDACION_CBLS } from '../utils/brigadistas';
 import {
   armarRegistroCapturaExpressCBLS,
   comprimirFotoTemporalCBLS,
@@ -197,6 +198,24 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const [audioError, setAudioError] = useState<string | null>(null);
 
   const [saving, setSaving] = useState<boolean>(false);
+  const [saveAsDraft, setSaveAsDraft] = useState<boolean>(false);
+  const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+
+  useEffect(() => {
+    const onOnline = () => setBrowserOnline(true);
+    const onOffline = () => setBrowserOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const isOfflineNow = effectiveOffline || !browserOnline;
+  const effectiveSaveAsDraft = isOfflineNow || saveAsDraft;
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -687,6 +706,9 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
             : AMBITO_REGISTRO_CBLS.EXTERNO,
           regionBiogeografica: rangeAlert.regionEspecie,
           alertaRangoGeografico: rangeAlert.fueraDeRangoCbls,
+          estadoValidacion: effectiveSaveAsDraft
+            ? ESTADOS_VALIDACION_CBLS.BORRADOR_PENDIENTE
+            : ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION,
           revisionPrioritaria: rangeAlert.fueraDeRangoCbls,
           requiereCuraduria:
             sinEspecieConcreta ||
@@ -1456,7 +1478,6 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                 selectedSpeciesId={selectedSpeciesId}
                 appliedAiSpeciesId={appliedAiSpeciesId}
                 scope={enCbls ? 'cbls' : 'externo'}
-                taxonHint={selectedSpecies?.taxon}
                 regionHint={
                   enCbls ? 'CBLS / Montano' : sitioExterno || corredorNombre
                 }
@@ -1711,9 +1732,29 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
               </div>
             )}
 
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-400/35 bg-amber-950/20 px-3 py-2.5 text-xs text-amber-100">
+              <input
+                type="checkbox"
+                checked={effectiveSaveAsDraft}
+                disabled={isOfflineNow}
+                onChange={(e) => setSaveAsDraft(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-amber-400/60 bg-[#071711] accent-amber-400"
+              />
+              <span className="leading-snug">
+                <strong className="font-semibold text-amber-100">
+                  Guardar borrador para editar en casa
+                </strong>
+                <span className="mt-0.5 block text-[11px] text-amber-200/80">
+                  {isOfflineNow
+                    ? 'Sin internet: se guardará como borrador local sin enviarse a Curaduría hasta que lo revises en casa y confirmes el envío.'
+                    : 'Guárdalo solo en este dispositivo para revisar la foto, usar «Sugerir especie con IA» y confirmar el envío más tarde.'}
+                </span>
+              </span>
+            </label>
+
             <p className="flex items-center gap-1.5 text-[11px] text-emerald-300/75">
               <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-              Funciona incluso sin señal: se guarda en IndexedDB y sube al volver la conexión.
+              Funciona incluso sin señal: se guarda en IndexedDB para revisarlo y enviarlo en casa.
             </p>
           </div>
 
@@ -1733,7 +1774,9 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                 ? 'Guardando…'
                 : compressingPhoto
                   ? 'Preparando foto…'
-                  : 'Guardar ya'}
+                  : effectiveSaveAsDraft
+                    ? 'Guardar borrador'
+                    : 'Guardar ya'}
             </Button>
           </div>
         </form>

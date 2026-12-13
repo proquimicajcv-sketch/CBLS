@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   Loader2,
+  RefreshCw,
   Sparkles,
   WifiOff,
 } from 'lucide-react';
@@ -11,6 +13,7 @@ import type {
   TipoEvidenciaAvistamiento,
 } from '../types/cbls';
 import {
+  OFFLINE_AI_DRAFT_MESSAGE,
   prepareImageDataUrlForAi,
   requestPhotoSpeciesSuggestions,
   type AiSpeciesSuggestionItem,
@@ -22,10 +25,12 @@ interface PhotoSpeciesSuggestPanelProps {
   fotoTemporal?: string | null;
   photoFile?: File | null;
   previewUrl?: string | null;
+  photoUrl?: string | null;
   speciesList: SpeciesRecord[];
   selectedSpeciesId: string;
   appliedAiSpeciesId: string | null;
   scope: 'cbls' | 'externo';
+  explicitTaxonFilter?: string;
   taxonHint?: string;
   regionHint?: string;
   tipoEvidencia?: TipoEvidenciaAvistamiento;
@@ -58,10 +63,12 @@ export const PhotoSpeciesSuggestPanel: React.FC<PhotoSpeciesSuggestPanelProps> =
   fotoTemporal,
   photoFile,
   previewUrl,
+  photoUrl,
   speciesList,
   selectedSpeciesId,
   appliedAiSpeciesId,
   scope,
+  explicitTaxonFilter,
   taxonHint,
   regionHint,
   tipoEvidencia,
@@ -108,9 +115,7 @@ export const PhotoSpeciesSuggestPanel: React.FC<PhotoSpeciesSuggestPanelProps> =
     setGeneralNote(null);
 
     if (isOffline) {
-      setErrorMsg(
-        'Sin conexión a internet: puedes continuar y el registro se guardará offline normalmente.',
-      );
+      setErrorMsg(OFFLINE_AI_DRAFT_MESSAGE);
       return;
     }
 
@@ -120,10 +125,11 @@ export const PhotoSpeciesSuggestPanel: React.FC<PhotoSpeciesSuggestPanelProps> =
         fotoTemporal,
         photoFile,
         previewUrl,
+        photoUrl,
       });
       if (!imageDataUrl) {
         setErrorMsg(
-          'No se pudo preparar la fotografía. Puedes seleccionar la especie manualmente.',
+          'No se pudo preparar la fotografía en formato JPEG. Puedes reintentar o seleccionar la especie manualmente.',
         );
         return;
       }
@@ -132,6 +138,7 @@ export const PhotoSpeciesSuggestPanel: React.FC<PhotoSpeciesSuggestPanelProps> =
         imageDataUrl,
         speciesList,
         scope,
+        explicitTaxonFilter,
         taxonHint,
         regionHint,
         tipoEvidencia,
@@ -143,16 +150,20 @@ export const PhotoSpeciesSuggestPanel: React.FC<PhotoSpeciesSuggestPanelProps> =
         setSuggestions([]);
         setErrorMsg(
           result.error ||
-            'No se pudo sugerir una especie ahora. Puedes continuar normalmente.',
+            'No se pudo obtener una sugerencia en este momento. Puedes reintentar o elegir la especie manualmente.',
         );
         return;
       }
 
       setSuggestions(result.sugerencias ?? []);
       setGeneralNote(result.notaGeneral ?? null);
-    } catch {
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'No se pudo procesar la fotografía para la sugerencia con IA.';
       setErrorMsg(
-        'No se pudo analizar la fotografía. Puedes seleccionar la especie manualmente.',
+        `${msg} Puedes reintentar o guardar el registro como borrador.`,
       );
     } finally {
       setLoading(false);
@@ -195,16 +206,32 @@ export const PhotoSpeciesSuggestPanel: React.FC<PhotoSpeciesSuggestPanelProps> =
       </div>
 
       {isOffline && !errorMsg && (
-        <p className="flex items-center gap-1.5 text-[11px] text-amber-200/90">
-          <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-          Sin conexión: la sugerencia con IA requiere internet, pero tu registro se guardará offline normalmente.
+        <p className="flex items-start gap-1.5 text-[11px] leading-snug text-amber-200/95">
+          <WifiOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+          <span>{OFFLINE_AI_DRAFT_MESSAGE}</span>
         </p>
       )}
 
       {errorMsg && (
-        <p role="status" className="text-[11px] leading-snug text-amber-200/95">
-          {errorMsg}
-        </p>
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/40 bg-amber-950/30 px-2.5 py-2"
+        >
+          <p className="min-w-0 flex-1 text-[11px] leading-snug text-amber-200/95">
+            {errorMsg}
+          </p>
+          {!isOffline && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void handleSuggest()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-400/60 bg-amber-500/20 px-2 py-1 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-500/30 disabled:opacity-50"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Reintentar
+            </button>
+          )}
+        </div>
       )}
 
       {generalNote && (
@@ -246,9 +273,18 @@ export const PhotoSpeciesSuggestPanel: React.FC<PhotoSpeciesSuggestPanelProps> =
                         Confianza {item.confianza}
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] leading-snug text-emerald-100/80">
+                    <p className="mt-1 text-[11px] leading-snug text-emerald-100/85">
                       {item.rasgoClave}
                     </p>
+                    {item.alertaConfusion && item.alertaConfusion.trim() !== '' && (
+                      <p className="mt-1 flex items-start gap-1 text-[10.5px] leading-snug text-amber-200/90">
+                        <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-300" />
+                        <span>
+                          <strong className="font-semibold">Posible confusión:</strong>{' '}
+                          {item.alertaConfusion}
+                        </span>
+                      </p>
+                    )}
                   </div>
 
                   {item.enCatalogo && item.speciesId ? (
