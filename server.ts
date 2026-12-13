@@ -23,7 +23,10 @@ interface PersistedCblsDatabase {
   updatedAt: string;
 }
 
-const PORT = 3000;
+const PORT =
+  process.env.NODE_ENV === 'production'
+    ? Number(process.env.DEFAULT_APP_PORT || process.env.PORT || 3000)
+    : 3000;
 const DATA_DIR = path.join(process.cwd(), '.data');
 const DB_FILE = path.join(DATA_DIR, 'cbls-db.json');
 
@@ -372,7 +375,9 @@ async function startServer() {
 
   // Optional AI Photo Species Identification (server-side Gemini, never exposes API key)
   const aiRateLimitMap = new Map<string, { count: number; resetAt: number }>();
-  app.post('/api/ai/identify-species', async (req: Request, res: Response) => {
+  app.post(
+    ['/api/ai/identify-species', '/api/identify-species'],
+    async (req: Request, res: Response) => {
     try {
       const clientIp =
         (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ||
@@ -458,6 +463,13 @@ async function startServer() {
         res.status(503).json({
           error:
             'No se pudo autorizar el servicio de IA. Revisa la clave en Settings > Secrets o continúa manualmente.',
+        });
+        return;
+      }
+      if (code === 404) {
+        res.status(503).json({
+          error:
+            'Ninguno de los modelos multimodales configurados respondió para esta clave de API. Revisa tu clave en Settings > Secrets o guarda el registro como borrador.',
         });
         return;
       }

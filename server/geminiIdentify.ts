@@ -444,7 +444,7 @@ ${catalogText || '(Catálogo vacío)'}`;
 
   const invokeModel = async (
     modelName: string,
-    thinkingLevel: ThinkingLevel,
+    thinkingLevel?: ThinkingLevel,
   ) =>
     ai.models.generateContent({
       model: modelName,
@@ -462,17 +462,25 @@ ${catalogText || '(Catálogo vacío)'}`;
       config: {
         systemInstruction:
           'Eres un taxónomo y naturalista experto en biodiversidad de Costa Rica y la Cordillera de Talamanca (CBLS). Respondes en español de forma concisa, precisa y cautelosa en JSON estricto.',
-        thinkingConfig: {
-          thinkingLevel,
-        },
+        ...(thinkingLevel
+          ? {
+              thinkingConfig: {
+                thinkingLevel,
+              },
+            }
+          : {}),
         responseMimeType: 'application/json',
         responseSchema: RESPONSE_SCHEMA,
       },
     });
 
-  const modelAttempts: Array<{ model: string; thinking: ThinkingLevel }> = [
+  // Active verified Gemini models first (confirmed 200 OK on AI Studio keys),
+  // with automatic 404/5xx fallback to secondary regional models if needed.
+  const modelAttempts: Array<{ model: string; thinking?: ThinkingLevel }> = [
     { model: 'gemini-3.5-flash-lite', thinking: ThinkingLevel.MINIMAL },
     { model: 'gemini-4-hydrogen', thinking: ThinkingLevel.LOW },
+    { model: 'gemini-2.5-flash' },
+    { model: 'gemini-2.5-flash-lite' },
   ];
 
   let parsed: RawParsedSuggestions | null = null;
@@ -496,7 +504,8 @@ ${catalogText || '(Catálogo vacío)'}`;
         typeof err === 'object' && err !== null && 'status' in err
           ? Number((err as { status?: unknown }).status)
           : 0;
-      // Do not retry on invalid API key (401/403) or malformed client image (400)
+      // Do not retry on invalid API key (401/403) or malformed client image (400);
+      // DO automatically fall back to the next model on 404/429/5xx/network errors.
       if (status === 400 || status === 401 || status === 403) {
         throw err;
       }
