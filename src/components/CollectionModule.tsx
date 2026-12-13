@@ -77,7 +77,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
     EstatusMigratorioCBLS | 'Todos'
   >('Todos');
   const [inventoryScope, setInventoryScope] =
-    useState<ScopeInventarioCBLS>('nacional');
+    useState<ScopeInventarioCBLS>('cbls');
   const [regionFilter, setRegionFilter] = useState<
     RegionBiogeograficaCBLS | 'Todas'
   >('Todas');

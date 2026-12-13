@@ -37,10 +37,12 @@ import type {
 } from '../types/cbls';
 import { etiquetaRegistroExterno } from '../utils/corredoresCr';
 import {
+  AMBITO_REGISTRO_CBLS,
   esEspeciePropiaCBLS,
   normalizarRegionBiogeograficaCBLS,
   REGION_BIOGEOGRAFICA_OPTIONS,
   REGION_CBLS_DEFAULT,
+  resolverAmbitoRegistroCBLS,
   type ScopeInventarioCBLS,
 } from '../utils/biogeographicRegion';
 import {
@@ -267,7 +269,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   const [listQuery, setListQuery] = useState<string>('');
   const [taxonFilter, setTaxonFilter] = useState<TaxonGroup | 'Todos'>('Todos');
   const [inventoryScope, setInventoryScope] =
-    useState<ScopeInventarioCBLS>('nacional');
+    useState<ScopeInventarioCBLS>('cbls');
+  const [includeExternalSightings, setIncludeExternalSightings] =
+    useState<boolean>(false);
   const [regionFilter, setRegionFilter] = useState<
     RegionBiogeograficaCBLS | 'Todas'
   >('Todas');
@@ -312,8 +316,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     [species],
   );
 
-  const filteredListSpecies = useMemo(() => {
-    const q = listQuery.trim().toLowerCase();
+  const scopedListSpecies = useMemo(() => {
     return species.filter((sp) => {
       if (inventoryScope === 'cbls' && !esEspeciePropiaCBLS(sp)) return false;
       if (
@@ -322,6 +325,13 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       ) {
         return false;
       }
+      return true;
+    });
+  }, [species, inventoryScope, regionFilter]);
+
+  const filteredListSpecies = useMemo(() => {
+    const q = listQuery.trim().toLowerCase();
+    return scopedListSpecies.filter((sp) => {
       if (taxonFilter !== 'Todos' && sp.taxon !== taxonFilter) return false;
       if (!speciesMatchesHabitat(sp, habitatFilter)) return false;
       if (!speciesMatchesEncounter(sp, encounterFilter)) return false;
@@ -339,9 +349,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       );
     });
   }, [
-    species,
-    inventoryScope,
-    regionFilter,
+    scopedListSpecies,
     listQuery,
     taxonFilter,
     habitatFilter,
@@ -349,7 +357,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   ]);
 
   const hasQuickGuideFilters =
-    inventoryScope !== 'nacional' ||
+    inventoryScope !== 'cbls' ||
     regionFilter !== 'Todas' ||
     habitatFilter !== 'todos' ||
     encounterFilter !== 'todos' ||
@@ -461,7 +469,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     }
   };
 
-  const speciesSightings = activeSpecies
+  useEffect(() => {
+    setIncludeExternalSightings(false);
+  }, [activeSpecies?.id, modalOpen]);
+
+  const allSpeciesSightings = activeSpecies
     ? sightings
         .filter((o) => o.speciesId === activeSpecies.id)
         .sort((a, b) => {
@@ -470,6 +482,14 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
           return db.localeCompare(da);
         })
     : [];
+  const externalSpeciesSightingsCount = allSpeciesSightings.filter(
+    (o) => resolverAmbitoRegistroCBLS(o) !== AMBITO_REGISTRO_CBLS.CBLS,
+  ).length;
+  const speciesSightings = includeExternalSightings
+    ? allSpeciesSightings
+    : allSpeciesSightings.filter(
+        (o) => resolverAmbitoRegistroCBLS(o) === AMBITO_REGISTRO_CBLS.CBLS,
+      );
   const speciesTotalIndividuals = speciesSightings.reduce(
     (sum, s) => sum + s.individualCount,
     0,
@@ -810,7 +830,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       : 'border border-transparent text-emerald-200/75 hover:text-white'
                   }`}
                 >
-                  Inventario exclusivo CBLS ({cblsOnlySpeciesCount})
+                  Solo CBLS ({cblsOnlySpeciesCount})
                 </button>
                 <button
                   type="button"
@@ -821,7 +841,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       : 'border border-transparent text-emerald-200/75 hover:text-white'
                   }`}
                 >
-                  Inventario nacional CR ({species.length})
+                  Nacional CR ({species.length})
                 </button>
               </div>
 
@@ -875,9 +895,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                   onChange={(e) => setTaxonFilter(e.target.value as TaxonGroup | 'Todos')}
                   className={`${inputClassName} min-h-10 text-xs sm:text-sm`}
                 >
-                  <option value="Todos">Todos los grupos ({species.length})</option>
+                  <option value="Todos">Todos los grupos ({scopedListSpecies.length})</option>
                   {TAXON_GROUPS.map((group) => {
-                    const count = species.filter((s) => s.taxon === group).length;
+                    const count = scopedListSpecies.filter((s) => s.taxon === group).length;
                     return (
                       <option key={group} value={group}>
                         {group === 'Plantas'
@@ -899,14 +919,14 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                 <p className="text-xs font-semibold text-emerald-200">
                   Guía rápida · ¿Qué acabo de ver?{' '}
                   <span className="font-normal text-emerald-300/75">
-                    ({filteredListSpecies.length} de {species.length} especies)
+                    ({filteredListSpecies.length} de {scopedListSpecies.length} especies)
                   </span>
                 </p>
                 {hasQuickGuideFilters && (
                   <button
                     type="button"
                     onClick={() => {
-                      setInventoryScope('nacional');
+                      setInventoryScope('cbls');
                       setRegionFilter('Todas');
                       setListQuery('');
                       setTaxonFilter('Todos');
@@ -1458,20 +1478,59 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
               </div>
             </div>
 
-            {/* Sightings registered for this species (with Admin-only Edit/Delete) */}
-            {speciesSightings.length > 0 && (
+            {/* Sightings registered for this species (default: Solo CBLS, manual toggle for external) */}
+            {allSpeciesSightings.length > 0 && (
               <div className="divide-y divide-border border-t border-border">
                 <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
                   <div>
                     <h3 className="text-sm font-semibold text-foreground">
-                      Avistamientos registrados en campo ({speciesSightings.length})
+                      Avistamientos registrados en campo ({speciesSightings.length}{' '}
+                      {includeExternalSightings ? 'en CR' : 'en CBLS'})
                     </h3>
                     <p className="text-xs text-muted">
                       Total contabilizado: {speciesTotalIndividuals} individuo(s)
+                      {externalSpeciesSightingsCount > 0 && !includeExternalSightings && (
+                        <span className="ml-1.5 text-amber-200/85">
+                          · +{externalSpeciesSightingsCount} fuera del CBLS
+                        </span>
+                      )}
                     </p>
                   </div>
+                  {externalSpeciesSightingsCount > 0 && (
+                    <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs text-emerald-100">
+                      <span className="text-[11px] text-emerald-200/80">
+                        Incluir registros fuera del CBLS
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={includeExternalSightings}
+                        onClick={() => setIncludeExternalSightings((prev) => !prev)}
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
+                          includeExternalSightings
+                            ? 'border-amber-400/70 bg-amber-500/35'
+                            : 'border-emerald-700/70 bg-[#071711]'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full transition-transform ${
+                            includeExternalSightings
+                              ? 'translate-x-4 bg-amber-300'
+                              : 'translate-x-0.5 bg-emerald-400/70'
+                          }`}
+                        />
+                      </button>
+                    </label>
+                  )}
                 </div>
 
+                {speciesSightings.length === 0 ? (
+                  <div className="px-5 py-4 text-xs text-muted">
+                    No hay registros dentro del CBLS para esta especie todavía. Activa{' '}
+                    <strong className="text-amber-200">Incluir registros fuera del CBLS</strong> si
+                    deseas consultar los registros externos ({externalSpeciesSightingsCount}).
+                  </div>
+                ) : (
                 <div className="divide-y divide-border">
                   {speciesSightings.map((si) => {
                     const isVerified = esAvistamientoVerificado(si);
@@ -1625,6 +1684,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     );
                   })}
                 </div>
+                )}
               </div>
             )}
 
