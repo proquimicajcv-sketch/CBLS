@@ -58,7 +58,11 @@ let cachedAiClient: GoogleGenAI | null = null;
 let cachedApiKey: string | null = null;
 
 function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = (
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    ''
+  ).trim();
   if (!apiKey) return null;
   if (!cachedAiClient || cachedApiKey !== apiKey) {
     cachedAiClient = new GoogleGenAI({
@@ -572,3 +576,109 @@ ${catalogText || '(Catálogo vacío)'}`;
 
   return { sugerencias, notaGeneral, modeloUsado: usedModel };
 }
+
+export function normalizeIdentifyRequestBody(
+  rawBody: unknown,
+  fallbackCatalog: IdentifySpeciesRequestInput['catalog'] = [],
+): IdentifySpeciesRequestInput {
+  const body =
+    rawBody && typeof rawBody === 'object'
+      ? (rawBody as Record<string, unknown>)
+      : {};
+
+  const imageDataUrl =
+    typeof body.imageDataUrl === 'string' ? body.imageDataUrl : '';
+  const scope = body.scope === 'externo' ? 'externo' : 'cbls';
+  const explicitTaxonFilter =
+    typeof body.explicitTaxonFilter === 'string'
+      ? body.explicitTaxonFilter.trim().slice(0, 64)
+      : undefined;
+  const taxonHint =
+    typeof body.taxonHint === 'string'
+      ? body.taxonHint.trim().slice(0, 64)
+      : undefined;
+  const regionHint =
+    typeof body.regionHint === 'string'
+      ? body.regionHint.trim().slice(0, 120)
+      : undefined;
+  const tipoEvidencia =
+    typeof body.tipoEvidencia === 'string'
+      ? body.tipoEvidencia.trim().slice(0, 64)
+      : undefined;
+  const elevationM =
+    typeof body.elevationM === 'number' &&
+    Number.isFinite(body.elevationM) &&
+    body.elevationM >= 0 &&
+    body.elevationM <= 6000
+      ? Math.round(body.elevationM)
+      : undefined;
+
+  const catalog = Array.isArray(body.catalog)
+    ? (body.catalog as IdentifySpeciesRequestInput['catalog'])
+    : fallbackCatalog;
+
+  return {
+    imageDataUrl,
+    catalog,
+    scope,
+    explicitTaxonFilter,
+    taxonHint,
+    regionHint,
+    tipoEvidencia,
+    elevationM,
+  };
+}
+
+export function mapIdentifyErrorToHttp(err: unknown): {
+  status: number;
+  error: string;
+} {
+  const e = err as { status?: number; statusCode?: number; message?: string };
+  const code = e?.statusCode || e?.status || 500;
+
+  if (code === 400) {
+    const rawMsg = typeof e?.message === 'string' ? e.message.trim() : '';
+    return {
+      status: 400,
+      error:
+        rawMsg && !rawMsg.startsWith('{')
+          ? rawMsg
+          : 'No se pudo procesar la fotografía (formato no compatible o imagen dañada). Toma o adjunta una foto JPG/PNG e intenta nuevamente.',
+    };
+  }
+  if (code === 401 || code === 403) {
+    return {
+      status: 503,
+      error:
+        'No se pudo autorizar el servicio de IA. Revisa la variable GEMINI_API_KEY en la configuración del servidor (Settings > Secrets) o guarda el registro como borrador.',
+    };
+  }
+  if (code === 404) {
+    return {
+      status: 503,
+      error:
+        'Ninguno de los modelos multimodales configurados respondió para esta clave de API. Revisa GEMINI_API_KEY en el servidor o guarda el registro como borrador.',
+    };
+  }
+  if (code === 429) {
+    return {
+      status: 429,
+      error:
+        'Límite temporal de consultas de IA alcanzado. Puedes elegir la especie manualmente sin perder tu registro.',
+    };
+  }
+  if (code === 503) {
+    return {
+      status: 503,
+      error:
+        e?.message ||
+        'El servicio de sugerencia con IA no está disponible ahora. Puedes continuar manualmente o guardar como borrador.',
+    };
+  }
+  return {
+    status: 502,
+    error:
+      'No se pudo completar la identificación previa por foto. Puedes continuar y guardar tu avistamiento normalmente.',
+  };
+}
+
