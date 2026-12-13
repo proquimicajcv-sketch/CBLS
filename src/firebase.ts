@@ -733,6 +733,25 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
       .trim()
       .slice(0, 64);
   }
+  if (raw.destacadoEnMapa === true) {
+    payload.destacadoEnMapa = true;
+    if (
+      typeof raw.destacadoEnMapaPor === 'string' &&
+      raw.destacadoEnMapaPor.trim()
+    ) {
+      payload.destacadoEnMapaPor = raw.destacadoEnMapaPor.trim().slice(0, 120);
+    }
+    if (
+      typeof raw.fechaDestacadoEnMapa === 'string' &&
+      raw.fechaDestacadoEnMapa.trim()
+    ) {
+      payload.fechaDestacadoEnMapa = raw.fechaDestacadoEnMapa
+        .trim()
+        .slice(0, 64);
+    }
+  } else if (raw.destacadoEnMapa === false) {
+    payload.destacadoEnMapa = false;
+  }
 
   return stripUndefinedAndBinary(payload);
 }

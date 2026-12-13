@@ -199,6 +199,9 @@ service cloud.firestore {
           'fechaOcultacionUbicacion',
           'coordenadasEditadasPor',
           'fechaEdicionCoordenadas',
+          'destacadoEnMapa',
+          'destacadoEnMapaPor',
+          'fechaDestacadoEnMapa',
           'synced',
           'createdAt'
         ])
@@ -237,6 +240,9 @@ service cloud.firestore {
         && (!('radioProteccionKm' in data) || (data.radioProteccionKm is number && data.radioProteccionKm >= 0.5 && data.radioProteccionKm <= 10))
         && (!('latitudAproximada' in data) || (data.latitudAproximada is number && data.latitudAproximada >= -90 && data.latitudAproximada <= 90))
         && (!('longitudAproximada' in data) || (data.longitudAproximada is number && data.longitudAproximada >= -180 && data.longitudAproximada <= 180))
+        && (!('destacadoEnMapa' in data) || data.destacadoEnMapa is bool)
+        && (!('destacadoEnMapaPor' in data) || (data.destacadoEnMapaPor is string && data.destacadoEnMapaPor.size() <= 120))
+        && (!('fechaDestacadoEnMapa' in data) || (data.fechaDestacadoEnMapa is string && data.fechaDestacadoEnMapa.size() <= 64))
         && data.synced is bool
         && data.createdAt is string;
     }

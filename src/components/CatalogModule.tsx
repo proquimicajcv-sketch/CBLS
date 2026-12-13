@@ -766,6 +766,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       <AdminPinModal
         open={adminPinModalOpen}
         allowCoordinator
+        authMode="species_edit"
         brigadistas={brigadistas}
         title={
           pendingAdminAction === 'save'

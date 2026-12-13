@@ -14,7 +14,7 @@ interface AdminPinModalProps {
   actionDescription: string;
   confirmLabel?: string;
   allowCoordinator?: boolean;
-  authMode?: 'admin_only' | 'species_delete' | 'sighting_delete';
+  authMode?: 'admin_only' | 'species_edit' | 'species_delete' | 'sighting_delete';
   currentUser?: UserSession | null;
   brigadistas?: BrigadistaProfile[];
   onSuccess: (verifiedPin: string) => void;
@@ -37,7 +37,7 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const effectiveMode =
-    authMode ?? (allowCoordinator ? 'species_delete' : 'admin_only');
+    authMode ?? (allowCoordinator ? 'species_edit' : 'admin_only');
 
   useEffect(() => {
     if (!open) {
@@ -83,16 +83,19 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
       } else {
         setErrorMessage(
           check.error ||
-            'Código incorrecto. Debes ingresar tu propio código personal.',
+            'Código incorrecto. Solo el código personal del Administrador (Jorge C) autoriza eliminaciones.',
         );
       }
       return;
     }
 
     const isAllowed =
-      effectiveMode === 'species_delete'
-        ? verificarPinAutorizadoEspeciesCBLS(cleaned, brigadistas, 'borrar_especie').ok
-        : isPersonalAdminCode(cleaned);
+      effectiveMode === 'species_edit'
+        ? verificarPinAutorizadoEspeciesCBLS(cleaned, brigadistas, 'editar_especie').ok
+        : effectiveMode === 'species_delete'
+          ? verificarPinAutorizadoEspeciesCBLS(cleaned, brigadistas, 'borrar_especie').ok
+          : isPersonalAdminCode(cleaned) ||
+            verificarPinAutorizadoEspeciesCBLS(cleaned, brigadistas, 'borrar_especie').ok;
 
     if (isAllowed) {
       setErrorMessage(null);
@@ -100,14 +103,12 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
       onSuccess(cleaned);
     } else {
       setErrorMessage(
-        effectiveMode === 'species_delete'
+        effectiveMode === 'species_edit'
           ? 'Código incorrecto. Solo el Administrador o un Coordinador autorizado pueden ejecutar esta acción.'
-          : 'Código incorrecto. Ningún otro código está autorizado para realizar esta acción.',
+          : 'Código incorrecto. Solo el código personal del Administrador (Jorge C) autoriza esta acción.',
       );
     }
   };
-
-  const activeName = currentUser?.observerName?.trim();
 
   return (
     <div
@@ -140,22 +141,16 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <p className="text-xs text-muted leading-relaxed">
             {actionDescription}. Por seguridad,{' '}
-            {effectiveMode === 'sighting_delete'
-              ? `ingresa tu propio código personal${activeName ? ` (${activeName})` : ''} para autorizar esta eliminación.`
-              : `debes ingresar tu código personal de ${
-                  effectiveMode === 'species_delete'
-                    ? 'Administrador o Coordinador'
-                    : 'Administrador'
-                } para autorizar esta acción.`}
+            {effectiveMode === 'species_edit'
+              ? 'debes ingresar tu código personal de Administrador o Coordinador para autorizar esta acción.'
+              : 'debes ingresar el código personal del Administrador (Jorge C) para autorizar esta eliminación.'}
           </p>
 
           <Field
             label={
-              effectiveMode === 'sighting_delete'
-                ? `Tu código personal${activeName ? ` (${activeName})` : ''}`
-                : effectiveMode === 'species_delete'
-                  ? 'Código personal (Admin o Coordinador)'
-                  : 'Código personal de administrador'
+              effectiveMode === 'species_edit'
+                ? 'Código personal (Admin o Coordinador)'
+                : 'Código personal de Administrador (Jorge C)'
             }
             htmlFor="admin-pin-input"
           >

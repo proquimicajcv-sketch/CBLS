@@ -4,11 +4,14 @@ import type {
   UserSession,
 } from '../types/cbls';
 import {
+  esAvistamientoBorradorPendiente,
+  esAvistamientoVerificado,
   ESTADOS_APROBACION_CBLS,
   normalizeBrigadistaKey,
   obtenerPermisosUsuarioCBLS,
   ROLES_CBLS,
 } from './brigadistas';
+import { esAvistamientoExpressIncompletoCBLS } from './expressPhoto';
 
 export const DEFAULT_PROTECTION_RADIUS_KM = 1;
 
@@ -42,12 +45,49 @@ function isApprovedOrAdmin(usuario: UsuarioUbicacionInput): boolean {
   return true;
 }
 
+export function esAutorDeAvistamientoCBLS(
+  usuarioActivo: UsuarioUbicacionInput,
+  sighting: Partial<SightingEntry> | null | undefined,
+): boolean {
+  if (!usuarioActivo || !sighting) return false;
+  const actorKey = normalizeBrigadistaKey(extractUserName(usuarioActivo));
+  const ownerKey = normalizeBrigadistaKey(sighting.observer || '');
+  return Boolean(actorKey && ownerKey && actorKey === ownerKey);
+}
+
 /**
- * Permite editar las coordenadas de cualquier avistamiento a:
- * - Su propio brigadista / observador autor
- * - Curadores Taxonómicos
- * - Coordinador General (ErikS)
- * - Administrador (Jorge C)
+ * Un autor puede modificar su propio avistamiento SOLO mientras está en elaboración /
+ * borrador local sin enviar, en cola offline pendiente o captura Express aún por completar
+ * antes de ser verificado. Una vez enviado y completo (o verificado), no puede alterarlo ni borrarlo.
+ */
+export function esAvistamientoEditablePorAutorCBLS(
+  sighting: Partial<SightingEntry> | null | undefined,
+): boolean {
+  if (!sighting) return false;
+  if (esAvistamientoBorradorPendiente(sighting)) return true;
+  if (esAvistamientoVerificado(sighting)) return false;
+  if (sighting.synced === false) return true;
+  if (esAvistamientoExpressIncompletoCBLS(sighting)) return true;
+  return false;
+}
+
+/**
+ * Permite al propio autor descartar/eliminar ÚNICAMENTE su borrador local ANTES de enviarlo.
+ * Una vez enviado, el autor nunca puede eliminarlo (solo el Administrador Jorge C con su código).
+ */
+export function puedeDescartarBorradorPropioCBLS(
+  usuarioActivo: UsuarioUbicacionInput,
+  sighting: Partial<SightingEntry> | null | undefined,
+): boolean {
+  if (!usuarioActivo || !sighting) return false;
+  if (!esAvistamientoBorradorPendiente(sighting)) return false;
+  return esAutorDeAvistamientoCBLS(usuarioActivo, sighting);
+}
+
+/**
+ * Permite editar las coordenadas de un avistamiento a:
+ * - Curadores Taxonómicos, Delegados de Sector, Coordinador General y Administrador (Jorge C)
+ * - Su propio autor ÚNICAMENTE mientras el registro aún está en borrador / sin enviar / Express incompleto
  */
 export function puedeEditarCoordenadasAvistamientoCBLS(
   usuarioActivo: UsuarioUbicacionInput,
@@ -66,16 +106,16 @@ export function puedeEditarCoordenadasAvistamientoCBLS(
     return true;
   }
 
-  const actorKey = normalizeBrigadistaKey(extractUserName(usuarioActivo));
-  const ownerKey = normalizeBrigadistaKey(sighting.observer || '');
-  return Boolean(actorKey && ownerKey && actorKey === ownerKey);
+  return (
+    esAutorDeAvistamientoCBLS(usuarioActivo, sighting) &&
+    esAvistamientoEditablePorAutorCBLS(sighting)
+  );
 }
 
 /**
- * Permite abrir y editar un avistamiento (borrador local, Express o completo) ÚNICAMENTE a:
- * - Su propio observador / brigadista autor (ej. revisar/completar desde casa antes de enviar)
+ * Permite abrir y editar un avistamiento ÚNICAMENTE a:
  * - Administrador (Jorge C) o Coordinador General (ErikS)
- * Los curadores evalúan y validan registros una vez enviados a Curaduría normal.
+ * - Su propio autor ÚNICAMENTE mientras está en borrador / sin enviar / Express incompleto (antes de quedar enviado y completo)
  */
 export function puedeEditarAvistamientoCBLS(
   usuarioActivo: UsuarioUbicacionInput,
@@ -92,9 +132,10 @@ export function puedeEditarAvistamientoCBLS(
     return true;
   }
 
-  const actorKey = normalizeBrigadistaKey(extractUserName(usuarioActivo));
-  const ownerKey = normalizeBrigadistaKey(sighting.observer || '');
-  return Boolean(actorKey && ownerKey && actorKey === ownerKey);
+  return (
+    esAutorDeAvistamientoCBLS(usuarioActivo, sighting) &&
+    esAvistamientoEditablePorAutorCBLS(sighting)
+  );
 }
 
 /**
@@ -111,6 +152,30 @@ export function puedeReasignarObservadorAvistamientoCBLS(
     permisos.rol === ROLES_CBLS.ADMIN ||
     permisos.rol === ROLES_CBLS.COORDINADOR
   );
+}
+
+/**
+ * Permite marcar o desmarcar un hallazgo como "Mostrar en el mapa (Hallazgo de importancia)"
+ * para que todos lo vean destacado en el Mapa SIG.
+ * Restringido EXCLUSIVAMENTE a Administrador (Jorge C), Coordinadores y Curadores Taxonómicos.
+ */
+export function puedeDestacarHallazgoEnMapaCBLS(
+  usuarioActivo: UsuarioUbicacionInput,
+): boolean {
+  if (!usuarioActivo) return false;
+  if (!isApprovedOrAdmin(usuarioActivo)) return false;
+  const permisos = obtenerPermisosUsuarioCBLS(usuarioActivo);
+  return (
+    permisos.rol === ROLES_CBLS.ADMIN ||
+    permisos.rol === ROLES_CBLS.COORDINADOR ||
+    permisos.rol === ROLES_CBLS.CURADOR
+  );
+}
+
+export function esHallazgoImportanteEnMapaCBLS(
+  sighting: Partial<SightingEntry> | null | undefined,
+): boolean {
+  return sighting?.destacadoEnMapa === true;
 }
 
 /**

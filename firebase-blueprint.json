@@ -209,6 +209,9 @@
         "fechaOcultacionUbicacion": { "type": "string", "maxLength": 64 },
         "coordenadasEditadasPor": { "type": "string", "maxLength": 120 },
         "fechaEdicionCoordenadas": { "type": "string", "maxLength": 64 },
+        "destacadoEnMapa": { "type": "boolean" },
+        "destacadoEnMapaPor": { "type": "string", "maxLength": 120 },
+        "fechaDestacadoEnMapa": { "type": "string", "maxLength": 64 },
         "synced": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 64 }
       },

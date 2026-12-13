@@ -95,7 +95,7 @@ export const PERMISOS_CBLS: Record<RolBrigadista, PermisosRolCBLS> = {
     puedeGestionarRoles: false, // Solo el Admin está por encima del Coordinador
     puedeAgregarEspecies: true,
     puedeEditarEspecies: true,
-    puedeBorrarEspecies: true,
+    puedeBorrarEspecies: false, // Solo el Administrador (Jorge C) puede borrar especies con su código personal
     puedeValidarAvistamientos: true,
     puedeVerPanelAdmin: true,
     participaEnRanking: true,
@@ -894,6 +894,20 @@ export function verificarPinAutorizadoEspeciesCBLS(
     return { ok: true, actorName: 'Jorge C', rol: ROLES_CBLS.ADMIN };
   }
 
+  const adminProfile = brigadistas.find(
+    (u) =>
+      normalizeBrigadistaKey(u.nombre) === 'jorge c' &&
+      u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
+  );
+  if (adminProfile?.pin && adminProfile.pin === cleanPin) {
+    return { ok: true, actorName: adminProfile.nombre, rol: ROLES_CBLS.ADMIN };
+  }
+
+  // Cualquier borrado de especies exige estrictamente el código personal del Administrador (Jorge C)
+  if (accion === 'borrar_especie') {
+    return { ok: false };
+  }
+
   const matched = brigadistas.find(
     (u) =>
       u.pin === cleanPin &&
@@ -905,17 +919,15 @@ export function verificarPinAutorizadoEspeciesCBLS(
   const allowed =
     accion === 'agregar_especie'
       ? permisos.puedeAgregarEspecies
-      : accion === 'editar_especie'
-        ? permisos.puedeEditarEspecies
-        : permisos.puedeBorrarEspecies;
+      : permisos.puedeEditarEspecies;
 
   if (!allowed) return { ok: false };
   return { ok: true, actorName: matched.nombre, rol: permisos.rol };
 }
 
 /**
- * Determina si el usuario activo puede eliminar avistamientos (antes o después de ser aprobados).
- * Restringido exclusivamente a Jorge C (Administrador) y ErikS (Coordinador General).
+ * Determina si el usuario activo puede eliminar avistamientos enviados (pendientes o verificados).
+ * Restringido EXCLUSIVAMENTE a Jorge C (Administrador) con su código personal.
  */
 export function puedeEliminarAvistamientosCBLS(
   usuarioActivo: UsuarioPermisoInput,
@@ -940,18 +952,12 @@ export function puedeEliminarAvistamientosCBLS(
   const key = normalizeBrigadistaKey(nombre);
   const permisos = obtenerPermisosUsuarioCBLS(usuarioActivo);
 
-  if (permisos.rol === ROLES_CBLS.ADMIN || key === 'jorge c') {
-    return true;
-  }
-  if (permisos.rol === ROLES_CBLS.COORDINADOR && key === 'eriks') {
-    return true;
-  }
-  return false;
+  return permisos.rol === ROLES_CBLS.ADMIN || key === 'jorge c';
 }
 
 /**
- * Valida que el PIN ingresado corresponda al código PROPIO del usuario activo autorizado
- * (únicamente Jorge C o ErikS) para eliminar un avistamiento antes o después de validado.
+ * Valida que el PIN ingresado corresponda al código personal del Administrador (Jorge C)
+ * para eliminar cualquier registro enviado (avistamiento, especie o integrante).
  */
 export function verificarCodigoPropioEliminacionAvistamientoCBLS(
   rawPin: string | null | undefined,
@@ -967,7 +973,7 @@ export function verificarCodigoPropioEliminacionAvistamientoCBLS(
     return {
       ok: false,
       error:
-        'Solo Jorge C (Administrador) y ErikS (Coordinador General) pueden eliminar avistamientos.',
+        'Solo el Administrador (Jorge C) con su código personal puede eliminar avistamientos ya enviados.',
     };
   }
 
@@ -975,72 +981,26 @@ export function verificarCodigoPropioEliminacionAvistamientoCBLS(
   if (!cleanPin) {
     return {
       ok: false,
-      error: 'Ingresa tu código personal para confirmar la eliminación.',
+      error: 'Ingresa el código personal de administrador para confirmar la eliminación.',
     };
   }
 
-  const nombre =
-    usuarioActivo && 'nombre' in usuarioActivo && typeof usuarioActivo.nombre === 'string'
-      ? usuarioActivo.nombre
-      : usuarioActivo &&
-          'observerName' in usuarioActivo &&
-          typeof usuarioActivo.observerName === 'string'
-        ? usuarioActivo.observerName
-        : '';
-
-  const key = normalizeBrigadistaKey(nombre);
-  const permisos = obtenerPermisosUsuarioCBLS(usuarioActivo);
-
-  // Jorge C (Administrador): debe usar su propio código personal de administrador
-  if (permisos.rol === ROLES_CBLS.ADMIN || key === 'jorge c') {
-    if (isPersonalAdminCode(cleanPin)) {
-      return { ok: true, actorName: 'Jorge C', rol: ROLES_CBLS.ADMIN };
-    }
-    const adminProfile = brigadistas.find(
-      (u) =>
-        normalizeBrigadistaKey(u.nombre) === 'jorge c' &&
-        u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
-    );
-    if (adminProfile?.pin && adminProfile.pin === cleanPin) {
-      return { ok: true, actorName: adminProfile.nombre, rol: ROLES_CBLS.ADMIN };
-    }
-    return {
-      ok: false,
-      error:
-        'Código incorrecto. Debes ingresar tu propio código personal de Jorge C.',
-    };
+  if (isPersonalAdminCode(cleanPin)) {
+    return { ok: true, actorName: 'Jorge C', rol: ROLES_CBLS.ADMIN };
   }
-
-  // ErikS (Coordinador General): debe usar su propio código personal de ErikS
-  if (key === 'eriks' && permisos.rol === ROLES_CBLS.COORDINADOR) {
-    const erikProfile =
-      brigadistas.find(
-        (u) =>
-          normalizeBrigadistaKey(u.nombre) === 'eriks' &&
-          u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
-      ) ||
-      getInitialBaseBrigadistas().find(
-        (u) => normalizeBrigadistaKey(u.nombre) === 'eriks',
-      );
-    const expectedErikPin = erikProfile?.pin || ERIKS_DEFAULT_PIN;
-    if (cleanPin === expectedErikPin) {
-      return {
-        ok: true,
-        actorName: erikProfile?.nombre || 'ErikS',
-        rol: ROLES_CBLS.COORDINADOR,
-      };
-    }
-    return {
-      ok: false,
-      error:
-        'Código incorrecto. Debes ingresar tu propio código personal de ErikS.',
-    };
+  const adminProfile = brigadistas.find(
+    (u) =>
+      normalizeBrigadistaKey(u.nombre) === 'jorge c' &&
+      u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
+  );
+  if (adminProfile?.pin && adminProfile.pin === cleanPin) {
+    return { ok: true, actorName: adminProfile.nombre, rol: ROLES_CBLS.ADMIN };
   }
 
   return {
     ok: false,
     error:
-      'Solo Jorge C (Administrador) y ErikS (Coordinador General) pueden eliminar avistamientos.',
+      'Código incorrecto. Solo el código personal del Administrador (Jorge C) autoriza eliminaciones.',
   };
 }
 
@@ -1806,7 +1766,7 @@ export function editarPerfilUsuarioCBLS(
 }
 
 /**
- * Determina si el actor (Jorge C Admin, ErikS o cualquier Coordinador) puede eliminar
+ * Determina si el actor (EXCLUSIVAMENTE Jorge C, Administrador) puede eliminar
  * a un integrante del equipo/ranking. Nunca permite eliminar al Admin ni a ningún Coordinador.
  */
 export function puedeEliminarUsuarioCBLS(
@@ -1826,10 +1786,7 @@ export function puedeEliminarUsuarioCBLS(
 ): boolean {
   if (!actorUsuario || !objetivo) return false;
   const permisosActor = obtenerPermisosUsuarioCBLS(actorUsuario);
-  const actorAutorizado =
-    permisosActor.rol === ROLES_CBLS.ADMIN ||
-    permisosActor.rol === ROLES_CBLS.COORDINADOR;
-  if (!actorAutorizado) return false;
+  if (permisosActor.rol !== ROLES_CBLS.ADMIN) return false;
 
   if (objetivo.estadoAprobacion === ESTADOS_APROBACION_CBLS.ELIMINADO) {
     return false;
@@ -1855,7 +1812,7 @@ export function puedeEliminarUsuarioCBLS(
 
 /**
  * Elimina a una persona (brigadista, curador o aliado) del padrón activo y del ranking CBLS.
- * Solo autorizado para el Administrador (Jorge C) o cualquier Coordinador (incluido ErikS).
+ * Restringido EXCLUSIVAMENTE al Administrador (Jorge C) con su código personal.
  * Protege estrictamente al Administrador y a todos los Coordinadores.
  */
 export function eliminarUsuarioCBLS(
@@ -1867,12 +1824,9 @@ export function eliminarUsuarioCBLS(
   eliminado: BrigadistaProfile;
 } {
   const permisosActor = obtenerPermisosUsuarioCBLS(actorUsuario);
-  if (
-    permisosActor.rol !== ROLES_CBLS.ADMIN &&
-    permisosActor.rol !== ROLES_CBLS.COORDINADOR
-  ) {
+  if (permisosActor.rol !== ROLES_CBLS.ADMIN) {
     throw new Error(
-      'Solo el Administrador (Jorge C) o un Coordinador puede eliminar personas del equipo.',
+      'Solo el Administrador (Jorge C) con su código personal puede eliminar personas del equipo.',
     );
   }
 

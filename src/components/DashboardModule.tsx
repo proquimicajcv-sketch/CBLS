@@ -18,6 +18,7 @@ import {
   Shield,
   Sprout,
   Square,
+  Star,
   Trash2,
   UserCheck,
   Users,
@@ -69,7 +70,10 @@ import {
   type FiltroTipoEvidenciaCBLS,
 } from '../utils/evidencia';
 import {
+  esHallazgoImportanteEnMapaCBLS,
   obtenerCoordenadasVisiblesCBLS,
+  puedeDescartarBorradorPropioCBLS,
+  puedeDestacarHallazgoEnMapaCBLS,
   puedeEditarAvistamientoCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
 } from '../utils/locationPrivacy';
@@ -132,8 +136,14 @@ interface DashboardModuleProps {
       estatusMigratorio?: 'residente' | 'migratoria_boreal' | 'de_paso' | 'por_confirmar';
       ocultarUbicacion?: boolean;
       radioProteccionKm?: number;
+      destacarEnMapa?: boolean;
     },
   ) => Promise<{ ok: boolean; error?: string }>;
+  onToggleMapHighlight?: (
+    sighting: SightingEntry,
+    destacado: boolean,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onFocusSightingOnMap?: (sightingId: string) => void;
   unreadNotificationsCount?: number;
   onOpenNotifications?: () => void;
   onOpenEmergencyAlert?: () => void;
@@ -171,6 +181,8 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   onShareSighting,
   onAddSighting,
   onValidateSighting,
+  onToggleMapHighlight,
+  onFocusSightingOnMap,
   unreadNotificationsCount = 0,
   onOpenNotifications,
   onOpenEmergencyAlert,
@@ -184,6 +196,8 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   const canApproveUsers = permisos.puedeAprobarUsuarios && !isCommunityMode;
   const canValidateSightings =
     permisos.puedeValidarAvistamientos && !isCommunityMode;
+  const canHighlightOnMap =
+    !isCommunityMode && puedeDestacarHallazgoEnMapaCBLS(currentUser);
   const isCurrentUserAlly =
     Boolean(currentUser) &&
     (permisos.rol === ROLES_CBLS.ALIADO ||
@@ -210,6 +224,9 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
   >('todos');
   const [showAllSightings, setShowAllSightings] = useState<boolean>(false);
   const [sendingAsIsId, setSendingAsIsId] = useState<string | null>(null);
+  const [togglingHighlightId, setTogglingHighlightId] = useState<string | null>(
+    null,
+  );
 
   const handleQuickSendAsIs = async (obs: SightingEntry) => {
     if (!onSendSightingAsIs || sendingAsIsId) return;
@@ -218,6 +235,16 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
       await onSendSightingAsIs(obs);
     } finally {
       setSendingAsIsId(null);
+    }
+  };
+
+  const handleQuickToggleMapHighlight = async (obs: SightingEntry) => {
+    if (!onToggleMapHighlight || togglingHighlightId) return;
+    setTogglingHighlightId(obs.id);
+    try {
+      await onToggleMapHighlight(obs, !esHallazgoImportanteEnMapaCBLS(obs));
+    } finally {
+      setTogglingHighlightId(null);
     }
   };
 
@@ -1359,6 +1386,14 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     const canEditSighting =
                       !isCommunityMode &&
                       puedeEditarAvistamientoCBLS(currentUser, obs);
+                    const isMapImportant = esHallazgoImportanteEnMapaCBLS(obs);
+                    const canDiscardOwnDraft =
+                      !isCommunityMode &&
+                      isLocalDraft &&
+                      puedeDescartarBorradorPropioCBLS(currentUser, obs);
+                    const canAdminDeleteObs =
+                      !isCommunityMode &&
+                      puedeEliminarAvistamientosCBLS(currentUser);
                     return (
                       <div
                         key={obs.id}
@@ -1389,6 +1424,12 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                             </span>
                           </p>
                           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                            {isMapImportant && (
+                              <span className="inline-flex items-center gap-1 rounded border border-amber-400/70 bg-amber-400/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                                <Star className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
+                                Hallazgo de importancia · En mapa
+                              </span>
+                            )}
                             {draftBadgeLabel && (
                               <span className="inline-flex items-center gap-1 rounded border border-amber-400/55 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
                                 <Zap className="h-2.5 w-2.5 text-amber-300" />
@@ -1510,6 +1551,51 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                           </div>
 
                           <div className="flex flex-wrap items-center justify-end gap-1.5 font-sans">
+                            {isMapImportant && onFocusSightingOnMap && (
+                              <button
+                                type="button"
+                                onClick={() => onFocusSightingOnMap(obs.id)}
+                                title="Ver este hallazgo de importancia en el Mapa SIG"
+                                className="inline-flex items-center gap-1 rounded border border-amber-400/65 bg-amber-500/20 px-2 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
+                              >
+                                <Star className="h-3 w-3 fill-amber-300 text-amber-300" />
+                                Ver en mapa
+                              </button>
+                            )}
+                            {canHighlightOnMap &&
+                              !isLocalDraft &&
+                              onToggleMapHighlight && (
+                                <button
+                                  type="button"
+                                  disabled={togglingHighlightId === obs.id}
+                                  onClick={() =>
+                                    void handleQuickToggleMapHighlight(obs)
+                                  }
+                                  title={
+                                    isMapImportant
+                                      ? 'Quitar de hallazgos destacados en el mapa (solo Admin, Coordinadores y Curadores)'
+                                      : 'Mostrar en el mapa como hallazgo de importancia para que todos lo vean'
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium disabled:opacity-60 ${
+                                    isMapImportant
+                                      ? 'border-amber-400/60 bg-amber-500/20 font-semibold text-amber-100 hover:bg-amber-500/30'
+                                      : 'border-amber-500/35 bg-[#071711] text-amber-200/90 hover:border-amber-400/60 hover:bg-amber-500/15'
+                                  }`}
+                                >
+                                  <Star
+                                    className={`h-3 w-3 ${
+                                      isMapImportant
+                                        ? 'fill-amber-300 text-amber-300'
+                                        : 'text-amber-300'
+                                    }`}
+                                  />
+                                  {togglingHighlightId === obs.id
+                                    ? 'Guardando…'
+                                    : isMapImportant
+                                      ? 'En mapa ★'
+                                      : 'Destacar en mapa'}
+                                </button>
+                              )}
                             <button
                               type="button"
                               onClick={() => onShareSighting(obs, sp ?? null)}
@@ -1567,23 +1653,21 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                                     : 'Editar'}
                               </button>
                             )}
-                            {((isLocalDraft && canEditSighting) ||
-                              puedeEliminarAvistamientosCBLS(currentUser)) &&
-                              !isCommunityMode && (
-                                <button
-                                  type="button"
-                                  onClick={() => void onDeleteSighting(obs.id)}
-                                  title={
-                                    isLocalDraft
-                                      ? 'Descartar borrador local'
-                                      : 'Eliminar avistamiento (requiere tu código personal)'
-                                  }
-                                  className="inline-flex items-center gap-1 rounded border border-coral/35 bg-coral/10 px-2 py-1 text-[11px] font-medium text-coral hover:bg-coral/20"
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                  {isLocalDraft ? 'Descartar' : 'Eliminar'}
-                                </button>
-                              )}
+                            {(canDiscardOwnDraft || canAdminDeleteObs) && (
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteSighting(obs.id)}
+                                title={
+                                  canDiscardOwnDraft
+                                    ? 'Descartar tu borrador local antes de enviarlo'
+                                    : 'Eliminar avistamiento (requiere código personal del Administrador Jorge C)'
+                                }
+                                className="inline-flex items-center gap-1 rounded border border-coral/35 bg-coral/10 px-2 py-1 text-[11px] font-medium text-coral hover:bg-coral/20"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                {canDiscardOwnDraft ? 'Descartar' : 'Eliminar'}
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>

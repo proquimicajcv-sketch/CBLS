@@ -15,6 +15,7 @@ import {
   Search,
   Shield,
   Sparkles,
+  Star,
   Trash2,
   UserCheck,
   X,
@@ -46,6 +47,8 @@ import {
 import { idbGetMediaCapture } from '../utils/indexedDb';
 import {
   DEFAULT_PROTECTION_RADIUS_KM,
+  esHallazgoImportanteEnMapaCBLS,
+  puedeDestacarHallazgoEnMapaCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
   puedeOcultarUbicacionCBLS,
 } from '../utils/locationPrivacy';
@@ -91,7 +94,12 @@ interface CurationModuleProps {
       ocultarUbicacion?: boolean;
       radioProteccionKm?: number;
       estatusMigratorio?: EstatusMigratorioCBLS;
+      destacarEnMapa?: boolean;
     },
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onToggleMapHighlight?: (
+    sighting: SightingEntry,
+    destacado: boolean,
   ) => Promise<{ ok: boolean; error?: string }>;
   onOpenSpeciesDetail: (speciesId: string) => void;
   onEditCoordinates?: (sighting: SightingEntry) => void;
@@ -197,6 +205,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
   brigadistas,
   currentUser,
   onValidateSighting,
+  onToggleMapHighlight,
   onOpenSpeciesDetail,
   onEditCoordinates,
   onDeleteSighting,
@@ -217,6 +226,10 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
     () => puedeOcultarUbicacionCBLS(currentUser),
     [currentUser],
   );
+  const canHighlightOnMap = useMemo(
+    () => puedeDestacarHallazgoEnMapaCBLS(currentUser),
+    [currentUser],
+  );
 
   const [queueFilter, setQueueFilter] = useState<CurationQueueFilter>('pendientes');
   const [evidenciaFilter, setEvidenciaFilter] =
@@ -231,6 +244,9 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
   const [hideLocationBySighting, setHideLocationBySighting] = useState<
     Record<string, boolean>
   >({});
+  const [highlightMapBySighting, setHighlightMapBySighting] = useState<
+    Record<string, boolean>
+  >({});
   const [migratoryBySighting, setMigratoryBySighting] = useState<
     Record<string, EstatusMigratorioCBLS>
   >({});
@@ -238,6 +254,9 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
     Record<string, string>
   >({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [togglingHighlightId, setTogglingHighlightId] = useState<string | null>(
+    null,
+  );
   const [feedback, setFeedback] = useState<{
     tone: 'ok' | 'err';
     text: string;
@@ -294,6 +313,32 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
         text: 'Avistamiento eliminado permanentemente en todos los dispositivos.',
       });
     }
+  };
+
+  const handleToggleMapHighlight = async (sighting: SightingEntry) => {
+    if (!canHighlightOnMap || !onToggleMapHighlight || togglingHighlightId) return;
+    const nextState = !esHallazgoImportanteEnMapaCBLS(sighting);
+    setTogglingHighlightId(sighting.id);
+    setFeedback(null);
+    const res = await onToggleMapHighlight(sighting, nextState);
+    setTogglingHighlightId(null);
+    if (!res.ok) {
+      setFeedback({
+        tone: 'err',
+        text: res.error || 'No se pudo actualizar el destacado en el mapa.',
+      });
+      return;
+    }
+    setHighlightMapBySighting((prev) => ({
+      ...prev,
+      [sighting.id]: nextState,
+    }));
+    setFeedback({
+      tone: 'ok',
+      text: nextState
+        ? '★ Hallazgo destacado en el Mapa SIG: ahora es visible para todos los usuarios.'
+        : 'Se quitó la marca de hallazgo destacado en el Mapa SIG.',
+    });
   };
 
   const speciesMap = useMemo(
@@ -437,6 +482,11 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
       ...prev,
       [sighting.id]: prev[sighting.id] ?? sighting.ubicacionOculta === true,
     }));
+    setHighlightMapBySighting((prev) => ({
+      ...prev,
+      [sighting.id]:
+        prev[sighting.id] ?? esHallazgoImportanteEnMapaCBLS(sighting),
+    }));
     const existingSp = speciesMap.get(sighting.speciesId);
     setMigratoryBySighting((prev) => ({
       ...prev,
@@ -476,6 +526,9 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
     const note = noteBySighting[sighting.id] ?? sighting.notaCurador ?? '';
     const shouldHideLocation =
       hideLocationBySighting[sighting.id] ?? sighting.ubicacionOculta === true;
+    const shouldHighlightOnMap =
+      highlightMapBySighting[sighting.id] ??
+      esHallazgoImportanteEnMapaCBLS(sighting);
 
     const chosenSp = speciesMap.get(chosenSpeciesId);
     const chosenMigratory =
@@ -490,6 +543,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
       ocultarUbicacion: canHideLocation ? shouldHideLocation : undefined,
       radioProteccionKm: DEFAULT_PROTECTION_RADIUS_KM,
       estatusMigratorio: chosenMigratory,
+      destacarEnMapa: canHighlightOnMap ? shouldHighlightOnMap : undefined,
     });
 
     setSavingId(null);
@@ -509,6 +563,9 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
         sighting.photoUrl?.includes('cbls-sightings/'),
     );
     const suffixParts: string[] = [];
+    if (shouldHighlightOnMap && canHighlightOnMap) {
+      suffixParts.push('destacado como hallazgo de importancia en el Mapa SIG');
+    }
     if (shouldHideLocation && canHideLocation) {
       suffixParts.push('ubicación exacta protegida en radio ~1 km');
     }
@@ -888,6 +945,13 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                           Ubicación protegida (~{sighting.radioProteccionKm ?? 1} km)
                         </span>
                       )}
+
+                      {esHallazgoImportanteEnMapaCBLS(sighting) && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/75 bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-bold text-amber-100">
+                          <Star className="h-3 w-3 fill-amber-300 text-amber-300" />
+                          Hallazgo de importancia · En mapa
+                        </span>
+                      )}
                     </div>
 
                     {/* Species heading */}
@@ -1024,12 +1088,46 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                         Descargar foto
                       </Button>
                     )}
+                    {canHighlightOnMap && onToggleMapHighlight && (() => {
+                      const isMapImportant =
+                        esHallazgoImportanteEnMapaCBLS(sighting);
+                      return (
+                        <Button
+                          tone="quiet"
+                          disabled={busy || togglingHighlightId === sighting.id}
+                          onClick={() => void handleToggleMapHighlight(sighting)}
+                          title={
+                            isMapImportant
+                              ? 'Quitar de hallazgos de importancia en el Mapa SIG'
+                              : 'Mostrar en el Mapa SIG como hallazgo de importancia para todos'
+                          }
+                          className={`min-h-9 border text-xs ${
+                            isMapImportant
+                              ? 'border-amber-400/70 bg-amber-500/25 font-semibold text-amber-100 hover:bg-amber-500/35'
+                              : 'border-amber-500/40 bg-[#071711] text-amber-100 hover:border-amber-400/70 hover:bg-amber-500/15'
+                          }`}
+                        >
+                          <Star
+                            className={`h-3.5 w-3.5 ${
+                              isMapImportant
+                                ? 'fill-amber-300 text-amber-300'
+                                : 'text-amber-300'
+                            }`}
+                          />
+                          {togglingHighlightId === sighting.id
+                            ? 'Guardando...'
+                            : isMapImportant
+                              ? 'En mapa ★'
+                              : 'Destacar en mapa'}
+                        </Button>
+                      );
+                    })()}
                     {canDeleteSighting && onDeleteSighting && (
                       <Button
                         tone="coral"
                         disabled={busy}
                         onClick={() => void handleDeleteSighting(sighting)}
-                        title="Eliminar avistamiento con tu código personal"
+                        title="Eliminar avistamiento (requiere código personal del Administrador Jorge C)"
                         className="min-h-9 text-xs"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -1229,6 +1327,34 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                                 </span>
                                 <span className="block text-[11px] leading-relaxed text-amber-100/80">
                                   Muestra a terceros y Comunidad únicamente un área aproximada de 1 km a la redonda para prevenir extracción o daño a especies sensibles.
+                                </span>
+                              </span>
+                            </label>
+                          )}
+
+                          {canHighlightOnMap && (
+                            <label className="mt-2 flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-300/55 bg-amber-400/15 p-3 text-xs">
+                              <input
+                                type="checkbox"
+                                checked={
+                                  highlightMapBySighting[sighting.id] ??
+                                  esHallazgoImportanteEnMapaCBLS(sighting)
+                                }
+                                onChange={(e) =>
+                                  setHighlightMapBySighting((prev) => ({
+                                    ...prev,
+                                    [sighting.id]: e.target.checked,
+                                  }))
+                                }
+                                className="mt-0.5 h-4 w-4 shrink-0 rounded border-amber-300/70 bg-[#05120d] accent-amber-400"
+                              />
+                              <span className="space-y-0.5">
+                                <span className="flex items-center gap-1.5 font-semibold text-amber-100">
+                                  <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" />
+                                  Mostrar en el mapa como hallazgo de importancia (visible para todos)
+                                </span>
+                                <span className="block text-[11px] leading-relaxed text-amber-100/80">
+                                  Resalta este avistamiento con un marcador dorado en el Mapa SIG y la Portada para todos los usuarios. Solo Admin, Coordinadores y Curadores pueden editar esta opción.
                                 </span>
                               </span>
                             </label>

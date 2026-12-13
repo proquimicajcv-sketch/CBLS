@@ -71,6 +71,7 @@ import {
   UNIDENTIFIED_SPECIES_ID,
 } from './utils/expressPhoto';
 import {
+  puedeDescartarBorradorPropioCBLS,
   puedeEditarAvistamientoCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
 } from './utils/locationPrivacy';
@@ -224,18 +225,43 @@ export default function App() {
     localityHint?: string;
   } | null>(null);
 
-  // Exclusive personal admin code gate for deleting any species or sighting
-  const [pendingDelete, setPendingDelete] = useState<{
-    kind: 'species' | 'sighting';
-    id: string;
-    title: string;
-    description: string;
-    confirmLabel: string;
-    resolve: (deleted: boolean) => void;
-  } | null>(null);
+  // Focus a specific highlighted sighting when jumping from Portada to Mapa SIG
+  const [focusMapSightingId, setFocusMapSightingId] = useState<string | null>(
+    null,
+  );
+
+  const handleFocusSightingOnMap = useCallback((sightingId: string) => {
+    setFocusMapSightingId(sightingId);
+    setActiveModule('mapa');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Exclusive personal admin code gate (Jorge C) for ANY permanent deletion
+  const [pendingDelete, setPendingDelete] = useState<
+    | {
+        kind: 'species' | 'sighting';
+        id: string;
+        title: string;
+        description: string;
+        confirmLabel: string;
+        resolve: (deleted: boolean) => void;
+      }
+    | {
+        kind: 'brigadista';
+        id: string;
+        title: string;
+        description: string;
+        confirmLabel: string;
+        resolve: (result: { ok: boolean; error?: string }) => void;
+      }
+    | null
+  >(null);
 
   const requestDeleteSpecies = useCallback(
     (speciesId: string): Promise<boolean> => {
+      if (!puedeEliminarAvistamientosCBLS(store.userSession)) {
+        return Promise.resolve(false);
+      }
       const targetSp = store.species.find((s) => s.id === speciesId);
       const label = targetSp
         ? `${targetSp.commonName} (${targetSp.catalogCode})`
@@ -244,26 +270,30 @@ export default function App() {
         setPendingDelete({
           kind: 'species',
           id: speciesId,
-          title: 'Autorizar Eliminación de Ficha',
+          title: 'Autorizar Eliminación de Ficha (Solo Admin)',
           description: `Vas a eliminar permanentemente la ficha de ${label} y sus avistamientos asociados en todos los dispositivos`,
           confirmLabel: 'Eliminar ficha',
           resolve,
         });
       });
     },
-    [store.species],
+    [store.species, store.userSession],
   );
 
   const requestDeleteSighting = useCallback(
     (sightingId: string): Promise<boolean> => {
       const target = store.sightings.find((s) => s.id === sightingId);
       if (target && esAvistamientoBorradorPendiente(target)) {
-        if (!puedeEditarAvistamientoCBLS(store.userSession, target)) {
+        // Solo el propio autor puede descartar su borrador local ANTES de enviarlo
+        if (puedeDescartarBorradorPropioCBLS(store.userSession, target)) {
+          return store.deleteSighting(sightingId);
+        }
+        // Si no es el autor, únicamente el Admin (Jorge C) con su código personal puede eliminarlo
+        if (!puedeEliminarAvistamientosCBLS(store.userSession)) {
           return Promise.resolve(false);
         }
-        return store.deleteSighting(sightingId);
-      }
-      if (!puedeEliminarAvistamientosCBLS(store.userSession)) {
+      } else if (!puedeEliminarAvistamientosCBLS(store.userSession)) {
+        // Una vez enviado, NADIE excepto el Administrador (Jorge C) con su código personal puede eliminarlo
         return Promise.resolve(false);
       }
       const sp = target
@@ -276,21 +306,52 @@ export default function App() {
         ? `${nombre}${target.observedDate ? ` (${target.observedDate})` : ''}`
         : 'este avistamiento';
       const statusLabel =
-        target && esAvistamientoVerificado(target)
-          ? 'verificado'
-          : 'pendiente de curaduría';
+        target && esAvistamientoBorradorPendiente(target)
+          ? 'borrador local'
+          : target && esAvistamientoVerificado(target)
+            ? 'verificado'
+            : 'pendiente de curaduría';
       return new Promise<boolean>((resolve) => {
         setPendingDelete({
           kind: 'sighting',
           id: sightingId,
-          title: 'Autorizar Eliminación de Avistamiento',
+          title: 'Autorizar Eliminación de Avistamiento (Solo Admin)',
           description: `Vas a eliminar permanentemente el avistamiento (${statusLabel}) de ${label} en todos los dispositivos`,
           confirmLabel: 'Eliminar avistamiento',
           resolve,
         });
       });
     },
-    [store.sightings, store.species, store.userSession],
+    [store, store.sightings, store.species, store.userSession],
+  );
+
+  const requestDeleteBrigadista = useCallback(
+    (usuarioIdOrName: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!puedeEliminarAvistamientosCBLS(store.userSession)) {
+        return Promise.resolve({
+          ok: false,
+          error:
+            'Solo el Administrador (Jorge C) con su código personal puede eliminar cuentas del padrón.',
+        });
+      }
+      const target = store.brigadistas.find(
+        (b) =>
+          b.id === usuarioIdOrName ||
+          b.nombre.toLowerCase() === usuarioIdOrName.trim().toLowerCase(),
+      );
+      const label = target ? target.nombre : usuarioIdOrName;
+      return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        setPendingDelete({
+          kind: 'brigadista',
+          id: usuarioIdOrName,
+          title: 'Autorizar Eliminación de Usuario (Solo Admin)',
+          description: `Vas a eliminar permanentemente a ${label} del padrón de brigadistas en todos los dispositivos`,
+          confirmLabel: 'Eliminar usuario',
+          resolve,
+        });
+      });
+    },
+    [store.brigadistas, store.userSession],
   );
 
   const handleOpenSpeciesDetail = useCallback((speciesId: string) => {
@@ -405,6 +466,7 @@ export default function App() {
         estatusMigratorio?: 'residente' | 'migratoria_boreal' | 'de_paso' | 'por_confirmar';
         ocultarUbicacion?: boolean;
         radioProteccionKm?: number;
+        destacarEnMapa?: boolean;
       },
     ) => {
       const target = store.sightings.find((s) => s.id === sightingId);
@@ -612,7 +674,7 @@ export default function App() {
           onUpdateRole={store.updateBrigadistaRole}
           onAssignCurator={store.assignCuratorRole}
           onUpdateProfile={store.updateBrigadistaProfile}
-          onDeleteBrigadista={store.deleteBrigadista}
+          onDeleteBrigadista={requestDeleteBrigadista}
           onClose={() => setUserSessionModalOpen(false)}
           canCancel={Boolean(store.userSession)}
         />
@@ -1041,6 +1103,10 @@ export default function App() {
               }
               onAddSighting={handleAddSightingWithRankCheck}
               onValidateSighting={handleValidateSightingWithRankCheck}
+              onToggleMapHighlight={(sighting, highlight) =>
+                store.toggleSightingMapHighlight(sighting.id, highlight)
+              }
+              onFocusSightingOnMap={handleFocusSightingOnMap}
             />
           )}
 
@@ -1078,12 +1144,17 @@ export default function App() {
               sightings={store.sightings}
               currentUser={store.userSession}
               communityMode={viewMode === 'comunidad'}
+              focusSightingId={focusMapSightingId}
+              onClearFocusSighting={() => setFocusMapSightingId(null)}
               onOpenSpeciesDetail={handleOpenSpeciesDetail}
               onRegisterAtPoint={handleRegisterAtMapPoint}
               onEditSighting={handleEditSighting}
               onEditCoordinates={handleEditSightingCoordinates}
               onToggleLocationPrivacy={(sighting, hide) =>
                 store.toggleSightingLocationPrivacy(sighting.id, hide)
+              }
+              onToggleMapHighlight={(sighting, highlight) =>
+                store.toggleSightingMapHighlight(sighting.id, highlight)
               }
               onDeleteSighting={requestDeleteSighting}
             />
@@ -1110,7 +1181,7 @@ export default function App() {
               currentUser={store.userSession}
               communityMode={viewMode === 'comunidad'}
               onOpenExpress={() => handleOpenExpressSighting()}
-              onDeleteBrigadista={store.deleteBrigadista}
+              onDeleteBrigadista={requestDeleteBrigadista}
             />
           )}
 
@@ -1123,6 +1194,9 @@ export default function App() {
                 brigadistas={store.brigadistas}
                 currentUser={store.userSession}
                 onValidateSighting={handleValidateSightingWithRankCheck}
+                onToggleMapHighlight={(sighting, highlight) =>
+                  store.toggleSightingMapHighlight(sighting.id, highlight)
+                }
                 onOpenSpeciesDetail={handleOpenSpeciesDetail}
                 onEditCoordinates={handleEditSightingCoordinates}
                 onDeleteSighting={requestDeleteSighting}
@@ -1276,14 +1350,16 @@ export default function App() {
           onStartExpress={() => handleOpenExpressSighting()}
         />
 
-        {/* Global Security Gate: Personal Code Required (Jorge C / ErikS) */}
+        {/* Global Security Gate: Exclusive Personal Admin Code Required (Jorge C) */}
         <AdminPinModal
           open={Boolean(pendingDelete)}
-          allowCoordinator={pendingDelete?.kind === 'species'}
+          allowCoordinator={false}
           authMode={
             pendingDelete?.kind === 'species'
               ? 'species_delete'
-              : 'sighting_delete'
+              : pendingDelete?.kind === 'sighting'
+                ? 'sighting_delete'
+                : 'admin_only'
           }
           currentUser={store.userSession}
           brigadistas={store.brigadistas}
@@ -1297,6 +1373,12 @@ export default function App() {
             const current = pendingDelete;
             setPendingDelete(null);
             if (!current) return;
+            if (current.kind === 'brigadista') {
+              void store
+                .deleteBrigadista(current.id, verifiedPin)
+                .then((res) => current.resolve(res));
+              return;
+            }
             const action =
               current.kind === 'species'
                 ? store.deleteSpecies(current.id, verifiedPin)
@@ -1306,7 +1388,12 @@ export default function App() {
           onClose={() => {
             const current = pendingDelete;
             setPendingDelete(null);
-            current?.resolve(false);
+            if (!current) return;
+            if (current.kind === 'brigadista') {
+              current.resolve({ ok: false, error: 'Eliminación cancelada.' });
+              return;
+            }
+            current.resolve(false);
           }}
         />
         {/* Emergency Alert Modal (SOS with Forced High-Accuracy GPS) */}

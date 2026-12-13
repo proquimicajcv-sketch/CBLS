@@ -311,6 +311,10 @@ export interface SightingEntry {
   fechaOcultacionUbicacion?: string;
   coordenadasEditadasPor?: string;
   fechaEdicionCoordenadas?: string;
+  /** Hallazgo de importancia destacado en el Mapa SIG (visible para todos; editable solo por Admin, Coordinador o Curador) */
+  destacadoEnMapa?: boolean;
+  destacadoEnMapaPor?: string;
+  fechaDestacadoEnMapa?: string;
   synced: boolean;
   createdAt: string;
 }

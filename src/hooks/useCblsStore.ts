@@ -93,6 +93,8 @@ import {
 import {
   calcularCentroAproximado1KmCBLS,
   DEFAULT_PROTECTION_RADIUS_KM,
+  puedeDescartarBorradorPropioCBLS,
+  puedeDestacarHallazgoEnMapaCBLS,
   puedeEditarAvistamientoCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
   puedeOcultarUbicacionCBLS,
@@ -2869,17 +2871,28 @@ export function useCblsStore() {
   const deleteBrigadista = useCallback(
     async (
       usuarioIdOrName: string,
+      overrideAdminCode?: string,
     ): Promise<{ ok: boolean; error?: string }> => {
       const session = userSessionRef.current;
       const permisosActor = obtenerPermisosUsuarioCBLS(session);
-      if (
-        permisosActor.rol !== ROLES_CBLS.ADMIN &&
-        permisosActor.rol !== ROLES_CBLS.COORDINADOR
-      ) {
+      if (permisosActor.rol !== ROLES_CBLS.ADMIN) {
         return {
           ok: false,
           error:
-            'Solo el Administrador (Jorge C) o un Coordinador puede eliminar personas.',
+            'Solo el Administrador (Jorge C) con su código personal puede eliminar personas.',
+        };
+      }
+      const pinCheck = verificarCodigoPropioEliminacionAvistamientoCBLS(
+        overrideAdminCode,
+        session,
+        brigadistasRef.current,
+      );
+      if (!pinCheck.ok) {
+        return {
+          ok: false,
+          error:
+            pinCheck.error ||
+            'Código personal de Administrador requerido para eliminar personas del equipo.',
         };
       }
 
@@ -3167,7 +3180,7 @@ export function useCblsStore() {
       );
       if (!pinCheck.ok) {
         setStorageError(
-          'Código de seguridad inválido. Solo el Administrador (Jorge C) o Coordinador (ErikS) pueden eliminar fichas de especies.',
+          'Código de seguridad inválido. Solo el Administrador (Jorge C) con su código personal puede eliminar fichas de especies.',
         );
         return false;
       }
@@ -3974,6 +3987,9 @@ export function useCblsStore() {
         longitudAproximada: recomputedApprox
           ? recomputedApprox.longitudAproximada
           : existing.longitudAproximada,
+        destacadoEnMapa: existing.destacadoEnMapa,
+        destacadoEnMapaPor: existing.destacadoEnMapaPor,
+        fechaDestacadoEnMapa: existing.fechaDestacadoEnMapa,
         fotoTemporal: nextFotoTemporal,
         fotoNombreArchivo: nextFotoNombreArchivo,
         localPhotoId: nextLocalPhotoId,
@@ -4236,15 +4252,22 @@ export function useCblsStore() {
       const target = sightings.find((s) => s.id === sightingId);
 
       // Unsent local draft (`borrador_pendiente`) only exists in local IndexedDB:
-      // allow its author, Admin, or Coordinador to discard it cleanly without hitting Firestore.
+      // ONLY its author can discard it before sending (or Admin Jorge C with his personal code).
       if (target && esAvistamientoBorradorPendiente(target)) {
-        const canDiscardDraft = puedeEditarAvistamientoCBLS(
+        const isAuthorDiscarding = puedeDescartarBorradorPropioCBLS(
           userSessionRef.current,
           target,
         );
-        if (!canDiscardDraft) {
+        const isAdminAuthorized = overridePin
+          ? verificarCodigoPropioEliminacionAvistamientoCBLS(
+              overridePin,
+              userSessionRef.current,
+              brigadistasRef.current,
+            ).ok
+          : false;
+        if (!isAuthorDiscarding && !isAdminAuthorized) {
           setStorageError(
-            'Solo el autor del borrador, el Coordinador General o un Administrador puede descartar este borrador local.',
+            'Solo el propio autor puede descartar su borrador antes de enviarlo, o el Administrador (Jorge C) con su código personal.',
           );
           return false;
         }
@@ -4275,7 +4298,7 @@ export function useCblsStore() {
       if (!authCheck.ok) {
         setStorageError(
           authCheck.error ||
-            'Código de seguridad inválido. Solo Jorge C (Administrador) y ErikS (Coordinador General) pueden eliminar avistamientos con su propio código.',
+            'Código de seguridad inválido. Una vez enviado, solo el Administrador (Jorge C) con su código personal puede eliminar avistamientos.',
         );
         return false;
       }
@@ -4644,6 +4667,7 @@ export function useCblsStore() {
         ocultarUbicacion?: boolean;
         radioProteccionKm?: number;
         estatusMigratorio?: EstatusMigratorioCBLS;
+        destacarEnMapa?: boolean;
       },
     ): Promise<{ ok: boolean; error?: string }> => {
       const session = userSessionRef.current;
@@ -4722,8 +4746,27 @@ export function useCblsStore() {
         existing.localMediaSummary,
       );
 
+      const canHighlightMap = puedeDestacarHallazgoEnMapaCBLS(session);
+      const nextDestacadoEnMapa =
+        typeof input.destacarEnMapa === 'boolean' && canHighlightMap
+          ? input.destacarEnMapa
+          : existing.destacadoEnMapa === true;
+      const highlightActor = session?.observerName || 'Curaduría CBLS';
+      const highlightIso = new Date().toISOString();
+
       const payload = toFirestoreSightingPayload({
         ...validated,
+        destacadoEnMapa: nextDestacadoEnMapa,
+        destacadoEnMapaPor: nextDestacadoEnMapa
+          ? existing.destacadoEnMapa === true && existing.destacadoEnMapaPor
+            ? existing.destacadoEnMapaPor
+            : highlightActor
+          : undefined,
+        fechaDestacadoEnMapa: nextDestacadoEnMapa
+          ? existing.destacadoEnMapa === true && existing.fechaDestacadoEnMapa
+            ? existing.fechaDestacadoEnMapa
+            : highlightIso
+          : undefined,
         fotoTemporal: undefined,
         fotoNombreArchivo: undefined,
         localPhotoId: undefined,
@@ -5129,6 +5172,135 @@ export function useCblsStore() {
     [sightings, updateSightingCoordinates],
   );
 
+  const toggleSightingMapHighlight = useCallback(
+    async (
+      sightingId: string,
+      destacado: boolean,
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const session = userSessionRef.current;
+      if (!puedeDestacarHallazgoEnMapaCBLS(session)) {
+        return {
+          ok: false,
+          error:
+            'Solo Administradores (Jorge C), Coordinadores o Curadores pueden destacar hallazgos de importancia en el mapa.',
+        };
+      }
+      const existing = sightings.find((s) => s.id === sightingId);
+      if (!existing) {
+        return { ok: false, error: 'No se encontró el avistamiento.' };
+      }
+      if (esAvistamientoBorradorPendiente(existing)) {
+        return {
+          ok: false,
+          error:
+            'Este registro aún es un borrador local sin enviar. Debe enviarse antes de destacarlo en el mapa público.',
+        };
+      }
+
+      const nowIso = new Date().toISOString();
+      const actorName = session?.observerName || 'Curaduría CBLS';
+      const payload = toFirestoreSightingPayload({
+        ...existing,
+        destacadoEnMapa: destacado,
+        destacadoEnMapaPor: destacado ? actorName.slice(0, 120) : undefined,
+        fechaDestacadoEnMapa: destacado ? nowIso : undefined,
+        synced: true,
+      });
+
+      const isOfflineNow = effectiveOffline || !navigator.onLine;
+      const localEntry: SightingEntry = {
+        ...existing,
+        ...payload,
+        destacadoEnMapa: destacado,
+        destacadoEnMapaPor: destacado ? actorName.slice(0, 120) : undefined,
+        fechaDestacadoEnMapa: destacado ? nowIso : undefined,
+        synced: !isOfflineNow,
+      };
+
+      await idbSaveSighting(localEntry).catch(() => undefined);
+      setSightings((prev) => {
+        const next = prev.map((item) =>
+          item.id === sightingId ? localEntry : item,
+        );
+        latestDataRef.current = { ...latestDataRef.current, sightings: next };
+        return next;
+      });
+      setLastSavedIso(nowIso);
+      setStorageError(null);
+
+      const sp = species.find((s) => s.id === existing.speciesId);
+      const targetLabel = sp
+        ? `${sp.commonName} (${sp.catalogCode})`
+        : existing.nombreComun || existing.occurrenceId;
+
+      if (isOfflineNow) {
+        await enqueueOutbox({
+          id: `outbox-si-upd-${sightingId}`,
+          kind: 'sighting_update',
+          entityId: sightingId,
+          payload,
+          createdAt: nowIso,
+          retries: 0,
+        });
+        setStatusMessage(
+          destacado
+            ? 'Hallazgo marcado como importante en mapa (se sincronizará al volver la señal).'
+            : 'Hallazgo retirado de destacados en mapa (se sincronizará al volver la señal).',
+        );
+        return { ok: true };
+      }
+
+      try {
+        await Promise.race([
+          setDoc(doc(db, 'sightings', payload.id), payload),
+          new Promise<never>((_, reject) => {
+            window.setTimeout(
+              () => reject(new Error('Tiempo de espera agotado al sincronizar con la nube.')),
+              10_000,
+            );
+          }),
+        ]);
+        void appendCloudChangeLog(
+          'Editó avistamiento',
+          targetLabel,
+          destacado
+            ? `Marcado como hallazgo de importancia visible en el Mapa SIG por ${actorName}`
+            : `Retirado de hallazgos de importancia en el Mapa SIG por ${actorName}`,
+          actorName,
+        );
+        setStatusMessage(
+          destacado
+            ? `★ Hallazgo de ${targetLabel} destacado en el Mapa SIG para todos los participantes.`
+            : `Hallazgo de ${targetLabel} retirado de destacados en el Mapa SIG.`,
+        );
+        return { ok: true };
+      } catch {
+        const queuedEntry: SightingEntry = { ...localEntry, synced: false };
+        await idbSaveSighting(queuedEntry).catch(() => undefined);
+        setSightings((prev) => {
+          const next = prev.map((item) =>
+            item.id === sightingId ? queuedEntry : item,
+          );
+          latestDataRef.current = { ...latestDataRef.current, sightings: next };
+          return next;
+        });
+        await enqueueOutbox({
+          id: `outbox-si-upd-${sightingId}`,
+          kind: 'sighting_update',
+          entityId: sightingId,
+          payload,
+          createdAt: nowIso,
+          retries: 0,
+        });
+        setStatusMessage(
+          'Cambio de hallazgo destacado guardado localmente y en cola de sincronización.',
+        );
+        return { ok: true };
+      }
+    },
+    [sightings, species, effectiveOffline, enqueueOutbox, appendCloudChangeLog],
+  );
+
   const userPermissions = useMemo(
     () => obtenerPermisosUsuarioCBLS(userSession),
     [userSession],
@@ -5372,6 +5544,7 @@ export function useCblsStore() {
     validateSighting,
     updateSightingCoordinates,
     toggleSightingLocationPrivacy,
+    toggleSightingMapHighlight,
     offlineAutonomousMode,
     effectiveOffline,
     wsConnected,

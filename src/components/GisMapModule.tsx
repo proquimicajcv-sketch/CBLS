@@ -18,6 +18,7 @@ import {
   Plus,
   Satellite,
   Shield,
+  Star,
   Trash2,
   Video,
   Volume2,
@@ -41,6 +42,7 @@ import {
   TAXON_GROUPS,
 } from '../utils/ecology';
 import {
+  esAvistamientoBorradorPendiente,
   esAvistamientoVerificado,
   puedeEliminarAvistamientosCBLS,
 } from '../utils/brigadistas';
@@ -59,7 +61,10 @@ import {
   setPuntoMapaActualCBLS,
 } from '../utils/mapPointSync';
 import {
+  esHallazgoImportanteEnMapaCBLS,
   obtenerCoordenadasVisiblesCBLS,
+  puedeDescartarBorradorPropioCBLS,
+  puedeDestacarHallazgoEnMapaCBLS,
   puedeEditarAvistamientoCBLS,
   puedeEditarCoordenadasAvistamientoCBLS,
   puedeOcultarUbicacionCBLS,
@@ -71,6 +76,8 @@ interface GisMapModuleProps {
   sightings: SightingEntry[];
   currentUser: UserSession | null;
   communityMode?: boolean;
+  focusSightingId?: string | null;
+  onClearFocusSighting?: () => void;
   onOpenSpeciesDetail: (speciesId: string) => void;
   onRegisterAtPoint: (coords: {
     latitude: number;
@@ -85,6 +92,10 @@ interface GisMapModuleProps {
   onToggleLocationPrivacy?: (
     sighting: SightingEntry,
     hide: boolean,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onToggleMapHighlight?: (
+    sighting: SightingEntry,
+    destacado: boolean,
   ) => Promise<{ ok: boolean; error?: string }>;
   onDeleteSighting: (sightingId: string) => Promise<boolean> | void;
 }
@@ -204,6 +215,38 @@ function createProtectedZoneIcon(isSelected: boolean): L.DivIcon {
   });
 }
 
+function createImportantPinIcon(isSelected: boolean): L.DivIcon {
+  const size = isSelected ? 42 : 36;
+  const strokeColor = isSelected ? '#FFFFFF' : '#FEF3C7';
+  return L.divIcon({
+    className: 'cbls-leaflet-pin-important',
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size - 3],
+    popupAnchor: [0, -(size - 6)],
+    html: `<svg width="${size}" height="${size}" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 0 8px rgba(251,191,36,0.85)) drop-shadow(0 2px 5px rgba(0,0,0,0.75)); display:block;">
+      <circle cx="18" cy="14" r="13" fill="rgba(251,191,36,0.22)" stroke="#FBBF24" stroke-width="1.6"/>
+      <path d="M18 3C12.2 3 7.5 7.7 7.5 13.5c0 7.7 10.5 17.5 10.5 17.5s10.5-9.8 10.5-17.5C28.5 7.7 23.8 3 18 3z" fill="#F59E0B" stroke="${strokeColor}" stroke-width="${isSelected ? 2.6 : 2.1}"/>
+      <polygon points="18,7.4 19.7,11.1 23.8,11.6 20.8,14.3 21.6,18.3 18,16.3 14.4,18.3 15.2,14.3 12.2,11.6 16.3,11.1" fill="#FEF9C3" stroke="#78350F" stroke-width="0.7"/>
+    </svg>`,
+  });
+}
+
+function createImportantProtectedZoneIcon(isSelected: boolean): L.DivIcon {
+  const size = isSelected ? 34 : 28;
+  const border = isSelected ? '#FFFFFF' : '#FDE047';
+  return L.divIcon({
+    className: 'cbls-leaflet-protected-important',
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -(size / 2)],
+    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:rgba(180,83,9,0.95);border:2.5px solid ${border};display:flex;align-items:center;justify-content:center;box-shadow:0 0 10px rgba(251,191,36,0.85),0 2px 6px rgba(0,0,0,0.7);">
+      <svg width="${Math.round(size * 0.62)}" height="${Math.round(size * 0.62)}" viewBox="0 0 24 24" fill="#FEF08A" stroke="#78350F" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+      </svg>
+    </div>`,
+  });
+}
+
 function buildLayerGroup(layerType: GisLayerOption): L.LayerGroup {
   if (layerType === 'satellite') {
     return L.layerGroup([
@@ -268,17 +311,21 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
   sightings,
   currentUser,
   communityMode = false,
+  focusSightingId = null,
+  onClearFocusSighting,
   onOpenSpeciesDetail,
   onRegisterAtPoint,
   onEditSighting,
   onEditCoordinates,
   onToggleLocationPrivacy,
+  onToggleMapHighlight,
   onDeleteSighting,
 }) => {
   const [taxonFilter, setTaxonFilter] = useState<TaxonGroup | 'Todos'>('Todos');
   const [scopeFilter, setScopeFilter] = useState<'solo_cbls' | 'todos_cr'>(
     'solo_cbls',
   );
+  const [importantOnly, setImportantOnly] = useState<boolean>(false);
   const [mapType, setMapType] = useState<GisLayerOption>('hybrid');
   const [selectedSightingId, setSelectedSightingId] = useState<string | null>(
     null,
@@ -288,6 +335,9 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
   const [localFieldPhotoUrl, setLocalFieldPhotoUrl] = useState<string | null>(null);
   const [downloadFeedback, setDownloadFeedback] = useState<string | null>(null);
   const [togglingPrivacyId, setTogglingPrivacyId] = useState<string | null>(null);
+  const [togglingHighlightId, setTogglingHighlightId] = useState<string | null>(
+    null,
+  );
 
   const canDownloadFieldPhoto = useMemo(
     () => puedeDescargarFotoTemporalCBLS(currentUser),
@@ -295,6 +345,10 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
   );
   const canProtectLocation = useMemo(
     () => !communityMode && puedeOcultarUbicacionCBLS(currentUser),
+    [communityMode, currentUser],
+  );
+  const canHighlightOnMap = useMemo(
+    () => !communityMode && puedeDestacarHallazgoEnMapaCBLS(currentUser),
     [communityMode, currentUser],
   );
 
@@ -316,21 +370,66 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
   const { delCbls: cblsSightings, externosCr: externalSightings, todos: allNormalizedSightings } =
     useMemo(() => clasificarAvistamientosCBLS(sightings), [sightings]);
 
+  const importantSightings = useMemo(
+    () => allNormalizedSightings.filter((obs) => esHallazgoImportanteEnMapaCBLS(obs)),
+    [allNormalizedSightings],
+  );
+
   const scopedSightings =
     scopeFilter === 'solo_cbls' ? cblsSightings : allNormalizedSightings;
 
   const filteredSightings = useMemo(() => {
-    return scopedSightings.filter((obs) => {
+    const base = importantOnly
+      ? allNormalizedSightings.filter((obs) => esHallazgoImportanteEnMapaCBLS(obs))
+      : scopedSightings;
+    return base.filter((obs) => {
       if (taxonFilter === 'Todos') return true;
       const sp = speciesLookup[obs.speciesId];
       return sp?.taxon === taxonFilter;
     });
-  }, [scopedSightings, speciesLookup, taxonFilter]);
+  }, [
+    importantOnly,
+    allNormalizedSightings,
+    scopedSightings,
+    speciesLookup,
+    taxonFilter,
+  ]);
 
   const activeSighting =
     filteredSightings.find((s) => s.id === selectedSightingId) ??
     filteredSightings[0] ??
     null;
+
+  const handleFocusSighting = useCallback(
+    (obs: SightingEntry) => {
+      if (obs.enCbls === false && scopeFilter === 'solo_cbls') {
+        setScopeFilter('todos_cr');
+      }
+      if (taxonFilter !== 'Todos') {
+        setTaxonFilter('Todos');
+      }
+      setSelectedSightingId(obs.id);
+      const map = mapInstanceRef.current;
+      if (map) {
+        const vis = obtenerCoordenadasVisiblesCBLS(obs, currentUser, communityMode);
+        const targetLat = vis.showBlurredOnly ? vis.approxLat : obs.latitude;
+        const targetLng = vis.showBlurredOnly ? vis.approxLng : obs.longitude;
+        map.flyTo([targetLat, targetLng], vis.showBlurredOnly ? 14 : 16, {
+          duration: 0.75,
+        });
+      }
+    },
+    [communityMode, currentUser, scopeFilter, taxonFilter],
+  );
+
+  useEffect(() => {
+    if (!focusSightingId) return;
+    const target = allNormalizedSightings.find((s) => s.id === focusSightingId);
+    if (target) {
+      handleFocusSighting(target);
+    }
+    onClearFocusSighting?.();
+  }, [focusSightingId, allNormalizedSightings, handleFocusSighting, onClearFocusSighting]);
 
   useEffect(() => {
     let active = true;
@@ -547,6 +646,11 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
           : '#86E5B0';
       const isSelected = selectedSightingId === obs.id;
       const isExternal = obs.enCbls === false;
+      const isImportant = esHallazgoImportanteEnMapaCBLS(obs);
+
+      const importantBadgeHtml = isImportant
+        ? `<div style="display:inline-block;margin-bottom:4px;padding:2px 7px;border-radius:4px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:10px;font-weight:800;letter-spacing:0.02em;">★ HALLAZGO DE IMPORTANCIA</div>`
+        : '';
 
       const externalBadgeHtml = isExternal
         ? `<div style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:10px;font-weight:700;">${escapeHtml(etiquetaRegistroExterno(obs))}</div>`
@@ -562,13 +666,14 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
           radius: vis.radiusMeters,
           color: '#f59e0b',
           fillColor: '#f59e0b',
-          fillOpacity: isSelected ? 0.24 : 0.14,
-          weight: isSelected ? 2.5 : 1.5,
+          fillOpacity: isSelected ? 0.24 : isImportant ? 0.2 : 0.14,
+          weight: isSelected ? 2.5 : isImportant ? 2 : 1.5,
           dashArray: '6 5',
         });
 
         const blurredPopupHtml = `
           <div style="min-width:190px;max-width:250px;font-family:sans-serif;color:#0f172a;line-height:1.35;">
+            ${importantBadgeHtml}
             ${protectedBadgeHtml}
             ${externalBadgeHtml}
             <div style="font-size:13px;font-weight:700;">${escapeHtml(obsLabels.commonName)}</div>
@@ -585,8 +690,11 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
         areaCircle.addTo(markersGroup);
 
         const zoneMarker = L.marker([vis.approxLat, vis.approxLng], {
-          icon: createProtectedZoneIcon(isSelected),
-          title: `${obsLabels.commonName} · Ubicación protegida (~${vis.radiusKm} km)`,
+          icon: isImportant
+            ? createImportantProtectedZoneIcon(isSelected)
+            : createProtectedZoneIcon(isSelected),
+          zIndexOffset: isImportant ? 650 : 0,
+          title: `${isImportant ? '★ Hallazgo de importancia · ' : ''}${obsLabels.commonName} · Ubicación protegida (~${vis.radiusKm} km)`,
         });
         zoneMarker.bindPopup(blurredPopupHtml);
         zoneMarker.on('click', () => {
@@ -614,14 +722,18 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
       }
 
       const marker = L.marker([obs.latitude, obs.longitude], {
-        icon: isExternal
-          ? createExternalPinIcon(isSelected)
-          : createPinIcon(color, isSelected),
-        title: `${obsLabels.commonName} · ${isExternal ? etiquetaRegistroExterno(obs) : obs.locality}`,
+        icon: isImportant
+          ? createImportantPinIcon(isSelected)
+          : isExternal
+            ? createExternalPinIcon(isSelected)
+            : createPinIcon(color, isSelected),
+        zIndexOffset: isImportant ? 650 : isSelected ? 500 : 0,
+        title: `${isImportant ? '★ Hallazgo de importancia · ' : ''}${obsLabels.commonName} · ${isExternal ? etiquetaRegistroExterno(obs) : obs.locality}`,
       });
 
       const popupHtml = `
         <div style="min-width:190px;max-width:250px;font-family:sans-serif;color:#0f172a;line-height:1.35;">
+          ${importantBadgeHtml}
           ${protectedBadgeHtml}
           ${externalBadgeHtml}
           <div style="font-size:13px;font-weight:700;">${escapeHtml(obsLabels.commonName)}</div>
@@ -833,6 +945,27 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
               </button>
             </div>
 
+            {importantSightings.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setImportantOnly((prev) => !prev)}
+                className={`inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold transition-colors ${
+                  importantOnly
+                    ? 'border-amber-300 bg-amber-400 text-[#05100c]'
+                    : 'border-amber-400/55 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25'
+                }`}
+              >
+                <Star
+                  className={`h-3.5 w-3.5 ${
+                    importantOnly
+                      ? 'fill-[#05100c] text-[#05100c]'
+                      : 'fill-amber-300 text-amber-300'
+                  }`}
+                />
+                Hallazgos de importancia ({importantSightings.length})
+              </button>
+            )}
+
             <span className="mr-1 text-xs font-medium text-muted">
               Taxón:
             </span>
@@ -893,6 +1026,58 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
             ))}
           </div>
         </div>
+
+        {/* Public Strip of Important Findings (Visible to Everyone: Brigadistas, Aliados & Comunidad) */}
+        {importantSightings.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 bg-amber-500/10 px-4 py-2.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-200">
+              <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" />
+              Hallazgos de importancia destacados ({importantSightings.length}):
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {importantSightings.map((obs) => {
+                const sp = speciesLookup[obs.speciesId];
+                const labels = obtenerNombreAvistamientoCBLS(obs, sp);
+                const vis = obtenerCoordenadasVisiblesCBLS(
+                  obs,
+                  currentUser,
+                  communityMode,
+                );
+                const isSelected = activeSighting?.id === obs.id;
+                return (
+                  <button
+                    key={obs.id}
+                    type="button"
+                    onClick={() => handleFocusSighting(obs)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      isSelected
+                        ? 'border-amber-300 bg-amber-400 font-bold text-[#05100c]'
+                        : 'border-amber-400/50 bg-[#071711] text-amber-100 hover:border-amber-300 hover:bg-amber-500/20'
+                    }`}
+                  >
+                    <Star
+                      className={`h-3 w-3 ${
+                        isSelected
+                          ? 'fill-[#05100c] text-[#05100c]'
+                          : 'fill-amber-300 text-amber-300'
+                      }`}
+                    />
+                    <span className="max-w-[150px] truncate">
+                      {labels.commonName}
+                    </span>
+                    <span
+                      className={`hidden max-w-[120px] truncate sm:inline ${
+                        isSelected ? 'text-[#05100c]/80' : 'text-amber-200/75'
+                      }`}
+                    >
+                      · {vis.localityLabel}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </Surface>
 
       {/* Main Split: Interactive Leaflet Map + Exact Coordinate Inspector / Selected Sighting */}
@@ -1085,6 +1270,15 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
 
                 <div>
                   <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                    {esHallazgoImportanteEnMapaCBLS(activeSighting) && (
+                      <span className="inline-flex items-center gap-1 rounded border border-amber-400/75 bg-amber-400/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-100">
+                        <Star className="h-3 w-3 fill-amber-300 text-amber-300" />
+                        Hallazgo de importancia en el mapa
+                        {activeSighting.destacadoEnMapaPor
+                          ? ` · ${activeSighting.destacadoEnMapaPor}`
+                          : ''}
+                      </span>
+                    )}
                     {activeSighting.enCbls === false && (
                       <span className="inline-block rounded border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
                         {etiquetaRegistroExterno(activeSighting)}
@@ -1300,8 +1494,58 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                 </div>
 
                 {(canEditActiveCoords ||
-                  (canProtectLocation && Boolean(onToggleLocationPrivacy))) && (
+                  (canProtectLocation && Boolean(onToggleLocationPrivacy)) ||
+                  (canHighlightOnMap &&
+                    !esAvistamientoBorradorPendiente(activeSighting) &&
+                    Boolean(onToggleMapHighlight))) && (
                   <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                    {canHighlightOnMap &&
+                      !esAvistamientoBorradorPendiente(activeSighting) &&
+                      onToggleMapHighlight && (() => {
+                        const isImportant =
+                          esHallazgoImportanteEnMapaCBLS(activeSighting);
+                        return (
+                          <Button
+                            tone="quiet"
+                            disabled={togglingHighlightId === activeSighting.id}
+                            onClick={async () => {
+                              setTogglingHighlightId(activeSighting.id);
+                              const res = await onToggleMapHighlight(
+                                activeSighting,
+                                !isImportant,
+                              );
+                              setTogglingHighlightId(null);
+                              if (!res.ok && res.error) {
+                                setDownloadFeedback(res.error);
+                              } else {
+                                setDownloadFeedback(
+                                  !isImportant
+                                    ? '★ Hallazgo destacado en el mapa: visible para todos los usuarios.'
+                                    : 'Se quitó la marca de hallazgo destacado en el mapa.',
+                                );
+                              }
+                            }}
+                            className={`min-h-9 w-full border text-xs ${
+                              isImportant
+                                ? 'border-amber-400/70 bg-amber-500/25 font-semibold text-amber-100 hover:bg-amber-500/35'
+                                : 'border-amber-500/40 bg-[#071711] text-amber-100 hover:border-amber-400/70 hover:bg-amber-500/15'
+                            }`}
+                          >
+                            <Star
+                              className={`h-3.5 w-3.5 ${
+                                isImportant
+                                  ? 'fill-amber-300 text-amber-300'
+                                  : 'text-amber-300'
+                              }`}
+                            />
+                            {togglingHighlightId === activeSighting.id
+                              ? 'Actualizando...'
+                              : isImportant
+                                ? 'Hallazgo destacado en mapa (Quitar)'
+                                : 'Mostrar en mapa (Hallazgo de importancia)'}
+                          </Button>
+                        );
+                      })()}
                     {canEditActiveCoords && onEditCoordinates && (
                       <Button
                         tone="secondary"
@@ -1355,34 +1599,56 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                   </div>
                 )}
 
-                {!communityMode &&
-                  (puedeEditarAvistamientoCBLS(currentUser, activeSighting) ||
-                    puedeEliminarAvistamientosCBLS(currentUser)) && (
+                {!communityMode && (() => {
+                  const canEditActive = puedeEditarAvistamientoCBLS(
+                    currentUser,
+                    activeSighting,
+                  );
+                  const canDiscardDraft = puedeDescartarBorradorPropioCBLS(
+                    currentUser,
+                    activeSighting,
+                  );
+                  const canAdminDel = puedeEliminarAvistamientosCBLS(currentUser);
+                  if (!canEditActive && !canDiscardDraft && !canAdminDel) {
+                    return null;
+                  }
+                  return (
                     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-                      {puedeEditarAvistamientoCBLS(currentUser, activeSighting) && (
+                      {canEditActive && (
                         <Button
                           tone="secondary"
                           onClick={() => onEditSighting(activeSighting)}
                           className="min-h-9 flex-1 text-xs"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
-                          {esAvistamientoPorCompletarCBLS(activeSighting, activeSpecies)
+                          {esAvistamientoPorCompletarCBLS(
+                            activeSighting,
+                            activeSpecies,
+                          )
                             ? 'Completar / editar'
                             : 'Editar avistamiento'}
                         </Button>
                       )}
-                      {puedeEliminarAvistamientosCBLS(currentUser) && (
+                      {(canDiscardDraft || canAdminDel) && (
                         <Button
                           tone="coral"
                           onClick={() => void onDeleteSighting(activeSighting.id)}
+                          title={
+                            canDiscardDraft
+                              ? 'Descartar tu borrador local antes de enviarlo'
+                              : 'Eliminar avistamiento (requiere código personal del Administrador Jorge C)'
+                          }
                           className="min-h-9 flex-1 text-xs"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                          Eliminar avistamiento
+                          {canDiscardDraft
+                            ? 'Descartar borrador'
+                            : 'Eliminar avistamiento'}
                         </Button>
                       )}
                     </div>
-                  )}
+                  );
+                })()}
               </div>
             </Surface>
             );
