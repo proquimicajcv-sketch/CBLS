@@ -12,6 +12,7 @@ import type {
   SpeciesRecord,
   SyncBatchLog,
 } from './src/types/cbls.ts';
+import { identifySpeciesFromPhoto } from './server/geminiIdentify.ts';
 
 interface PersistedCblsDatabase {
   version: number;
@@ -141,6 +142,14 @@ function sanitizeSightingEntry(raw: SightingEntry): SightingEntry {
     speciesId: String(raw.speciesId),
     individualCount: Math.max(1, Number(raw.individualCount) || 1),
     observationMethod: method,
+    tipoEvidencia: raw.tipoEvidencia,
+    preSugeridaPorIA: raw.preSugeridaPorIA === true ? true : undefined,
+    confianzaSugerenciaIA:
+      raw.confianzaSugerenciaIA === 'Alta' ||
+      raw.confianzaSugerenciaIA === 'Media' ||
+      raw.confianzaSugerenciaIA === 'Baja'
+        ? raw.confianzaSugerenciaIA
+        : undefined,
     sourceDetail:
       typeof raw.sourceDetail === 'string' && raw.sourceDetail.trim()
         ? raw.sourceDetail.trim()
@@ -359,6 +368,111 @@ async function startServer() {
       '';
     res.setHeader('Cache-Control', 'no-store');
     res.json({ apiKey });
+  });
+
+  // Optional AI Photo Species Identification (server-side Gemini, never exposes API key)
+  const aiRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+  app.post('/api/ai/identify-species', async (req: Request, res: Response) => {
+    try {
+      const clientIp =
+        (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ||
+        req.socket.remoteAddress ||
+        'unknown';
+      const now = Date.now();
+      const bucket = aiRateLimitMap.get(clientIp);
+      if (!bucket || now > bucket.resetAt) {
+        aiRateLimitMap.set(clientIp, { count: 1, resetAt: now + 60_000 });
+      } else {
+        bucket.count += 1;
+        if (bucket.count > 20) {
+          res.status(429).json({
+            error:
+              'Demasiadas consultas seguidas. Espera un momento o selecciona la especie manualmente.',
+          });
+          return;
+        }
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl : '';
+      const scope = body.scope === 'externo' ? 'externo' : 'cbls';
+      const taxonHint =
+        typeof body.taxonHint === 'string' ? body.taxonHint.trim().slice(0, 64) : undefined;
+      const regionHint =
+        typeof body.regionHint === 'string' ? body.regionHint.trim().slice(0, 120) : undefined;
+      const tipoEvidencia =
+        typeof body.tipoEvidencia === 'string'
+          ? body.tipoEvidencia.trim().slice(0, 64)
+          : undefined;
+      const elevationM =
+        typeof body.elevationM === 'number' &&
+        Number.isFinite(body.elevationM) &&
+        body.elevationM >= 0 &&
+        body.elevationM <= 6000
+          ? Math.round(body.elevationM)
+          : undefined;
+
+      const catalog = Array.isArray(body.catalog)
+        ? body.catalog
+        : dbState.species.map((sp) => ({
+            id: sp.id,
+            commonName: sp.commonName,
+            scientificName: sp.scientificName,
+            taxon: sp.taxon,
+            regionBiogeografica: sp.regionBiogeografica,
+          }));
+
+      const result = await identifySpeciesFromPhoto({
+        imageDataUrl,
+        catalog,
+        scope,
+        taxonHint,
+        regionHint,
+        tipoEvidencia,
+        elevationM,
+      });
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, ...result });
+    } catch (err: unknown) {
+      const e = err as { status?: number; statusCode?: number; message?: string };
+      const code = e.statusCode || e.status || 500;
+      console.error('Error en POST /api/ai/identify-species:', e.message || err);
+      if (code === 400) {
+        res.status(400).json({
+          error:
+            e.message ||
+            'No se pudo procesar la fotografía. Verifica la imagen o elige la especie manualmente.',
+        });
+        return;
+      }
+      if (code === 403) {
+        res.status(503).json({
+          error:
+            'No se pudo autorizar el servicio de IA. Revisa la clave en Settings > Secrets o continúa manualmente.',
+        });
+        return;
+      }
+      if (code === 429) {
+        res.status(429).json({
+          error:
+            'Límite temporal de consultas de IA alcanzado. Puedes elegir la especie manualmente sin perder tu registro.',
+        });
+        return;
+      }
+      if (code === 503) {
+        res.status(503).json({
+          error:
+            e.message ||
+            'El servicio de sugerencia con IA no está disponible ahora. Puedes continuar manualmente.',
+        });
+        return;
+      }
+      res.status(502).json({
+        error:
+          'No se pudo completar la identificación previa por foto. Puedes continuar y guardar tu avistamiento normalmente.',
+      });
+    }
   });
 
   // Create or update a sample species (Requires Admin PIN 5531)

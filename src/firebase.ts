@@ -452,6 +452,15 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
   ) {
     payload.tipoEvidencia = raw.tipoEvidencia;
   }
+  if (raw.preSugeridaPorIA === true) {
+    payload.preSugeridaPorIA = true;
+    if (
+      raw.confianzaSugerenciaIA &&
+      ['Alta', 'Media', 'Baja'].includes(raw.confianzaSugerenciaIA)
+    ) {
+      payload.confianzaSugerenciaIA = raw.confianzaSugerenciaIA;
+    }
+  }
   if (typeof raw.sourceDetail === 'string' && raw.sourceDetail.trim()) {
     payload.sourceDetail = raw.sourceDetail.trim().slice(0, 300);
   }

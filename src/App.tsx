@@ -1143,6 +1143,7 @@ export default function App() {
           speciesList={store.species}
           initialSpeciesId={expressSpeciesId}
           currentUser={store.userSession}
+          effectiveOffline={store.effectiveOffline}
           onRequestUserSession={() => setUserSessionModalOpen(true)}
           onClose={() => setExpressModalOpen(false)}
           onSave={handleAddSightingWithRankCheck}
@@ -1156,6 +1157,7 @@ export default function App() {
           editingSighting={editingSighting}
           presetCoords={sightingPresetCoords}
           currentUser={store.userSession}
+          effectiveOffline={store.effectiveOffline}
           onRequestUserSession={() => setUserSessionModalOpen(true)}
           onClose={() => {
             setSightingModalOpen(false);

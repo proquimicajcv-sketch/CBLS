@@ -108,6 +108,11 @@
             "Canto / Vocalización"
           ]
         },
+        "preSugeridaPorIA": { "type": "boolean" },
+        "confianzaSugerenciaIA": {
+          "type": "string",
+          "enum": ["Alta", "Media", "Baja"]
+        },
         "sourceDetail": { "type": "string", "maxLength": 300 },
         "vitalStatus": {
           "type": "string",

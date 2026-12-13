@@ -234,6 +234,8 @@ export type TipoEvidenciaAvistamiento =
   | 'Muda / Restos'
   | 'Canto / Vocalización';
 
+export type ConfianzaSugerenciaIA = 'Alta' | 'Media' | 'Baja';
+
 export interface SightingEntry {
   id: string;
   occurrenceId: string;
@@ -241,6 +243,8 @@ export interface SightingEntry {
   individualCount: number;
   observationMethod?: SightingObservationMethod;
   tipoEvidencia?: TipoEvidenciaAvistamiento;
+  preSugeridaPorIA?: boolean;
+  confianzaSugerenciaIA?: ConfianzaSugerenciaIA;
   origen?: 'campo' | 'camara_trampa';
   estacionId?: string;
   sourceDetail?: string;
