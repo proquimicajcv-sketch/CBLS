@@ -752,13 +752,17 @@ async function startServer() {
     try {
       const apiKey = (
         process.env.GEMINI_API_KEY ||
+        process.env.VITE_GEMINI_API_KEY ||
         process.env.GOOGLE_API_KEY ||
+        process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+        process.env.NEXT_PUBLIC_GEMINI_API_KEY ||
+        process.env.API_KEY ||
         ''
       ).trim();
       if (!apiKey) {
         res.status(503).json({
           error:
-            'El servicio de sugerencia por foto requiere GEMINI_API_KEY configurada en el servidor. Puedes seleccionar la especie manualmente o guardar tu registro con normalidad.',
+            'Falta agregar la variable GEMINI_API_KEY en el servidor del despliegue. Puedes seleccionar la especie manualmente o guardar tu registro con normalidad.',
         });
         return;
       }
