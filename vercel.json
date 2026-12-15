@@ -1,0 +1,17 @@
+{
+  "functions": {
+    "api/cbls/suggest-species.ts": {
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/$1"
+    },
+    {
+      "source": "/((?!api/|assets/|img/|species/|sw\\.js|manifest\\.json|version\\.json|favicon|icon\\.svg|pwa-|apple-touch-icon).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

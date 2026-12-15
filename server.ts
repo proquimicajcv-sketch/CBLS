@@ -736,13 +736,29 @@ async function startServer() {
     return client;
   };
 
+  app.options('/api/cbls/suggest-species', (_req: Request, res: Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(204).end();
+  });
+
   app.post('/api/cbls/suggest-species', async (req: Request, res: Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Cache-Control', 'no-store');
     try {
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      const apiKey = (
+        process.env.GEMINI_API_KEY ||
+        process.env.GOOGLE_API_KEY ||
+        ''
+      ).trim();
       if (!apiKey) {
         res.status(503).json({
           error:
-            'El servicio de sugerencia por foto no está disponible en este momento. Puedes seleccionar la especie manualmente o guardar tu registro con normalidad.',
+            'El servicio de sugerencia por foto requiere GEMINI_API_KEY configurada en el servidor. Puedes seleccionar la especie manualmente o guardar tu registro con normalidad.',
         });
         return;
       }

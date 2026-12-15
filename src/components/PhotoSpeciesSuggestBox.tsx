@@ -191,39 +191,87 @@ export const PhotoSpeciesSuggestBox: React.FC<PhotoSpeciesSuggestBoxProps> = ({
         region: sp.regionBiogeografica || '',
       }));
 
-      const response = await fetch('/api/cbls/suggest-species', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          imageBase64: base64Data,
-          mimeType,
-          catalog: compactCatalog,
-          ambito: enCbls ? 'cbls' : 'externo',
-          regionHint: regionHint || undefined,
-          taxonHint: taxonHint || undefined,
-          elevationM:
-            typeof elevationM === 'number' && Number.isFinite(elevationM)
-              ? Math.round(elevationM)
-              : undefined,
-        }),
+      const requestBody = JSON.stringify({
+        imageBase64: base64Data,
+        mimeType,
+        catalog: compactCatalog,
+        ambito: enCbls ? 'cbls' : 'externo',
+        regionHint: regionHint || undefined,
+        taxonHint: taxonHint || undefined,
+        elevationM:
+          typeof elevationM === 'number' && Number.isFinite(elevationM)
+            ? Math.round(elevationM)
+            : undefined,
       });
 
-      const payload = (await response.json().catch(() => ({}))) as {
+      const configuredBase = (
+        (import.meta.env?.VITE_API_BASE_URL as string | undefined) || ''
+      )
+        .trim()
+        .replace(/\/+$/, '');
+      const candidateUrls = configuredBase
+        ? ['/api/cbls/suggest-species', `${configuredBase}/api/cbls/suggest-species`]
+        : ['/api/cbls/suggest-species'];
+
+      let response: Response | null = null;
+      let payload: {
         ok?: boolean;
         candidates?: PhotoSpeciesCandidate[];
         observacion?: string;
         error?: string;
-      };
+      } = {};
 
-      if (!response.ok) {
+      for (const endpointUrl of candidateUrls) {
+        try {
+          const res = await fetch(endpointUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            cache: 'no-store',
+            signal: controller.signal,
+            body: requestBody,
+          });
+          const contentType = (res.headers.get('content-type') || '').toLowerCase();
+          const parsed = contentType.includes('application/json')
+            ? ((await res.json().catch(() => ({}))) as typeof payload)
+            : {};
+
+          response = res;
+          payload = parsed;
+
+          if (res.ok && parsed.ok) {
+            break;
+          }
+          // Retry next configured endpoint only if current route is missing/not JSON
+          if ((res.status === 404 || res.status === 405 || !contentType.includes('application/json')) && endpointUrl !== candidateUrls[candidateUrls.length - 1]) {
+            continue;
+          }
+          break;
+        } catch (fetchErr) {
+          if (fetchErr instanceof DOMException && fetchErr.name === 'AbortError') {
+            throw fetchErr;
+          }
+          if (endpointUrl === candidateUrls[candidateUrls.length - 1]) {
+            throw fetchErr;
+          }
+        }
+      }
+
+      if (!response || !response.ok) {
         setCandidates([]);
-        setErrorMsg(
-          payload.error ||
+        if (payload.error) {
+          setErrorMsg(payload.error);
+        } else if (response && (response.status === 404 || response.status === 405)) {
+          setErrorMsg(
+            'El servicio de sugerencia IA aún no está publicado en este enlace. Actualiza el despliegue del sitio o guarda tu registro manualmente.',
+          );
+        } else {
+          setErrorMsg(
             'No se pudo obtener la sugerencia en este momento. Puedes continuar tu registro normalmente.',
-        );
+          );
+        }
         return;
       }
 
