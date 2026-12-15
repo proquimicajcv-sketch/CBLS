@@ -736,37 +736,116 @@ async function startServer() {
     return client;
   };
 
+  const ENV_GEMINI_PRIORITY = [
+    'GEMINI_API_KEY',
+    'VITE_GEMINI_API_KEY',
+    'GOOGLE_API_KEY',
+    'GOOGLE_GENERATIVE_AI_API_KEY',
+    'NEXT_PUBLIC_GEMINI_API_KEY',
+    'API_KEY',
+  ] as const;
+  const GEMINI_PLACEHOLDERS = new Set([
+    'MY_GEMINI_API_KEY',
+    'YOUR_GEMINI_API_KEY',
+    'YOUR_API_KEY',
+    'TU_CLAVE_AQUI',
+    'REPLACE_ME',
+  ]);
+  const cleanGeminiEnvValue = (raw: string | undefined): string =>
+    (raw || '').trim().replace(/^["']+|["']+$/g, '').trim();
+
+  const resolveExpressGeminiKey = (): {
+    apiKey: string;
+    source: string | null;
+    isPlaceholder: boolean;
+  } => {
+    let placeholderMatch: {
+      apiKey: string;
+      source: string | null;
+      isPlaceholder: boolean;
+    } | null = null;
+    for (const envName of ENV_GEMINI_PRIORITY) {
+      const cleaned = cleanGeminiEnvValue(process.env[envName]);
+      if (!cleaned) continue;
+      if (GEMINI_PLACEHOLDERS.has(cleaned.toUpperCase())) {
+        if (!placeholderMatch) {
+          placeholderMatch = { apiKey: '', source: envName, isPlaceholder: true };
+        }
+        continue;
+      }
+      return { apiKey: cleaned, source: envName, isPlaceholder: false };
+    }
+    const prioritySet = new Set<string>(ENV_GEMINI_PRIORITY);
+    for (const [rawKey, rawVal] of Object.entries(process.env)) {
+      const normKey = rawKey.trim().toUpperCase();
+      if (!prioritySet.has(normKey)) continue;
+      const cleaned = cleanGeminiEnvValue(rawVal);
+      if (!cleaned) continue;
+      if (GEMINI_PLACEHOLDERS.has(cleaned.toUpperCase())) {
+        if (!placeholderMatch) {
+          placeholderMatch = { apiKey: '', source: rawKey.trim(), isPlaceholder: true };
+        }
+        continue;
+      }
+      return { apiKey: cleaned, source: rawKey.trim(), isPlaceholder: false };
+    }
+    return placeholderMatch ?? { apiKey: '', source: null, isPlaceholder: false };
+  };
+
+  const sanitizeGeminiErr = (raw: string, apiKey: string): string => {
+    let msg = raw || '';
+    if (apiKey) msg = msg.split(apiKey).join('[REDACTED]');
+    return msg
+      .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 260);
+  };
+
   app.options('/api/cbls/suggest-species', (_req: Request, res: Response) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Cache-Control', 'no-store');
     res.status(204).end();
   });
 
+  app.get('/api/cbls/suggest-species', (_req: Request, res: Response) => {
+    const keyInfo = resolveExpressGeminiKey();
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      configured: Boolean(keyInfo.apiKey),
+      keySource: keyInfo.source,
+      isPlaceholder: keyInfo.isPlaceholder,
+      runtime: 'node',
+    });
+  });
+
   app.post('/api/cbls/suggest-species', async (req: Request, res: Response) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Cache-Control', 'no-store');
-    try {
-      const apiKey = (
-        process.env.GEMINI_API_KEY ||
-        process.env.VITE_GEMINI_API_KEY ||
-        process.env.GOOGLE_API_KEY ||
-        process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
-        process.env.NEXT_PUBLIC_GEMINI_API_KEY ||
-        process.env.API_KEY ||
-        ''
-      ).trim();
-      if (!apiKey) {
-        res.status(503).json({
-          error:
-            'Falta agregar la variable GEMINI_API_KEY en el servidor del despliegue. Puedes seleccionar la especie manualmente o guardar tu registro con normalidad.',
-        });
-        return;
-      }
 
+    const keyInfo = resolveExpressGeminiKey();
+    if (!keyInfo.apiKey) {
+      res.status(503).json({
+        error: keyInfo.isPlaceholder
+          ? `La variable ${keyInfo.source || 'GEMINI_API_KEY'} contiene un valor de ejemplo. Reemplázala con tu clave real de Gemini en el servidor.`
+          : 'No se detectó GEMINI_API_KEY (ni VITE_GEMINI_API_KEY / GOOGLE_API_KEY) en el servidor. Puedes seleccionar la especie manualmente o guardar tu registro con normalidad.',
+        diagnostic: {
+          configured: false,
+          keySource: keyInfo.source,
+          isPlaceholder: keyInfo.isPlaceholder,
+          runtime: 'node',
+        },
+      });
+      return;
+    }
+
+    try {
       const body = (req.body ?? {}) as {
         imageBase64?: unknown;
         mimeType?: unknown;
@@ -879,7 +958,6 @@ async function startServer() {
         return a.commonName.localeCompare(b.commonName, 'es');
       });
 
-      // Ultra-compact catalog lines (reduces input tokens ~50% for sub-2s responses)
       const catalogLines = prioritizedCatalog
         .map((sp) => {
           const isCblsReg =
@@ -908,7 +986,7 @@ async function startServer() {
         'Máximo 3 candidatos ordenados por probabilidad; si no se distingue fauna/flora/hongos o no está en el catálogo, devuelve candidates:[] y observacion breve.\n' +
         catalogLines;
 
-      const ai = getSharedGeminiClient(apiKey);
+      const ai = getSharedGeminiClient(keyInfo.apiKey);
 
       const responseSchema = {
         type: Type.OBJECT,
@@ -947,66 +1025,109 @@ async function startServer() {
         'Confianza conservadora: Alta solo con rasgos muy nítidos; Media si hay similares; Baja si está borrosa o lejana. ' +
         'rasgoClave: 1 frase breve en español (<=120 caracteres) con rasgo diagnóstico o precaución de confusión.';
 
-      const runFastModel = () =>
-        ai.models.generateContent({
-          model: 'gemini-3.5-flash-lite',
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType,
-                  data: cleanedBase64,
-                },
-              },
-              { text: userPrompt },
-            ],
-          },
-          config: {
-            systemInstruction,
-            responseMimeType: 'application/json',
-            responseSchema,
-          },
-        });
-
-      const runFallbackModel = () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType,
-                  data: cleanedBase64,
-                },
-              },
-              { text: userPrompt },
-            ],
-          },
-          config: {
-            systemInstruction,
-            responseMimeType: 'application/json',
-            responseSchema,
-            thinkingConfig: {
-              thinkingLevel: ThinkingLevel.LOW,
+      const imageContents = {
+        parts: [
+          {
+            inlineData: {
+              mimeType,
+              data: cleanedBase64,
             },
           },
-        });
+          { text: userPrompt },
+        ],
+      };
 
-      let aiResponse;
-      try {
-        aiResponse = await runFastModel();
-      } catch (primaryErr) {
-        const msg =
-          primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
-        const shouldFallback =
-          msg.includes('404') ||
-          msg.includes('NOT_FOUND') ||
-          msg.includes('503') ||
-          msg.includes('UNAVAILABLE');
-        if (!shouldFallback) {
-          throw primaryErr;
+      const modelAttempts: Array<{
+        model: string;
+        run: () => ReturnType<typeof ai.models.generateContent>;
+      }> = [
+        {
+          model: 'gemini-3.5-flash-lite',
+          run: () =>
+            ai.models.generateContent({
+              model: 'gemini-3.5-flash-lite',
+              contents: imageContents,
+              config: {
+                systemInstruction,
+                responseMimeType: 'application/json',
+                responseSchema,
+              },
+            }),
+        },
+        {
+          model: 'gemini-2.5-flash',
+          run: () =>
+            ai.models.generateContent({
+              model: 'gemini-2.5-flash',
+              contents: imageContents,
+              config: {
+                systemInstruction,
+                responseMimeType: 'application/json',
+                responseSchema,
+                thinkingConfig: {
+                  thinkingBudget: 0,
+                },
+              },
+            }),
+        },
+        {
+          model: 'gemini-2.5-flash-lite',
+          run: () =>
+            ai.models.generateContent({
+              model: 'gemini-2.5-flash-lite',
+              contents: imageContents,
+              config: {
+                systemInstruction,
+                responseMimeType: 'application/json',
+                responseSchema,
+              },
+            }),
+        },
+        {
+          model: 'gemini-4-hydrogen',
+          run: () =>
+            ai.models.generateContent({
+              model: 'gemini-4-hydrogen',
+              contents: imageContents,
+              config: {
+                systemInstruction,
+                responseMimeType: 'application/json',
+                responseSchema,
+                thinkingConfig: {
+                  thinkingLevel: ThinkingLevel.LOW,
+                },
+              },
+            }),
+        },
+      ];
+
+      let aiResponse = null;
+      let lastError: unknown = null;
+      for (let i = 0; i < modelAttempts.length; i++) {
+        try {
+          aiResponse = await modelAttempts[i].run();
+          break;
+        } catch (attemptErr) {
+          lastError = attemptErr;
+          const msg =
+            attemptErr instanceof Error ? attemptErr.message : String(attemptErr);
+          const isModelOrAvailabilityError =
+            msg.includes('404') ||
+            msg.includes('NOT_FOUND') ||
+            msg.includes('503') ||
+            msg.includes('504') ||
+            msg.includes('UNAVAILABLE') ||
+            msg.includes('DEADLINE_EXCEEDED') ||
+            msg.includes('not found') ||
+            msg.includes('not supported');
+          if (!isModelOrAvailabilityError || i === modelAttempts.length - 1) {
+            throw attemptErr;
+          }
         }
-        aiResponse = await runFallbackModel();
+      }
+
+      if (!aiResponse) {
+        throw lastError ?? new Error('No se recibió respuesta de Gemini.');
       }
 
       const rawText = (aiResponse.text ?? '{}')
@@ -1108,28 +1229,62 @@ async function startServer() {
       });
     } catch (err) {
       console.error('Error en POST /api/cbls/suggest-species:', err);
-      const errMsg = err instanceof Error ? err.message : String(err);
-      if (errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')) {
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const safeDetail = sanitizeGeminiErr(rawMsg, keyInfo.apiKey);
+
+      if (rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED')) {
         res.status(429).json({
           error:
-            'El servicio de sugerencia está ocupado en este momento. Intenta en unos segundos o guarda tu avistamiento manualmente.',
+            'Se alcanzó el límite temporal de cuota en Gemini (429). Intenta de nuevo en unos momentos o guarda tu avistamiento manualmente.',
+          detail: safeDetail,
+          keySource: keyInfo.source,
         });
         return;
       }
       if (
-        errMsg.includes('401') ||
-        errMsg.includes('403') ||
-        errMsg.includes('API_KEY')
+        rawMsg.includes('401') ||
+        rawMsg.includes('403') ||
+        rawMsg.includes('API_KEY_INVALID') ||
+        rawMsg.includes('PERMISSION_DENIED') ||
+        rawMsg.includes('API key not valid')
       ) {
-        res.status(503).json({
+        res.status(502).json({
+          error: `La clave leída desde ${keyInfo.source || 'el servidor'} fue rechazada por Gemini (401/403). Verifica que esté activa y sin restricciones incompatibles.`,
+          detail: safeDetail,
+          keySource: keyInfo.source,
+        });
+        return;
+      }
+      if (rawMsg.includes('404') || rawMsg.includes('NOT_FOUND')) {
+        res.status(502).json({
           error:
-            'El servicio de sugerencia por foto no está disponible temporalmente. Puedes continuar tu registro normalmente.',
+            'El modelo de Gemini no estuvo disponible para esta clave (404). Puedes seleccionar la especie manualmente.',
+          detail: safeDetail,
+          keySource: keyInfo.source,
+        });
+        return;
+      }
+      if (
+        rawMsg.includes('504') ||
+        rawMsg.includes('DEADLINE_EXCEEDED') ||
+        rawMsg.includes('AbortError') ||
+        rawMsg.includes('Timeout') ||
+        rawMsg.includes('ETIMEDOUT') ||
+        rawMsg.includes('fetch failed')
+      ) {
+        res.status(504).json({
+          error:
+            'Error de red o tiempo de espera agotado al consultar Gemini desde el servidor. Intenta nuevamente o guarda el registro.',
+          detail: safeDetail,
+          keySource: keyInfo.source,
         });
         return;
       }
       res.status(500).json({
         error:
-          'No se pudo analizar la fotografía en este momento. Puedes seleccionar la especie manualmente o guardar el registro.',
+          'Error al consultar Gemini para analizar la fotografía. Puedes seleccionar la especie manualmente o guardar el registro.',
+        detail: safeDetail,
+        keySource: keyInfo.source,
       });
     }
   });

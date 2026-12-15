@@ -1,4 +1,4 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v48';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v49';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
 const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
 

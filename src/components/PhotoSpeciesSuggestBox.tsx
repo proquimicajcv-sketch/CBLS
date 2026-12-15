@@ -127,6 +127,7 @@ export const PhotoSpeciesSuggestBox: React.FC<PhotoSpeciesSuggestBoxProps> = ({
   const [candidates, setCandidates] = useState<PhotoSpeciesCandidate[]>([]);
   const [observacion, setObservacion] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const photoSignature = `${Boolean(hasPhoto)}|${fotoTemporal?.slice(0, 64) || ''}|${photoFile?.name || ''}|${photoFile?.size || 0}|${existingPhotoUrl || ''}`;
@@ -138,6 +139,7 @@ export const PhotoSpeciesSuggestBox: React.FC<PhotoSpeciesSuggestBoxProps> = ({
     setCandidates([]);
     setObservacion(null);
     setErrorMsg(null);
+    setErrorDetail(null);
   }, [photoSignature]);
 
   useEffect(() => {
@@ -153,6 +155,7 @@ export const PhotoSpeciesSuggestBox: React.FC<PhotoSpeciesSuggestBoxProps> = ({
 
     setLoading(true);
     setErrorMsg(null);
+    setErrorDetail(null);
     setObservacion(null);
 
     abortRef.current?.abort();
@@ -219,6 +222,7 @@ export const PhotoSpeciesSuggestBox: React.FC<PhotoSpeciesSuggestBoxProps> = ({
         candidates?: PhotoSpeciesCandidate[];
         observacion?: string;
         error?: string;
+        detail?: string;
       } = {};
 
       for (const endpointUrl of candidateUrls) {
@@ -261,6 +265,11 @@ export const PhotoSpeciesSuggestBox: React.FC<PhotoSpeciesSuggestBoxProps> = ({
 
       if (!response || !response.ok) {
         setCandidates([]);
+        setErrorDetail(
+          typeof payload.detail === 'string' && payload.detail.trim()
+            ? payload.detail.trim()
+            : null,
+        );
         if (payload.error) {
           setErrorMsg(payload.error);
         } else if (response && (response.status === 404 || response.status === 405)) {
@@ -269,7 +278,7 @@ export const PhotoSpeciesSuggestBox: React.FC<PhotoSpeciesSuggestBoxProps> = ({
           );
         } else {
           setErrorMsg(
-            'No se pudo obtener la sugerencia en este momento. Puedes continuar tu registro normalmente.',
+            `No se pudo obtener la sugerencia (HTTP ${response?.status ?? 'sin respuesta'}). Puedes continuar tu registro normalmente.`,
           );
         }
         return;
@@ -344,12 +353,17 @@ export const PhotoSpeciesSuggestBox: React.FC<PhotoSpeciesSuggestBoxProps> = ({
       </div>
 
       {errorMsg && (
-        <p
+        <div
           role="status"
-          className="rounded-lg border border-amber-400/40 bg-amber-950/25 px-2.5 py-1.5 text-[11px] leading-snug text-amber-100/90"
+          className="space-y-1 rounded-lg border border-amber-400/40 bg-amber-950/25 px-2.5 py-1.5 text-[11px] leading-snug text-amber-100/90"
         >
-          {errorMsg}
-        </p>
+          <p>{errorMsg}</p>
+          {errorDetail && (
+            <p className="break-words font-mono text-[10px] text-amber-200/75">
+              Detalle: {errorDetail}
+            </p>
+          )}
+        </div>
       )}
 
       {observacion && candidates.length === 0 && !errorMsg && (
