@@ -933,6 +933,16 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                         </span>
                       )}
 
+                      {sighting.preSugeridaPorIA === true && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/45 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-200">
+                          <Sparkles className="h-3 w-3 text-cyan-300" />
+                          Pre-sugerida por IA
+                          {sighting.confianzaSugerenciaIA
+                            ? ` · Confianza ${sighting.confianzaSugerenciaIA}`
+                            : ''}
+                        </span>
+                      )}
+
                       {isAliado && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-teal-400/45 bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-200">
                           Aliado Comunitario

@@ -70,6 +70,10 @@ import {
   normalizarEstatusMigratorioCBLS,
 } from '../utils/migratoryStatus';
 import { Button, inputClassName } from './ui';
+import {
+  PhotoSpeciesSuggestBox,
+  type PhotoSpeciesCandidate,
+} from './PhotoSpeciesSuggestBox';
 
 interface ExpressSightingModalProps {
   open: boolean;
@@ -176,6 +180,10 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   const [fotoTemporal, setFotoTemporal] = useState<string | null>(null);
   const [fotoNombreArchivo, setFotoNombreArchivo] = useState<string | null>(null);
   const [compressingPhoto, setCompressingPhoto] = useState<boolean>(false);
+  const [aiSuggestedApplied, setAiSuggestedApplied] = useState<{
+    speciesId: string;
+    confianza: 'Alta' | 'Media' | 'Baja';
+  } | null>(null);
 
   // Quick video (max 15 MB)
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -377,6 +385,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     setFotoTemporal(null);
     setFotoNombreArchivo(null);
     setCompressingPhoto(false);
+    setAiSuggestedApplied(null);
     setVideoFile(null);
     setVideoPreviewUrl(null);
     setAudioBlob(null);
@@ -672,6 +681,11 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
         ? ''
         : sitioExterno.trim() || detectedPlaceName || '';
 
+      const appliedAiMatches =
+        !sinEspecieConcreta &&
+        aiSuggestedApplied !== null &&
+        aiSuggestedApplied.speciesId === selectedSpeciesId;
+
       await onSave(
         {
           ...expressFields,
@@ -695,13 +709,18 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
           requiereCuraduria:
             sinEspecieConcreta ||
             rangeAlert.fueraDeRangoCbls ||
+            appliedAiMatches ||
             undefined,
+          preSugeridaPorIA: appliedAiMatches ? true : undefined,
+          confianzaSugerenciaIA: appliedAiMatches
+            ? aiSuggestedApplied.confianza
+            : undefined,
           corredorNombre: resolvedCorredor,
           sitioExterno: resolvedSitioExterno || undefined,
           canton: enCbls ? canton : undefined,
           gpsAccuracyM,
           idCertainty:
-            sinEspecieConcreta || rangeAlert.fueraDeRangoCbls
+            sinEspecieConcreta || rangeAlert.fueraDeRangoCbls || appliedAiMatches
               ? 'Requiere revisión curatorial'
               : 'Confirmada en campo',
           observedDate,
@@ -1373,6 +1392,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                             setFotoTemporal(null);
                             setFotoNombreArchivo(null);
                             setCompressingPhoto(false);
+                            setAiSuggestedApplied(null);
                           }}
                           className="absolute right-0.5 top-0.5 rounded-full bg-black/75 p-0.5 text-white"
                         >
@@ -1390,6 +1410,41 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                         </p>
                       </div>
                     </div>
+                  )}
+
+                  {photoPreviewUrl && (
+                    <PhotoSpeciesSuggestBox
+                      hasPhoto={Boolean(photoPreviewUrl && (photoFile || fotoTemporal))}
+                      fotoTemporal={fotoTemporal}
+                      photoFile={photoFile}
+                      compressingPhoto={compressingPhoto}
+                      isOffline={isOfflineNow}
+                      speciesList={speciesList}
+                      enCbls={enCbls}
+                      taxonHint={selectedSpecies?.taxon}
+                      elevationM={elevationM}
+                      appliedSpeciesId={
+                        !unknownMode && aiSuggestedApplied?.speciesId === selectedSpeciesId
+                          ? selectedSpeciesId
+                          : null
+                      }
+                      onApplySuggestion={(cand: PhotoSpeciesCandidate) => {
+                        setSelectedSpeciesId(cand.speciesId);
+                        setUnknownMode(false);
+                        setAiSuggestedApplied({
+                          speciesId: cand.speciesId,
+                          confianza: cand.confianza,
+                        });
+                        const matchedSp = speciesList.find((s) => s.id === cand.speciesId);
+                        if (matchedSp && !userEditedMigratoryRef.current) {
+                          setEstatusMigratorio(
+                            normalizarEstatusMigratorioCBLS(
+                              matchedSp.estatusMigratorio,
+                            ),
+                          );
+                        }
+                      }}
+                    />
                   )}
 
                   {videoPreviewUrl && videoFile && (
@@ -1458,6 +1513,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                       const next = !prev;
                       if (next) {
                         setSelectedSpeciesId('');
+                        setAiSuggestedApplied(null);
                       }
                       return next;
                     });
@@ -1541,6 +1597,9 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                           onClick={() => {
                             setSelectedSpeciesId(sp.id);
                             setUnknownMode(false);
+                            setAiSuggestedApplied((prev) =>
+                              prev?.speciesId === sp.id ? prev : null,
+                            );
                             if (!userEditedMigratoryRef.current) {
                               setEstatusMigratorio(
                                 normalizarEstatusMigratorioCBLS(

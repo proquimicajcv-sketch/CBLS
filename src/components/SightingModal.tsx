@@ -104,6 +104,10 @@ import {
   Surface,
   textareaClassName,
 } from './ui';
+import {
+  PhotoSpeciesSuggestBox,
+  type PhotoSpeciesCandidate,
+} from './PhotoSpeciesSuggestBox';
 
 interface SightingModalProps {
   open: boolean;
@@ -259,6 +263,10 @@ export const SightingModal: React.FC<SightingModalProps> = ({
   const [fotoTemporal, setFotoTemporal] = useState<string | null>(null);
   const [fotoNombreArchivo, setFotoNombreArchivo] = useState<string | null>(null);
   const [compressingPhoto, setCompressingPhoto] = useState<boolean>(false);
+  const [aiSuggestedApplied, setAiSuggestedApplied] = useState<{
+    speciesId: string;
+    confianza: 'Alta' | 'Media' | 'Baja';
+  } | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveAsDraft, setSaveAsDraft] = useState<boolean>(false);
@@ -447,6 +455,14 @@ export const SightingModal: React.FC<SightingModalProps> = ({
     setFotoTemporal(editingSighting?.fotoTemporal || null);
     setFotoNombreArchivo(editingSighting?.fotoNombreArchivo || null);
     setCompressingPhoto(false);
+    setAiSuggestedApplied(
+      editingSighting?.preSugeridaPorIA && editingSighting.speciesId
+        ? {
+            speciesId: editingSighting.speciesId,
+            confianza: editingSighting.confianzaSugerenciaIA || 'Media',
+          }
+        : null,
+    );
     setSaving(false);
     setSpeciesSearch('');
     setMediaError(null);
@@ -1301,6 +1317,11 @@ export const SightingModal: React.FC<SightingModalProps> = ({
             ? 'Observación directa en campo'
             : rawMicrohabitat;
 
+      const appliedAiMatches =
+        !effectiveIsPorIdentificar &&
+        aiSuggestedApplied !== null &&
+        aiSuggestedApplied.speciesId === effectiveSpeciesId;
+
       const saveResult = await onSave(
         {
           speciesId: effectiveSpeciesId,
@@ -1335,7 +1356,12 @@ export const SightingModal: React.FC<SightingModalProps> = ({
           requiereCuraduria:
             effectiveIsPorIdentificar ||
             rangeAlert.fueraDeRangoCbls ||
+            appliedAiMatches ||
             undefined,
+          preSugeridaPorIA: appliedAiMatches ? true : undefined,
+          confianzaSugerenciaIA: appliedAiMatches
+            ? aiSuggestedApplied.confianza
+            : undefined,
           corredorNombre: resolvedCorredor,
           sitioExterno: resolvedSitioExterno || undefined,
           canton: enCbls ? canton : undefined,
@@ -1562,6 +1588,9 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                 onChange={(e) => {
                   const nextId = e.target.value;
                   setSpeciesId(nextId);
+                  setAiSuggestedApplied((prev) =>
+                    prev?.speciesId === nextId ? prev : null,
+                  );
                   const nextSp = speciesList.find((s) => s.id === nextId);
                   if (nextSp && !userEditedMigratoryRef.current) {
                     setEstatusMigratorio(
@@ -2397,6 +2426,7 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                         setFotoTemporal(null);
                         setFotoNombreArchivo(null);
                         setCompressingPhoto(false);
+                        setAiSuggestedApplied(null);
                         if (existingLocalPhotoPreview || editingSighting?.fotoTemporal) {
                           setRemoveExistingPhoto(true);
                         }
@@ -2490,6 +2520,55 @@ export const SightingModal: React.FC<SightingModalProps> = ({
                     </div>
                   )
                 )}
+
+                <PhotoSpeciesSuggestBox
+                  hasPhoto={Boolean(
+                    (photoPreviewUrl && photoFile) ||
+                      (!removeExistingPhoto &&
+                        (existingLocalPhotoPreview || fotoTemporal)),
+                  )}
+                  fotoTemporal={removeExistingPhoto ? null : fotoTemporal}
+                  photoFile={photoFile}
+                  existingPhotoUrl={
+                    removeExistingPhoto
+                      ? null
+                      : existingLocalPhotoPreview || editingSighting?.fotoTemporal || null
+                  }
+                  compressingPhoto={compressingPhoto}
+                  isOffline={isOfflineNow}
+                  speciesList={speciesList}
+                  enCbls={enCbls}
+                  regionHint={regionBiogeografica}
+                  taxonHint={selectedSpecies?.taxon}
+                  elevationM={elevationM}
+                  appliedSpeciesId={
+                    aiSuggestedApplied?.speciesId === speciesId ? speciesId : null
+                  }
+                  onApplySuggestion={(cand: PhotoSpeciesCandidate) => {
+                    setSpeciesId(cand.speciesId);
+                    setSpeciesSearch('');
+                    setAiSuggestedApplied({
+                      speciesId: cand.speciesId,
+                      confianza: cand.confianza,
+                    });
+                    setIdCertainty('Requiere revisión curatorial');
+                    const matchedSp = speciesList.find((s) => s.id === cand.speciesId);
+                    if (matchedSp && !userEditedMigratoryRef.current) {
+                      setEstatusMigratorio(
+                        normalizarEstatusMigratorioCBLS(
+                          matchedSp.estatusMigratorio,
+                        ),
+                      );
+                    }
+                    if (matchedSp && !userEditedRegionRef.current) {
+                      setRegionBiogeografica(
+                        normalizarRegionBiogeograficaCBLS(
+                          matchedSp.regionBiogeografica,
+                        ),
+                      );
+                    }
+                  }}
+                />
               </div>
 
               {/* Local Video Capture / Picker */}
