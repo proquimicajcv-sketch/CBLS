@@ -1922,6 +1922,36 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
       'Crácido gigante Vulnerable (VU) con cresta rizada; bioindicador de bosques maduros y dispersor clave de semillas.',
     references: REF_BIRDS,
   },
+  {
+    num: 562,
+    scientificName: 'Melanerpes hoffmannii',
+    commonName: 'Carpintero de Hoffmann',
+    taxon: 'Aves',
+    orderFamily: 'Piciformes · Picidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/774516745/medium.jpg',
+    altitudinalRange: '0–2 100 m s. n. m.',
+    habitat:
+      'Cafetales con sombra, bordes de bosque, cercas vivas, jardines, potreros arbolados, bosques secundarios y bosques secos o premontanos desde el Pacífico Norte y Valle Central hasta la Zona de los Santos (Tarrazú, Dota y León Cortés).',
+    description:
+      'Carpintero mediano (18–20 cm; ~62–84 g) de dorso y alas fuertemente barrados en blanco y negro («cebreado»), rabadilla blanca, y cabeza, rostro y partes inferiores beige-grisáceas claras con un distintivo parche amarillo dorado intenso en la nuca y un tinte amarillento en el centro del abdomen. Marcado dimorfismo sexual en la corona: el macho presenta corona roja brillante separada de la nuca amarilla, mientras la hembra tiene la corona gris-beige pálida sin rojo.',
+    ethologyBehavior:
+      'Diurno, muy conspicuo, activo y adaptable; forrajea en parejas o en solitario trepando troncos, ramas y postes en busca de insectos de corteza (larvas, hormigas, escarabajos), frutas maduras (papaya, guayaba, banano, Cecropia), néctar de flores y comederos.',
+    reproductionNotes:
+      'Anida entre marzo y julio (con posibles segundas nidadas); ambos sexos excavan cavidades en troncos secos, árboles de poró o postes de madera a mediana altura. La hembra deposita 2 a 4 huevos blancos incubados por ambos progenitores (~14 días) y los polluelos permanecen en el nido cerca de 4 semanas.',
+    safetyCurationNotes:
+      'Especie residente muy frecuente en cafetales y zonas semiabiertas del CBLS; sus cavidades abandonadas sirven de refugio y nido a aves secundarias (tityras, golondrinas, periquitos y trogones). Curaduría: diferenciar de Melanerpes rubricapillus (carpintero habado, Pacífico Central y Sur, con nuca roja y tinte rojizo abdominal; hibrida localmente en zonas de contacto), de Melanerpes formicivorus (carpintero careto de robledales altos, dorso negro sólido y máscara blanca y negra) y de Melanerpes pucherani (carpintero carinegro, vertiente Caribe, con antifaz negro y frente amarilla).',
+    bioacousticsNotes:
+      'Emite vocalizaciones nasales, roncas y muy resonantes tipo «wrrr-wrrr» o «churr-churr», además de llamados secos repetidos y tamborileo rápido sobre ramas secas o postes para defender su territorio.',
+    featuredNote:
+      'Carpintero residente icónico de cafetales, jardines y bosques abiertos, inconfundible por su dorso barrado blanco y negro y su parche nucal amarillo brillante.',
+    references: REF_BIRDS,
+  },
 ];
 
 export const NATIONAL_SPECIES_CBLS_CATALOG: SpeciesRecord[] =
