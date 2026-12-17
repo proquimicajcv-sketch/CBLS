@@ -637,6 +637,9 @@ export const SpecimenImage = ({
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
               className="pointer-events-none absolute inset-0 h-full w-full scale-110 select-none object-cover opacity-35 blur-xl saturate-125"
             />
             <div
@@ -650,7 +653,13 @@ export const SpecimenImage = ({
           src={resolvedSrc}
           alt={alt}
           referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
+          onError={() => {
+            if (src && resolvedSrc !== src && resolvedSrc.startsWith('blob:')) {
+              setResolvedSrc(src);
+              return;
+            }
+            setFailed(true);
+          }}
           className={`relative z-[1] h-full w-full ${
             fit === 'contain' ? 'object-contain' : 'object-cover'
           } ${

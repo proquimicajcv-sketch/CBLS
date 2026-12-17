@@ -624,9 +624,11 @@ export async function obtenerFotoEspecieOfflineCBLS(
       if (hasCache) {
         const cache = await caches.open(SPECIES_IMAGE_CACHE_NAME);
         const cachedResponse = await cache.match(cleanUrl);
-        if (cachedResponse && cachedResponse.type !== 'opaque') {
+        if (cachedResponse && cachedResponse.type !== 'opaque' && cachedResponse.ok) {
           const blob = await cachedResponse.blob();
-          if (blob.size > 0) {
+          const isValidImageMime =
+            !blob.type || blob.type.toLowerCase().startsWith('image/');
+          if (blob.size > 0 && isValidImageMime) {
             const objectUrl = URL.createObjectURL(blob);
             offlineBlobUrlMemoryCache.set(cleanUrl, objectUrl);
             return objectUrl;

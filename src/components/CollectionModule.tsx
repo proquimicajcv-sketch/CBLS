@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Plus, Search, Trash2, User, X } from 'lucide-react';
+import { ArrowUpRight, Plus, Search, Shuffle, Trash2, User, X } from 'lucide-react';
 import type {
   CurationStatus,
   EstatusMigratorioCBLS,
@@ -39,10 +39,20 @@ import {
 } from '../utils/migratoryStatus';
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
-type CollectionSortMode = 'scientific' | 'common';
+type CollectionSortMode = 'random' | 'scientific' | 'common';
 
 const normalizeSortText = (value?: string | null): string =>
   (value || '').replace(/\s+/g, ' ').trim();
+
+const hashSpeciesForShuffle = (id: string, seed: number): number => {
+  let h = (seed ^ 0x9e3779b9) >>> 0;
+  for (let i = 0; i < id.length; i++) {
+    h = Math.imul(h ^ id.charCodeAt(i), 0x85ebca6b) >>> 0;
+    h = ((h << 13) | (h >>> 19)) >>> 0;
+  }
+  h = Math.imul(h ^ (h >>> 16), 0xc2b2ae35) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+};
 
 interface CollectionModuleProps {
   species: SpeciesRecord[];
@@ -81,7 +91,10 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
   const [regionFilter, setRegionFilter] = useState<
     RegionBiogeograficaCBLS | 'Todas'
   >('Todas');
-  const [sortBy, setSortBy] = useState<CollectionSortMode>('scientific');
+  const [sortBy, setSortBy] = useState<CollectionSortMode>('random');
+  const [shuffleSeed, setShuffleSeed] = useState<number>(() =>
+    Math.floor(Math.random() * 2147483647),
+  );
   const permisos = useMemo(
     () => obtenerPermisosUsuarioCBLS(currentUser),
     [currentUser],
@@ -188,6 +201,14 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
       );
     });
 
+    if (sortBy === 'random') {
+      return [...filtered].sort(
+        (a, b) =>
+          hashSpeciesForShuffle(a.id, shuffleSeed) -
+          hashSpeciesForShuffle(b.id, shuffleSeed),
+      );
+    }
+
     return [...filtered].sort((a, b) => {
       const primaryA = normalizeSortText(
         sortBy === 'scientific' ? a.scientificName : a.commonName,
@@ -218,6 +239,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
     migratoryFilter,
     query,
     sortBy,
+    shuffleSeed,
   ]);
 
   return (
@@ -378,14 +400,35 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <select
               id="collection-sort-select"
-              aria-label="Ordenar especies alfabéticamente"
+              aria-label="Ordenar especies en colección"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as CollectionSortMode)}
+              onChange={(e) => {
+                const next = e.target.value as CollectionSortMode;
+                if (next === 'random') {
+                  setShuffleSeed(Math.floor(Math.random() * 2147483647));
+                }
+                setSortBy(next);
+              }}
               className="min-h-8 rounded-lg border border-emerald-800/80 bg-[#0b1f18] px-2.5 text-xs text-emerald-100 focus:border-emerald-400 focus:outline-none"
             >
+              <option value="random">Ordenar: Aleatorio (mezclado)</option>
               <option value="scientific">Ordenar: Nombre científico (A–Z)</option>
               <option value="common">Ordenar: Nombre común (A–Z)</option>
             </select>
+            {sortBy === 'random' && (
+              <button
+                type="button"
+                onClick={() =>
+                  setShuffleSeed(Math.floor(Math.random() * 2147483647))
+                }
+                title="Mezclar especies nuevamente"
+                aria-label="Mezclar especies nuevamente"
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-emerald-800/80 bg-[#0b1f18] px-2.5 text-xs text-emerald-200 transition-colors hover:border-emerald-500 hover:text-white"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                Mezclar
+              </button>
+            )}
             {inventoryScope === 'nacional' && (
               <select
                 aria-label="Filtrar por región biogeográfica"
