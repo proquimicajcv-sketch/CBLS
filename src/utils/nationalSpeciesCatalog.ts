@@ -2105,6 +2105,70 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
       'Famoso por su mimetismo perfecto de rama rota durante el día y su inconfundible serie nocturna de silbidos descendentes melancólicos.',
     references: REF_BIRDS,
   },
+  // =========================================================================
+  // AVES — MOCHUELOS / STRIGIDAE (2 nuevas · CBLS-SP-616 a CBLS-SP-617;
+  // Glaucidium costaricanum ya existe como CBLS-SP-035)
+  // =========================================================================
+  {
+    num: 616,
+    scientificName: 'Glaucidium griseiceps',
+    commonName: 'Mochuelo centroamericano',
+    taxon: 'Aves',
+    orderFamily: 'Strigiformes · Strigidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurno/nocturno',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/14063209/medium.jpg',
+    altitudinalRange: '0–800 m s. n. m.',
+    habitat:
+      'Tierras Bajas (Caribe / Sur): dosel, subdosel y bordes de bosques húmedos primarios y secundarios altos en tierras bajas de la vertiente Caribe y el Pacífico Sur; es el búho más pequeño de Costa Rica (~14–15 cm).',
+    description:
+      'El búho más pequeño de Costa Rica (14–15 cm; ~45–56 g), de cabeza proporcionalmente redondeada sin penachos auriculares, ojos amarillo brillante, pico amarillo verdoso y característicos «ojos falsos» negros bordeados de blanco en la nuca. Presenta corona y cabeza gris pardusco finamente salpicadas de diminutos puntos blancos (no rayas largas), dorso pardo cálido a castaño sin manchas marcadas, cola corta oscura con 2 a 4 barras pálidas estrechas y partes inferiores blancas con densas estrías pardo-rufas en pecho y flancos.',
+    ethologyBehavior:
+      'Activo tanto durante el día (especialmente al amanecer y media mañana) como al crepúsculo y la noche; permanece posado alto en el subdosel y dosel boscoso, donde frecuentemente es acosado por bandadas de pequeñas aves paseriformes. Caza al acecho insectos grandes (cigarra, escarabajos), arañas, lagartijas pequeñas y aves diminutas.',
+    reproductionNotes:
+      'Anida durante la estación seca e inicio de lluvias (marzo a junio) en cavidades naturales de árboles altos o huecos abandonados por carpinteros en el estrato medio-alto del bosque; deposita usualmente de 2 a 4 huevos blancos incubados principalmente por la hembra.',
+    safetyCurationNotes:
+      'Propio de bosques húmedos de Tierras Bajas (Caribe / Sur), fuera del rango montano habitual del CBLS (registrar con ambitoRegistro: "externo" en giras de tierras bajas). Curaduría: diferenciar de Glaucidium brasilianum (ligeramente mayor, de áreas abiertas/secas, con corona finamente rayada en vez de punteada y cola más larga con 5–7 barras) y de Glaucidium costaricanum (restringido a bosques nubosos y montanos altos de Costa Rica y oeste de Panamá, con dorso moteado y canto distinto).',
+    bioacousticsNotes:
+      'Emite una serie corta y muy característica de 2 a 4 silbidos huecos, pausados y ligeramente ascendentes tipo «hu-hu-hu» (tras una breve pausa repite la frase), más breve y menos monótona que la larga serie de G. brasilianum.',
+    featuredNote:
+      'El búho más pequeño de Costa Rica (~14–15 cm), habitante del dosel húmedo de tierras bajas (Caribe / Sur) con «ojos falsos» en la nuca.',
+    references: REF_BIRDS,
+  },
+  {
+    num: 617,
+    scientificName: 'Glaucidium brasilianum',
+    commonName: 'Mochuelo ferrugíneo',
+    taxon: 'Aves',
+    orderFamily: 'Strigiformes · Strigidae',
+    regionBiogeografica: 'Pacífico Seco',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurno/nocturno',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/561953598/medium.jpg',
+    altitudinalRange: '0–1 500 m s. n. m.',
+    habitat:
+      'Pacífico / Valle Central / Premontano: áreas abiertas, bosque seco, bosques de galería, bordes de bosque, potreros arbolados, cafetales con sombra y zonas arboladas semiabiertas; de hábitos parcialmente diurnos (~16–17 cm).',
+    description:
+      'Búho pigmeo compacto y audaz (16–17 cm; ~55–75 g) sin penachos auriculares, de ojos amarillo intenso, pico amarillo verdoso y marcado par de manchas negras bordeadas de blanco en la nuca («ojos falsos»). Exhibe polimorfismo de coloración (morfo pardo grisáceo y morfo rufo-ferrugíneo), con corona finamente estriada de blanquecino o ante, dorso moteado de claro, cola relativamente larga con 5 a 7 barras claras/oscuras y vientre blanco con fuertes estrías longitudinales pardas o rufas.',
+    ethologyBehavior:
+      'Marcadamente diurno y crepuscular además de nocturno; suele posarse en ramas expuestas o cercas vivas meneando la cola lateralmente cuando está alerta, provocando frecuentes respuestas de acoso («mobbing») de colibríes y pequeñas aves. Depredador sumamente ágil de insectos grandes, lagartijas, pequeños roedores y aves pequeñas.',
+    reproductionNotes:
+      'Se reproduce entre febrero y junio utilizando cavidades naturales en troncos, cactus arborescentes o nidos abandonados de carpinteros (especialmente Melanerpes) a mediana altura; la hembra incuba de 3 a 4 huevos blancos durante ~28 días mientras el macho aporta presas.',
+    safetyCurationNotes:
+      'Distribución principal en Pacífico / Valle Central / Premontano (muy común en bosque seco, Pacífico Central y cafetales del Valle Central; puede alcanzar bordes premontanos bajos colindantes al CBLS, por lo que cualquier reporte dentro del corredor debe respaldarse con foto o audio claro, y fuera del corredor registrar con ambitoRegistro: "externo"). Curaduría: separar de Glaucidium costaricanum (propio de bosques nubosos y montanos altos del CBLS/Talamanca, con corona punteada en lugar de estriada y flancos manchados) y de Glaucidium griseiceps (más pequeño, de dosel húmedo de tierras bajas, corona gris punteada y cola corta).',
+    bioacousticsNotes:
+      'Emite largas series rítmicas y monótonas de 10 a 30+ silbidos cortos, huecos y constantes a un mismo tono («pu-pu-pu-pu-pu-pu...», ~2–3 notas por segundo), audibles con frecuencia a plena luz del día.',
+    featuredNote:
+      'Búho pigmeo parcialmente diurno (~16–17 cm) del Pacífico, Valle Central y premontano, reconocible por su corona estriada y largas series de silbidos.',
+    references: REF_BIRDS,
+  },
 ];
 
 export const NATIONAL_SPECIES_CBLS_CATALOG: SpeciesRecord[] =
