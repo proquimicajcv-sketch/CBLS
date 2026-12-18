@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Bell,
   BookOpen,
+  CheckCircle2,
   Compass,
   Database,
   HelpCircle,
@@ -130,6 +131,33 @@ export default function App() {
     useState<boolean>(false);
   const [autoOpenSpeciesModal, setAutoOpenSpeciesModal] =
     useState<boolean>(false);
+  const [vistaOrigenEdicion, setVistaOrigenEdicion] =
+    useState<AppModuleId | null>(null);
+  const [collectionOverlayMode, setCollectionOverlayMode] = useState<
+    'view' | 'edit' | 'create' | null
+  >(null);
+  const savedCollectionScrollRef = useRef<number>(0);
+  const [collectionToast, setCollectionToast] = useState<string | null>(null);
+  const collectionToastTimerRef = useRef<number | null>(null);
+
+  const showCollectionToast = useCallback((message: string) => {
+    setCollectionToast(message);
+    if (collectionToastTimerRef.current !== null) {
+      window.clearTimeout(collectionToastTimerRef.current);
+    }
+    collectionToastTimerRef.current = window.setTimeout(() => {
+      setCollectionToast(null);
+      collectionToastTimerRef.current = null;
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (collectionToastTimerRef.current !== null) {
+        window.clearTimeout(collectionToastTimerRef.current);
+      }
+    };
+  }, []);
 
   // User session identification modal
   const [userSessionModalOpen, setUserSessionModalOpen] = useState<boolean>(
@@ -354,13 +382,74 @@ export default function App() {
     [store.brigadistas, store.userSession],
   );
 
+  const restoreCollectionScroll = useCallback(() => {
+    const targetY = savedCollectionScrollRef.current;
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: targetY, behavior: 'auto' });
+    });
+  }, []);
+
   const handleOpenSpeciesDetail = useCallback((speciesId: string) => {
     setSelectedSpeciesId(speciesId);
+    setVistaOrigenEdicion(null);
+    setCollectionOverlayMode(null);
     setStartCatalogInCreate(false);
     setAutoOpenSpeciesModal(true);
     setActiveModule('fichas');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const handleOpenSpeciesDetailFromCollection = useCallback(
+    (speciesId: string) => {
+      savedCollectionScrollRef.current = window.scrollY;
+      setSelectedSpeciesId(speciesId);
+      setVistaOrigenEdicion('coleccion');
+      setCollectionOverlayMode('view');
+    },
+    [],
+  );
+
+  const handleEditSpeciesFromCollection = useCallback(
+    (speciesId: string) => {
+      if (!store.userSession) {
+        setUserSessionModalOpen(true);
+        return;
+      }
+      savedCollectionScrollRef.current = window.scrollY;
+      setSelectedSpeciesId(speciesId);
+      setVistaOrigenEdicion('coleccion');
+      setCollectionOverlayMode('edit');
+    },
+    [store.userSession],
+  );
+
+  const handleOpenNewSpeciesFromCollection = useCallback(() => {
+    if (!store.userPermissions.puedeAgregarEspecies) {
+      setUserSessionModalOpen(true);
+      return;
+    }
+    savedCollectionScrollRef.current = window.scrollY;
+    setVistaOrigenEdicion('coleccion');
+    setCollectionOverlayMode('create');
+  }, [store.userPermissions]);
+
+  const handleCloseCollectionOverlay = useCallback(() => {
+    setCollectionOverlayMode(null);
+    setVistaOrigenEdicion(null);
+    restoreCollectionScroll();
+  }, [restoreCollectionScroll]);
+
+  const handleSpeciesSaveComplete = useCallback(
+    (_saved: SpeciesRecord, origin: AppModuleId | null) => {
+      if (origin === 'coleccion') {
+        setCollectionOverlayMode(null);
+        setVistaOrigenEdicion(null);
+        restoreCollectionScroll();
+        showCollectionToast('Cambios guardados en Colección');
+      }
+    },
+    [restoreCollectionScroll, showCollectionToast],
+  );
 
   useEffect(() => {
     aplicarPermisosEnInterfazCBLS(
@@ -383,6 +472,8 @@ export default function App() {
       setUserSessionModalOpen(true);
       return;
     }
+    setVistaOrigenEdicion('fichas');
+    setCollectionOverlayMode(null);
     setAutoOpenSpeciesModal(false);
     setStartCatalogInCreate(true);
     setActiveModule('fichas');
@@ -627,6 +718,8 @@ export default function App() {
           type="button"
           aria-current={isCurrent ? 'page' : undefined}
           onClick={() => {
+            setCollectionOverlayMode(null);
+            setVistaOrigenEdicion(null);
             if (item.id === 'fichas') {
               setAutoOpenSpeciesModal(false);
               setStartCatalogInCreate(false);
@@ -1161,16 +1254,51 @@ export default function App() {
           )}
 
           {activeModule === 'coleccion' && (
-            <CollectionModule
-              species={store.species}
-              sightings={store.sightings}
-              currentUser={store.userSession}
-              communityMode={viewMode === 'comunidad'}
-              onOpenSpeciesDetail={handleOpenSpeciesDetail}
-              onQuickSighting={handleQuickSighting}
-              onOpenNewSpecies={handleOpenNewSpecies}
-              onDeleteSpecies={requestDeleteSpecies}
-            />
+            <>
+              <CollectionModule
+                species={store.species}
+                sightings={store.sightings}
+                currentUser={store.userSession}
+                communityMode={viewMode === 'comunidad'}
+                onOpenSpeciesDetail={handleOpenSpeciesDetailFromCollection}
+                onEditSpecies={handleEditSpeciesFromCollection}
+                onQuickSighting={handleQuickSighting}
+                onOpenNewSpecies={handleOpenNewSpeciesFromCollection}
+                onDeleteSpecies={requestDeleteSpecies}
+              />
+              {collectionOverlayMode !== null && (
+                <CatalogModule
+                  key={`collection-overlay-${collectionOverlayMode}-${selectedSpeciesId ?? 'new'}`}
+                  overlayOnly
+                  vistaOrigenEdicion={vistaOrigenEdicion ?? 'coleccion'}
+                  species={store.species}
+                  sightings={store.sightings}
+                  brigadistas={store.brigadistas}
+                  selectedSpeciesId={selectedSpeciesId}
+                  startInCreateMode={collectionOverlayMode === 'create'}
+                  startInEditMode={collectionOverlayMode === 'edit'}
+                  autoOpenDetail={collectionOverlayMode === 'view'}
+                  currentUser={store.userSession}
+                  communityMode={viewMode === 'comunidad'}
+                  onRequestUserSession={() => setUserSessionModalOpen(true)}
+                  onSelectSpecies={setSelectedSpeciesId}
+                  onClearCreateMode={() => undefined}
+                  onClearEditMode={() => undefined}
+                  onClearAutoOpenDetail={() => undefined}
+                  onCloseOverlay={handleCloseCollectionOverlay}
+                  onSaveComplete={handleSpeciesSaveComplete}
+                  onSaveSpecies={store.upsertSpecies}
+                  onDeleteSpecies={requestDeleteSpecies}
+                  onQuickSighting={handleQuickSighting}
+                  onEditSighting={handleEditSighting}
+                  onEditCoordinates={handleEditSightingCoordinates}
+                  onDeleteSighting={requestDeleteSighting}
+                  onShareSighting={(sighting, sp) =>
+                    setShareSightingState({ sighting, species: sp })
+                  }
+                />
+              )}
+            </>
           )}
 
           {activeModule === 'estadistica' && (
@@ -1414,6 +1542,19 @@ export default function App() {
           onResolveAlert={store.resolveEmergencyAlert}
           onClose={() => setNotificationsModalOpen(false)}
         />
+        {/* Brief Non-Intrusive Toast Confirmation for Collection Edits */}
+        {collectionToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none fixed bottom-20 left-1/2 z-[60] -translate-x-1/2 px-4"
+          >
+            <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-emerald-400/60 bg-[#062418]/95 px-4 py-2 text-xs font-semibold text-emerald-100 shadow-xl backdrop-blur-md">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+              <span>{collectionToast}</span>
+            </div>
+          </div>
+        )}
       </div>
     </MotionConfig>
   );

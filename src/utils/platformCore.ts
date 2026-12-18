@@ -644,6 +644,63 @@ export async function obtenerFotoEspecieOfflineCBLS(
 }
 
 /**
+ * Invalida el blob en memoria y refresca en segundo plano una única URL de foto
+ * dentro del caché offline `cbls-especies-v1` tras editar una especie.
+ */
+export async function refrescarFotoEspecieCacheCBLS(
+  fotoUrl?: string | null,
+): Promise<void> {
+  const cleanUrl = String(fotoUrl || '').trim();
+  if (!cleanUrl || cleanUrl.startsWith('data:') || cleanUrl.startsWith('blob:')) {
+    return;
+  }
+
+  const prevBlob = offlineBlobUrlMemoryCache.get(cleanUrl);
+  if (prevBlob) {
+    try {
+      URL.revokeObjectURL(prevBlob);
+    } catch {
+      // ignore
+    }
+    offlineBlobUrlMemoryCache.delete(cleanUrl);
+  }
+
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  try {
+    const cache = await caches.open(SPECIES_IMAGE_CACHE_NAME);
+    await cache.delete(cleanUrl).catch(() => undefined);
+    if (!navigator.onLine) return;
+    const isSameOrigin =
+      cleanUrl.startsWith('/') || cleanUrl.startsWith(window.location.origin);
+    try {
+      const resp = await fetch(cleanUrl, {
+        mode: isSameOrigin ? 'same-origin' : 'cors',
+        cache: 'reload',
+      });
+      if (resp.ok) {
+        await cache.put(cleanUrl, resp.clone());
+        return;
+      }
+    } catch {
+      // Fallback opaque cache entry for hosts without CORS headers
+    }
+    try {
+      const opaqueResp = await fetch(cleanUrl, {
+        mode: 'no-cors',
+        cache: 'reload',
+      });
+      if (opaqueResp && (opaqueResp.ok || opaqueResp.type === 'opaque')) {
+        await cache.put(cleanUrl, opaqueResp.clone());
+      }
+    } catch {
+      // ignore offline/network errors without blocking UI
+    }
+  } catch {
+    // ignore cache errors
+  }
+}
+
+/**
  * Ejecuta la precarga de fotografías de especies con reporte de progreso
  * para conectar directamente a un botón en la UI.
  */

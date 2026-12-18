@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Plus, Search, Shuffle, Trash2, User, X } from 'lucide-react';
+import { ArrowUpRight, Pencil, Plus, Search, Shuffle, Trash2, User, X } from 'lucide-react';
 import type {
   CurationStatus,
   EstatusMigratorioCBLS,
@@ -60,6 +60,7 @@ interface CollectionModuleProps {
   currentUser: UserSession | null;
   communityMode?: boolean;
   onOpenSpeciesDetail: (speciesId: string) => void;
+  onEditSpecies?: (speciesId: string) => void;
   onQuickSighting: (speciesId: string) => void;
   onOpenNewSpecies: () => void;
   onDeleteSpecies: (speciesId: string) => Promise<boolean> | void;
@@ -71,6 +72,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
   currentUser,
   communityMode = false,
   onOpenSpeciesDetail,
+  onEditSpecies,
   onQuickSighting,
   onOpenNewSpecies,
   onDeleteSpecies,
@@ -100,6 +102,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
     [currentUser],
   );
   const canAddSpecies = permisos.puedeAgregarEspecies && !communityMode;
+  const canEditSpecies = permisos.puedeEditarEspecies && !communityMode;
   const canDeleteSpecies = permisos.puedeBorrarEspecies && !communityMode;
 
   useEffect(() => {
@@ -698,6 +701,18 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
+                    )}
+                    {canEditSpecies && onEditSpecies && (
+                      <Button
+                        tone="quiet"
+                        data-accion="editar-especie"
+                        title="Editar foto o datos sin salir de Colección"
+                        onClick={() => onEditSpecies(sp.id)}
+                        className="min-h-9 px-2.5 text-xs"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Editar
+                      </Button>
                     )}
                     <Button
                       tone="quiet"

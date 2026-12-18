@@ -116,6 +116,7 @@ import {
   esRegistroCamaraTrampaCBLS,
   puedeEmitirAlertaEmergenciaCBLS,
   puedeSupervisarAlertasCBLS,
+  refrescarFotoEspecieCacheCBLS,
   SPECIES_IMAGE_CACHE_NAME,
   type UbicacionForzadaCBLS,
 } from '../utils/platformCore';
@@ -3109,6 +3110,12 @@ export function useCblsStore() {
           : [localRecord, ...prev],
       );
       setLastSavedIso(nowIso);
+      if (localRecord.photoUrl) {
+        void refrescarFotoEspecieCacheCBLS(localRecord.photoUrl);
+      }
+      if (localRecord.macroPhotoUrl) {
+        void refrescarFotoEspecieCacheCBLS(localRecord.macroPhotoUrl);
+      }
 
       if (isOfflineNow) {
         await enqueueOutbox({

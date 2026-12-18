@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AppModuleId,
   CurationStatus,
   EstatusMigratorioCBLS,
   IucnCategory,
@@ -127,13 +128,19 @@ interface CatalogModuleProps {
   brigadistas?: BrigadistaProfile[];
   selectedSpeciesId: string | null;
   startInCreateMode: boolean;
+  startInEditMode?: boolean;
   autoOpenDetail?: boolean;
+  overlayOnly?: boolean;
+  vistaOrigenEdicion?: AppModuleId | null;
   currentUser: UserSession | null;
   communityMode?: boolean;
   onRequestUserSession: () => void;
   onSelectSpecies: (id: string) => void;
   onClearCreateMode: () => void;
+  onClearEditMode?: () => void;
   onClearAutoOpenDetail?: () => void;
+  onCloseOverlay?: () => void;
+  onSaveComplete?: (saved: SpeciesRecord, origin: AppModuleId | null) => void;
   onSaveSpecies: (record: SpeciesRecord, overrideAdminCode?: string) => Promise<boolean> | void;
   onDeleteSpecies: (id: string) => Promise<boolean> | void;
   onQuickSighting: (speciesId: string) => void;
@@ -215,13 +222,19 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   brigadistas = [],
   selectedSpeciesId,
   startInCreateMode,
+  startInEditMode = false,
   autoOpenDetail = false,
+  overlayOnly = false,
+  vistaOrigenEdicion = null,
   currentUser,
   communityMode = false,
   onRequestUserSession,
   onSelectSpecies,
   onClearCreateMode,
+  onClearEditMode,
   onClearAutoOpenDetail,
+  onCloseOverlay,
+  onSaveComplete,
   onSaveSpecies,
   onDeleteSpecies,
   onQuickSighting,
@@ -245,15 +258,6 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   const canDeleteSpecies = permisos.puedeBorrarEspecies && !communityMode;
   const canManageSpecies = canAddSpecies || canEditSpecies;
 
-  const [mode, setMode] = useState<'view' | 'edit' | 'create'>(
-    canAddSpecies && startInCreateMode ? 'create' : 'view',
-  );
-  const [modalOpen, setModalOpen] = useState<boolean>(
-    Boolean((canAddSpecies && startInCreateMode) || (autoOpenDetail && activeSpecies)),
-  );
-  const modalBodyRef = useRef<HTMLDivElement>(null);
-  const backdropMouseDownRef = useRef<boolean>(false);
-
   const prepareDraftForEdit = useCallback((sp: SpeciesRecord): SpeciesRecord => ({
     ...sp,
     bioacoustics: {
@@ -264,10 +268,29 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     },
   }), []);
 
+  const [mode, setMode] = useState<'view' | 'edit' | 'create'>(
+    canAddSpecies && startInCreateMode
+      ? 'create'
+      : canEditSpecies && startInEditMode && activeSpecies
+        ? 'edit'
+        : 'view',
+  );
+  const [modalOpen, setModalOpen] = useState<boolean>(
+    Boolean(
+      (canAddSpecies && startInCreateMode) ||
+        (canEditSpecies && startInEditMode && activeSpecies) ||
+        (autoOpenDetail && activeSpecies),
+    ),
+  );
+  const modalBodyRef = useRef<HTMLDivElement>(null);
+  const backdropMouseDownRef = useRef<boolean>(false);
+
   const [draft, setDraft] = useState<SpeciesRecord>(() =>
     canAddSpecies && (startInCreateMode || !activeSpecies)
       ? createEmptySpeciesDraft(getNextCatalogIndex(species), currentUser)
-      : (activeSpecies ?? createEmptySpeciesDraft(1, currentUser)),
+      : canEditSpecies && startInEditMode && activeSpecies
+        ? prepareDraftForEdit(activeSpecies)
+        : (activeSpecies ?? createEmptySpeciesDraft(1, currentUser)),
   );
   const [listQuery, setListQuery] = useState<string>('');
   const [taxonFilter, setTaxonFilter] = useState<TaxonGroup | 'Todos'>('Todos');
@@ -376,7 +399,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     setEasySummaryOpen(false);
     setModalOpen(false);
     setMode('view');
-  }, [stopAudio]);
+    onCloseOverlay?.();
+  }, [stopAudio, onCloseOverlay]);
 
   useEffect(() => {
     if (!canManageSpecies && mode !== 'view') {
@@ -388,25 +412,67 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     aplicarPermisosEnInterfazCBLS(communityMode ? null : currentUser);
   }, [currentUser, communityMode, mode, modalOpen, species.length]);
 
+  const consumedCreateTriggerRef = useRef(false);
+  const consumedEditTriggerRef = useRef(false);
+  const consumedAutoOpenTriggerRef = useRef(false);
+
   useEffect(() => {
-    if (startInCreateMode && canAddSpecies) {
+    if (!startInCreateMode) {
+      consumedCreateTriggerRef.current = false;
+      return;
+    }
+    if (consumedCreateTriggerRef.current) return;
+    consumedCreateTriggerRef.current = true;
+    if (canAddSpecies) {
       setMode('create');
       setDraft(createEmptySpeciesDraft(getNextCatalogIndex(species), currentUser));
       setModalOpen(true);
-      onClearCreateMode();
-    } else if (startInCreateMode && !canAddSpecies) {
-      onClearCreateMode();
     }
+    onClearCreateMode();
   }, [startInCreateMode, canAddSpecies, species, currentUser, onClearCreateMode]);
 
   useEffect(() => {
-    if (autoOpenDetail && activeSpecies) {
-      setMode('view');
-      setModalOpen(true);
-      onClearAutoOpenDetail?.();
-    } else if (autoOpenDetail && !activeSpecies) {
-      onClearAutoOpenDetail?.();
+    if (!startInEditMode) {
+      consumedEditTriggerRef.current = false;
+      return;
     }
+    if (consumedEditTriggerRef.current) return;
+    if (!activeSpecies) {
+      onClearEditMode?.();
+      return;
+    }
+    consumedEditTriggerRef.current = true;
+    if (canEditSpecies) {
+      setDraft(prepareDraftForEdit(activeSpecies));
+      setMode('edit');
+      setModalOpen(true);
+    } else {
+      setPendingAdminAction('edit');
+      setAdminPinModalOpen(true);
+    }
+    onClearEditMode?.();
+  }, [
+    startInEditMode,
+    activeSpecies,
+    canEditSpecies,
+    prepareDraftForEdit,
+    onClearEditMode,
+  ]);
+
+  useEffect(() => {
+    if (!autoOpenDetail) {
+      consumedAutoOpenTriggerRef.current = false;
+      return;
+    }
+    if (consumedAutoOpenTriggerRef.current) return;
+    if (!activeSpecies) {
+      onClearAutoOpenDetail?.();
+      return;
+    }
+    consumedAutoOpenTriggerRef.current = true;
+    setMode('view');
+    setModalOpen(true);
+    onClearAutoOpenDetail?.();
   }, [autoOpenDetail, activeSpecies, onClearAutoOpenDetail]);
 
   useEffect(() => {
@@ -717,6 +783,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     creatorName: draft.creatorName || currentUser?.observerName || 'Administrador',
   });
 
+  const shouldReturnToCollection =
+    vistaOrigenEdicion === 'coleccion' || overlayOnly;
+
   const handleAdminSuccess = (pin: string) => {
     setVerifiedAdminPin(pin);
     setAdminPinModalOpen(false);
@@ -729,8 +798,14 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       Promise.resolve(onSaveSpecies(clean, pin)).then((ok) => {
         if (ok !== false) {
           onSelectSpecies(clean.id);
-          setMode('view');
-          setModalOpen(true);
+          if (shouldReturnToCollection) {
+            handleCloseModal();
+            onSaveComplete?.(clean, vistaOrigenEdicion ?? 'coleccion');
+          } else {
+            setMode('view');
+            setModalOpen(true);
+            onSaveComplete?.(clean, vistaOrigenEdicion ?? 'fichas');
+          }
         }
       });
     }
@@ -755,13 +830,19 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     Promise.resolve(onSaveSpecies(clean, verifiedAdminPin ?? undefined)).then((ok) => {
       if (ok !== false) {
         onSelectSpecies(clean.id);
-        setMode('view');
+        if (shouldReturnToCollection) {
+          handleCloseModal();
+          onSaveComplete?.(clean, vistaOrigenEdicion ?? 'coleccion');
+        } else {
+          setMode('view');
+          onSaveComplete?.(clean, vistaOrigenEdicion ?? 'fichas');
+        }
       }
     });
   };
 
   return (
-    <div className="space-y-5">
+    <div className={overlayOnly ? '' : 'space-y-5'}>
       {/* Admin / Coordinator PIN Authentication Modal */}
       <AdminPinModal
         open={adminPinModalOpen}
@@ -782,10 +863,14 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
         onClose={() => {
           setAdminPinModalOpen(false);
           setPendingAdminAction(null);
+          if (overlayOnly && !modalOpen) {
+            onCloseOverlay?.();
+          }
         }}
       />
 
       {/* Full-Width Responsive Catalog List (Mobile 1-col, iPad/Laptop 2-col) */}
+      {!overlayOnly && (
       <Surface className="divide-y divide-border overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
           <div>
@@ -1115,6 +1200,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
           </div>
         )}
       </Surface>
+      )}
 
       {/* Responsive Popup Modal (Ventana emergente) for Species Detail & Admin Form across Mobile, iPad, and Laptop */}
       {modalOpen && (
@@ -1174,7 +1260,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
-                {mode === 'view' && filteredListSpecies.length > 1 && activeListIndex >= 0 && (
+                {!overlayOnly && mode === 'view' && filteredListSpecies.length > 1 && activeListIndex >= 0 && (
                   <div className="flex items-center gap-1 pr-1">
                     <button
                       type="button"
@@ -2004,7 +2090,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     La ficha se guarda solo como muestra en la colección para ir registrando sus avistamientos posteriormente.
                   </p>
                 </div>
-                {mode === 'edit' && activeSpecies && (
+                {mode === 'edit' && activeSpecies && !shouldReturnToCollection && (
                   <Button tone="quiet" onClick={() => setMode('view')}>
                     Volver a lectura
                   </Button>
@@ -2795,7 +2881,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                 <Button
                   tone="quiet"
                   onClick={() => {
-                    if (mode === 'edit' && activeSpecies) {
+                    if (shouldReturnToCollection) {
+                      handleCloseModal();
+                    } else if (mode === 'edit' && activeSpecies) {
                       setMode('view');
                     } else {
                       handleCloseModal();
