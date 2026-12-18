@@ -127,6 +127,9 @@ export interface SpeciesRecord {
   huellaDescripcion?: string;
   huellaTamano?: string;
   huellaNotas?: string;
+  sonidoUrl?: string;
+  sonidoDescripcion?: string;
+  sonidoCredito?: string;
   updatedAt: string;
   synced: boolean;
   creatorName?: string;

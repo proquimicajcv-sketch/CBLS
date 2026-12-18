@@ -60,6 +60,9 @@
         "huellaDescripcion": { "type": "string", "maxLength": 2000 },
         "huellaTamano": { "type": "string", "maxLength": 160 },
         "huellaNotas": { "type": "string", "maxLength": 2000 },
+        "sonidoUrl": { "type": "string", "maxLength": 2000 },
+        "sonidoDescripcion": { "type": "string", "maxLength": 1000 },
+        "sonidoCredito": { "type": "string", "maxLength": 300 },
         "updatedAt": { "type": "string", "maxLength": 64 },
         "synced": { "type": "boolean" },
         "creatorName": { "type": "string", "maxLength": 120 }

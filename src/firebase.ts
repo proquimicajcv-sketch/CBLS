@@ -390,6 +390,15 @@ export function toFirestoreSpeciesPayload(
       payload.huellaNotas = raw.huellaNotas.trim().slice(0, 2000);
     }
   }
+  if (typeof raw.sonidoUrl === 'string' && raw.sonidoUrl.trim()) {
+    payload.sonidoUrl = raw.sonidoUrl.trim().slice(0, 2000);
+  }
+  if (typeof raw.sonidoDescripcion === 'string' && raw.sonidoDescripcion.trim()) {
+    payload.sonidoDescripcion = raw.sonidoDescripcion.trim().slice(0, 1000);
+  }
+  if (typeof raw.sonidoCredito === 'string' && raw.sonidoCredito.trim()) {
+    payload.sonidoCredito = raw.sonidoCredito.trim().slice(0, 300);
+  }
   if (typeof raw.creatorName === 'string' && raw.creatorName.trim()) {
     payload.creatorName = raw.creatorName.trim().slice(0, 120);
   }

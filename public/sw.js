@@ -1,4 +1,4 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v53';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v54';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
 const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
 const SPECIES_TRACK_PRECACHE_URLS = [
@@ -20,6 +20,7 @@ const SPECIES_TRACK_PRECACHE_URLS = [
   '/huellas/yaguarundi.png',
   '/huellas/zorro-pelon.png',
 ];
+const SPECIES_AUDIO_PRECACHE_URLS = ['/sonidos/alouatta-palliata.mp3'];
 
 const CORE_STATIC_ASSETS = [
   '/',
@@ -58,6 +59,7 @@ const CORE_STATIC_ASSETS = [
   '/species/bradypus_variegatus.jpg',
   '/species/tamandua_mexicana.jpg',
   ...SPECIES_TRACK_PRECACHE_URLS,
+  ...SPECIES_AUDIO_PRECACHE_URLS,
   '/assets/aistudio/WhatsApp_Image_2026-11-12_at_10.43.47_e0604207.jpeg',
 ];
 
@@ -174,9 +176,12 @@ self.addEventListener('install', (event) => {
       }
       try {
         const speciesCache = await caches.open(SPECIES_IMAGE_CACHE);
-        await precacheUrlsResilient(speciesCache, SPECIES_TRACK_PRECACHE_URLS);
+        await precacheUrlsResilient(speciesCache, [
+          ...SPECIES_TRACK_PRECACHE_URLS,
+          ...SPECIES_AUDIO_PRECACHE_URLS,
+        ]);
       } catch {
-        // Keep SW install resilient if track precache fails offline
+        // Keep SW install resilient if track/audio precache fails offline
       }
       await self.skipWaiting();
     })(),
@@ -305,14 +310,23 @@ async function networkFirstWithTimeout(request, timeoutMs, isNavigation) {
 }
 
 async function cacheFirstOrRevalidate(request) {
+  const reqUrl = new URL(request.url);
   const speciesCache = await caches.open(SPECIES_IMAGE_CACHE);
-  const cachedSpecies = await speciesCache.match(request);
+  const cachedSpecies =
+    (await speciesCache.match(request)) ||
+    (reqUrl.origin === self.location.origin
+      ? await speciesCache.match(reqUrl.pathname)
+      : undefined);
   if (cachedSpecies) {
     return cachedSpecies;
   }
 
   const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
+  const cached =
+    (await cache.match(request)) ||
+    (reqUrl.origin === self.location.origin
+      ? await cache.match(reqUrl.pathname)
+      : undefined);
 
   const networkUpdate = fetch(request)
     .then((response) => {
@@ -353,12 +367,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Google Fonts, Icons & Preloaded Offline Species Photos: Cache-First + background revalidate
+  // Google Fonts, Icons, Audio & Preloaded Offline Species Media: Cache-First + background revalidate
   if (
     url.origin === self.location.origin ||
     url.origin === 'https://fonts.googleapis.com' ||
     url.origin === 'https://fonts.gstatic.com' ||
-    event.request.destination === 'image'
+    event.request.destination === 'image' ||
+    event.request.destination === 'audio'
   ) {
     event.respondWith(cacheFirstOrRevalidate(event.request));
   }

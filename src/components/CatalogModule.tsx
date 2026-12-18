@@ -109,6 +109,7 @@ import {
 } from '../utils/speciesEducation';
 import { AdminPinModal } from './AdminPinModal';
 import { MammalTrackCard, MammalTrackImage } from './MammalTrackUi';
+import { esUrlSonidoSeguraCBLS, SpeciesSoundCard } from './SpeciesSoundUi';
 import {
   EasySummaryModal,
   GlossaryAnnotatedText,
@@ -828,6 +829,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       draft.taxon === 'Mamíferos'
         ? draft.huellaNotas?.trim() || undefined
         : undefined,
+    sonidoUrl: draft.sonidoUrl?.trim() || undefined,
+    sonidoDescripcion: draft.sonidoDescripcion?.trim() || undefined,
+    sonidoCredito: draft.sonidoCredito?.trim() || undefined,
     creatorName: draft.creatorName || currentUser?.observerName || 'Administrador',
   });
 
@@ -1946,6 +1950,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
             {/* Mammal Individual Track / Footprint Card (only for Mamíferos with track data) */}
             <MammalTrackCard species={activeSpecies} />
 
+            {/* Real MP3 Vocalization / Call Card (only when sonidoUrl is present) */}
+            <SpeciesSoundCard species={activeSpecies} />
+
             {/* Bioacoustic Status OR Botanical Substrate/Microhabitat */}
             <div className="flex flex-wrap items-center justify-between gap-4 p-5">
               <div className="min-w-0 flex-1 space-y-1">
@@ -2776,6 +2783,99 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                           {draft.huellaUrl.trim()}
                         </p>
                       </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Block 2C: Audio MP3 de Canto / Vocalización (solo ADMIN) */}
+              {isAdmin && (
+                <div className="space-y-4 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                        <Volume2 className="h-4 w-4 text-primary" />
+                        Canto / Vocalización (Audio MP3)
+                      </h3>
+                      <p className="text-xs text-muted">
+                        Campos opcionales para reproducir vocalizaciones reales en la Ficha (compatible con caché offline cbls-especies-v1).
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field
+                      label="Ruta o URL del audio (sonidoUrl)"
+                      hint="MP3 en /sonidos/... o enlace https://..."
+                      htmlFor="sp-sonido-url"
+                    >
+                      <input
+                        id="sp-sonido-url"
+                        type="text"
+                        inputMode="url"
+                        placeholder="/sonidos/alouatta-palliata.mp3"
+                        value={draft.sonidoUrl || ''}
+                        onChange={(e) =>
+                          setDraft((p) => ({ ...p, sonidoUrl: e.target.value }))
+                        }
+                        className={inputClassName}
+                      />
+                    </Field>
+
+                    <Field
+                      label="Crédito / fuente (sonidoCredito)"
+                      hint="Autor, colección y licencia"
+                      htmlFor="sp-sonido-credito"
+                    >
+                      <input
+                        id="sp-sonido-credito"
+                        type="text"
+                        placeholder="Ej. Marc Nassivera · Xeno-canto (XC1083791, CC)"
+                        value={draft.sonidoCredito || ''}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            sonidoCredito: e.target.value,
+                          }))
+                        }
+                        className={inputClassName}
+                      />
+                    </Field>
+
+                    <Field
+                      label="Descripción del sonido (sonidoDescripcion)"
+                      hint="Tipo de canto/llamado y duración aproximada"
+                      htmlFor="sp-sonido-desc"
+                      className="sm:col-span-2"
+                    >
+                      <input
+                        id="sp-sonido-desc"
+                        type="text"
+                        placeholder="Ej. Aullido / vocalización territorial de mono congo (0:31)."
+                        value={draft.sonidoDescripcion || ''}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            sonidoDescripcion: e.target.value,
+                          }))
+                        }
+                        className={inputClassName}
+                      />
+                    </Field>
+                  </div>
+
+                  {esUrlSonidoSeguraCBLS(draft.sonidoUrl) && (
+                    <div className="rounded-xl border border-emerald-900/70 bg-[#071711] p-3 space-y-1.5">
+                      <p className="text-xs font-semibold text-foreground">
+                        Vista previa de audio
+                      </p>
+                      <audio
+                        key={draft.sonidoUrl?.trim()}
+                        controls
+                        preload="none"
+                        src={draft.sonidoUrl?.trim()}
+                        className="h-9 w-full"
+                      />
                     </div>
                   )}
                 </div>

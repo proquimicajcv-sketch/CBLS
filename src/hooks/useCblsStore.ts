@@ -388,6 +388,38 @@ function computeMammalTrackPatch(sp: SpeciesRecord): Record<string, string> {
   return patch;
 }
 
+interface SpeciesSoundDefaultEntry {
+  sonidoUrl: string;
+  sonidoDescripcion: string;
+  sonidoCredito: string;
+}
+
+const SPECIES_SOUND_CATALOG_DEFAULTS: Record<string, SpeciesSoundDefaultEntry> = {
+  'alouatta palliata': {
+    sonidoUrl: '/sonidos/alouatta-palliata.mp3',
+    sonidoDescripcion: 'Aullido / vocalización territorial de mono congo (0:31).',
+    sonidoCredito: 'Marc Nassivera · Xeno-canto (XC1083791, CC)',
+  },
+};
+
+function computeSpeciesSoundPatch(sp: SpeciesRecord): Record<string, string> {
+  const sciKey = normalizeSpeciesNameKey(sp.scientificName);
+  const defaults = SPECIES_SOUND_CATALOG_DEFAULTS[sciKey];
+  if (!defaults) return {};
+
+  const patch: Record<string, string> = {};
+  if (!sp.sonidoUrl?.trim()) {
+    patch.sonidoUrl = defaults.sonidoUrl;
+  }
+  if (!sp.sonidoDescripcion?.trim()) {
+    patch.sonidoDescripcion = defaults.sonidoDescripcion;
+  }
+  if (!sp.sonidoCredito?.trim()) {
+    patch.sonidoCredito = defaults.sonidoCredito;
+  }
+  return patch;
+}
+
 function normalizeSpeciesPhotoRecord(sp: SpeciesRecord): SpeciesRecord {
   let next = sp;
   const repair = BROKEN_SPECIES_PHOTO_REPAIRS[sp.id];
@@ -406,6 +438,13 @@ function normalizeSpeciesPhotoRecord(sp: SpeciesRecord): SpeciesRecord {
     next = {
       ...next,
       ...trackPatch,
+    };
+  }
+  const soundPatch = computeSpeciesSoundPatch(next);
+  if (Object.keys(soundPatch).length > 0) {
+    next = {
+      ...next,
+      ...soundPatch,
     };
   }
   return next;
@@ -951,6 +990,10 @@ export function useCblsStore() {
           const trackPatch = computeMammalTrackPatch(sp);
           if (Object.keys(trackPatch).length > 0) {
             Object.assign(patch, trackPatch);
+          }
+          const soundPatch = computeSpeciesSoundPatch(sp);
+          if (Object.keys(soundPatch).length > 0) {
+            Object.assign(patch, soundPatch);
           }
           if (Object.keys(patch).length > 0) {
             toBackfill.push({ id: sp.id, patch });
@@ -3332,6 +3375,9 @@ export function useCblsStore() {
       if (localRecord.huellaUrl) {
         void refrescarFotoEspecieCacheCBLS(localRecord.huellaUrl);
       }
+      if (localRecord.sonidoUrl) {
+        void refrescarFotoEspecieCacheCBLS(localRecord.sonidoUrl);
+      }
 
       if (isOfflineNow) {
         await enqueueOutbox({
@@ -3433,6 +3479,7 @@ export function useCblsStore() {
       setOutboxItems(remainingQueue);
       void evictSpeciesPhotoFromOfflineCache(targetSp?.photoUrl);
       void evictSpeciesPhotoFromOfflineCache(targetSp?.huellaUrl);
+      void evictSpeciesPhotoFromOfflineCache(targetSp?.sonidoUrl);
       void refreshMediaStats();
 
       const nextSpecies = latestDataRef.current.species.filter((s) => s.id !== speciesId);

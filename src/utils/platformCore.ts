@@ -435,15 +435,24 @@ export const CORE_TRACK_PRECACHE_URLS = [
   '/huellas/zorro-pelon.png',
 ] as const;
 
+export const CORE_AUDIO_PRECACHE_URLS = [
+  '/sonidos/alouatta-palliata.mp3',
+] as const;
+
 function collectSpeciesImageUrls(listaEspecies: SpeciesRecord[] = []): string[] {
-  const urlsSet = new Set<string>(CORE_TRACK_PRECACHE_URLS);
+  const urlsSet = new Set<string>([
+    ...CORE_TRACK_PRECACHE_URLS,
+    ...CORE_AUDIO_PRECACHE_URLS,
+  ]);
   listaEspecies.forEach((especie) => {
     const mainUrl = (especie.photoUrl || '').trim();
     const macroUrl = (especie.macroPhotoUrl || '').trim();
     const huellaUrl = (especie.huellaUrl || '').trim();
+    const sonidoUrl = (especie.sonidoUrl || '').trim();
     if (mainUrl && !mainUrl.startsWith('data:')) urlsSet.add(mainUrl);
     if (macroUrl && !macroUrl.startsWith('data:')) urlsSet.add(macroUrl);
     if (huellaUrl && !huellaUrl.startsWith('data:')) urlsSet.add(huellaUrl);
+    if (sonidoUrl && !sonidoUrl.startsWith('data:')) urlsSet.add(sonidoUrl);
   });
   return Array.from(urlsSet);
 }
@@ -660,6 +669,50 @@ export async function obtenerFotoEspecieOfflineCBLS(
     }
   } catch {
     // Si falla el caché local, cae al fallback remoto
+  }
+
+  return cleanUrl;
+}
+
+/**
+ * Obtiene la URL usable de un audio de vocalización de especie:
+ * prioriza el caché local (`cbls-especies-v1`) si existe y, si no, usa la URL directa.
+ */
+export async function obtenerAudioEspecieOfflineCBLS(
+  sonidoUrl?: string | null,
+): Promise<string> {
+  const cleanUrl = String(sonidoUrl || '').trim();
+  if (!cleanUrl) return '';
+  if (cleanUrl.startsWith('data:') || cleanUrl.startsWith('blob:')) {
+    return cleanUrl;
+  }
+
+  const cachedBlobUrl = offlineBlobUrlMemoryCache.get(cleanUrl);
+  if (cachedBlobUrl) return cachedBlobUrl;
+
+  try {
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      const hasCache = await caches.has(SPECIES_IMAGE_CACHE_NAME);
+      if (hasCache) {
+        const cache = await caches.open(SPECIES_IMAGE_CACHE_NAME);
+        const cachedResponse = await cache.match(cleanUrl);
+        if (cachedResponse && cachedResponse.type !== 'opaque' && cachedResponse.ok) {
+          const blob = await cachedResponse.blob();
+          const mime = (blob.type || '').toLowerCase();
+          const isValidAudioMime =
+            !mime ||
+            mime.startsWith('audio/') ||
+            mime === 'application/octet-stream';
+          if (blob.size > 0 && isValidAudioMime) {
+            const objectUrl = URL.createObjectURL(blob);
+            offlineBlobUrlMemoryCache.set(cleanUrl, objectUrl);
+            return objectUrl;
+          }
+        }
+      }
+    }
+  } catch {
+    // Si falla el caché local, cae a la URL directa
   }
 
   return cleanUrl;
