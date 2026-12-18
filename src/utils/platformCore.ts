@@ -415,7 +415,19 @@ export interface ResultadoPrecargaImagenesCBLS {
   fallidas: number;
 }
 
-export const CORE_TRACK_PRECACHE_URLS = ['/huellas/armadillo.png'] as const;
+export const CORE_TRACK_PRECACHE_URLS = [
+  '/huellas/armadillo.png',
+  '/huellas/coyote.png',
+  '/huellas/guatusa.png',
+  '/huellas/jaguar.png',
+  '/huellas/mapache.png',
+  '/huellas/ocelote.png',
+  '/huellas/pizote.png',
+  '/huellas/puma.png',
+  '/huellas/tepezcuintle.png',
+  '/huellas/venado.png',
+  '/huellas/zorro-pelon.png',
+] as const;
 
 function collectSpeciesImageUrls(listaEspecies: SpeciesRecord[] = []): string[] {
   const urlsSet = new Set<string>(CORE_TRACK_PRECACHE_URLS);
