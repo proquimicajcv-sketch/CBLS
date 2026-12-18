@@ -104,8 +104,8 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
     } else {
       setErrorMessage(
         effectiveMode === 'species_edit'
-          ? 'Código incorrecto. Solo el Administrador o un Coordinador autorizado pueden ejecutar esta acción.'
-          : 'Código incorrecto. Solo el código personal del Administrador (Jorge C) autoriza esta acción.',
+          ? 'Acceso restringido. Solo el código personal del Administrador (Prof. Jorge Carvajal Vanegas) autoriza modificar el catálogo de especies.'
+          : 'Código incorrecto. Solo el código personal del Administrador (Prof. Jorge Carvajal Vanegas) autoriza esta acción.',
       );
     }
   };
@@ -142,16 +142,12 @@ export const AdminPinModal: React.FC<AdminPinModalProps> = ({
           <p className="text-xs text-muted leading-relaxed">
             {actionDescription}. Por seguridad,{' '}
             {effectiveMode === 'species_edit'
-              ? 'debes ingresar tu código personal de Administrador o Coordinador para autorizar esta acción.'
-              : 'debes ingresar el código personal del Administrador (Jorge C) para autorizar esta eliminación.'}
+              ? 'solo el Administrador (Prof. Jorge Carvajal Vanegas) puede modificar el catálogo de especies con su código personal.'
+              : 'debes ingresar el código personal del Administrador (Prof. Jorge Carvajal Vanegas) para autorizar esta eliminación.'}
           </p>
 
           <Field
-            label={
-              effectiveMode === 'species_edit'
-                ? 'Código personal (Admin o Coordinador)'
-                : 'Código personal de Administrador (Jorge C)'
-            }
+            label="Código personal de Administrador (Prof. Jorge Carvajal Vanegas)"
             htmlFor="admin-pin-input"
           >
             <div className="relative">

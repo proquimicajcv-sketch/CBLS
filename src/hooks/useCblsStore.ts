@@ -63,12 +63,14 @@ import {
   editarPerfilUsuarioCBLS,
   type EditarPerfilUsuarioInput,
   eliminarUsuarioCBLS,
+  esAdministradorCatalogoCBLS,
   esAvistamientoBorradorPendiente,
   esAvistamientoVerificado,
   ESTADOS_APROBACION_CBLS,
   ESTADOS_VALIDACION_CBLS,
   formatBrigadaLabel,
   getInitialBaseBrigadistas,
+  MENSAJE_SOLO_ADMIN_CATALOGO_CBLS,
   mergeBrigadistasWithBase,
   normalizeBrigadistaKey,
   normalizeRolCBLS,
@@ -3045,28 +3047,29 @@ export function useCblsStore() {
     }
   }, [offlineAutonomousMode, syncOfflineOutboxToFirebase]);
 
-  // Upsert sample species (offline-safe IndexedDB + Cloud Firestore auto-sync)
+  // Upsert sample species (strictly Admin-only: Prof. Jorge Carvajal Vanegas)
   const upsertSpecies = useCallback(
     async (record: SpeciesRecord, overrideAdminCode?: string): Promise<boolean> => {
       const exists = species.some((s) => s.id === record.id);
       const accionRequerida = exists ? 'editar_especie' : 'agregar_especie';
 
       let actorAutorizado = userSession?.observerName || 'Administrador';
+      const esAdminSesion = esAdministradorCatalogoCBLS(userSession);
       const permisosSesion = obtenerPermisosUsuarioCBLS(userSession);
-      const sesionAutorizada = exists
-        ? permisosSesion.puedeEditarEspecies
-        : permisosSesion.puedeAgregarEspecies;
+      const sesionAutorizada =
+        esAdminSesion &&
+        (exists
+          ? permisosSesion.puedeEditarEspecies
+          : permisosSesion.puedeAgregarEspecies);
 
       if (!sesionAutorizada) {
         const pinCheck = verificarPinAutorizadoEspeciesCBLS(
-          overrideAdminCode || userSession?.observerCode || '',
+          overrideAdminCode || '',
           brigadistasRef.current,
           accionRequerida,
         );
         if (!pinCheck.ok) {
-          setStorageError(
-            'Acceso restringido: solo el Administrador (Jorge C) o Coordinador (ErikS) pueden agregar o editar especies.',
-          );
+          setStorageError(MENSAJE_SOLO_ADMIN_CATALOGO_CBLS);
           return false;
         }
         actorAutorizado = pinCheck.actorName || actorAutorizado;
@@ -3077,7 +3080,7 @@ export function useCblsStore() {
           setStorageError(
             err instanceof Error
               ? err.message
-              : 'No tienes permiso para guardar especies.',
+              : MENSAJE_SOLO_ADMIN_CATALOGO_CBLS,
           );
           return false;
         }
@@ -3177,9 +3180,13 @@ export function useCblsStore() {
     [species, userSession, effectiveOffline, enqueueOutbox, appendCloudChangeLog],
   );
 
-  // Delete Species + its sightings (requires verified Admin or Coordinador personal PIN)
+  // Delete Species + its sightings (strictly requires Admin session + verified personal Admin PIN)
   const deleteSpecies = useCallback(
     async (speciesId: string, overrideAdminCode?: string): Promise<boolean> => {
+      if (!esAdministradorCatalogoCBLS(userSession)) {
+        setStorageError(MENSAJE_SOLO_ADMIN_CATALOGO_CBLS);
+        return false;
+      }
       const pinCheck = verificarPinAutorizadoEspeciesCBLS(
         overrideAdminCode,
         brigadistasRef.current,
@@ -3187,7 +3194,7 @@ export function useCblsStore() {
       );
       if (!pinCheck.ok) {
         setStorageError(
-          'Código de seguridad inválido. Solo el Administrador (Jorge C) con su código personal puede eliminar fichas de especies.',
+          'Código de seguridad inválido. Solo el administrador del catálogo (Prof. Jorge Carvajal Vanegas) con su código personal puede eliminar especies.',
         );
         return false;
       }
@@ -4548,8 +4555,9 @@ export function useCblsStore() {
 
         const authCode = overrideAdminCode || userSession?.observerCode || '';
         const authCheck = validateAccessCode(authCode);
-        if (!authCheck.isAdmin) {
-          setStatusMessage('Solo un administrador autorizado puede importar respaldos.');
+        if (!esAdministradorCatalogoCBLS(userSession) || !authCheck.isAdmin) {
+          setStorageError(MENSAJE_SOLO_ADMIN_CATALOGO_CBLS);
+          setStatusMessage(MENSAJE_SOLO_ADMIN_CATALOGO_CBLS);
           return false;
         }
 

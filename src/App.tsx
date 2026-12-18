@@ -55,9 +55,11 @@ import {
   ALIADO_COMUNITARIO_LABEL,
   aplicarPermisosEnInterfazCBLS,
   COORDINADOR_GENERAL_LABEL,
+  esAdministradorCatalogoCBLS,
   esAvistamientoBorradorPendiente,
   esAvistamientoVerificado,
   ESTADOS_VALIDACION_CBLS,
+  MENSAJE_SOLO_ADMIN_CATALOGO_CBLS,
   puedeEliminarAvistamientosCBLS,
   ROLES_CBLS,
 } from './utils/brigadistas';
@@ -137,19 +139,25 @@ export default function App() {
     'view' | 'edit' | 'create' | null
   >(null);
   const savedCollectionScrollRef = useRef<number>(0);
-  const [collectionToast, setCollectionToast] = useState<string | null>(null);
+  const [collectionToast, setCollectionToast] = useState<{
+    message: string;
+    tone: 'success' | 'warning';
+  } | null>(null);
   const collectionToastTimerRef = useRef<number | null>(null);
 
-  const showCollectionToast = useCallback((message: string) => {
-    setCollectionToast(message);
-    if (collectionToastTimerRef.current !== null) {
-      window.clearTimeout(collectionToastTimerRef.current);
-    }
-    collectionToastTimerRef.current = window.setTimeout(() => {
-      setCollectionToast(null);
-      collectionToastTimerRef.current = null;
-    }, 3200);
-  }, []);
+  const showCollectionToast = useCallback(
+    (message: string, tone: 'success' | 'warning' = 'success') => {
+      setCollectionToast({ message, tone });
+      if (collectionToastTimerRef.current !== null) {
+        window.clearTimeout(collectionToastTimerRef.current);
+      }
+      collectionToastTimerRef.current = window.setTimeout(() => {
+        setCollectionToast(null);
+        collectionToastTimerRef.current = null;
+      }, tone === 'warning' ? 4200 : 3200);
+    },
+    [],
+  );
 
   useEffect(() => {
     return () => {
@@ -287,7 +295,11 @@ export default function App() {
 
   const requestDeleteSpecies = useCallback(
     (speciesId: string): Promise<boolean> => {
-      if (!puedeEliminarAvistamientosCBLS(store.userSession)) {
+      if (
+        viewMode === 'comunidad' ||
+        !esAdministradorCatalogoCBLS(store.userSession)
+      ) {
+        showCollectionToast(MENSAJE_SOLO_ADMIN_CATALOGO_CBLS, 'warning');
         return Promise.resolve(false);
       }
       const targetSp = store.species.find((s) => s.id === speciesId);
@@ -298,14 +310,14 @@ export default function App() {
         setPendingDelete({
           kind: 'species',
           id: speciesId,
-          title: 'Autorizar Eliminación de Ficha (Solo Admin)',
+          title: 'Autorizar Eliminación de Ficha (Solo Administrador)',
           description: `Vas a eliminar permanentemente la ficha de ${label} y sus avistamientos asociados en todos los dispositivos`,
           confirmLabel: 'Eliminar ficha',
           resolve,
         });
       });
     },
-    [store.species, store.userSession],
+    [store.species, store.userSession, viewMode, showCollectionToast],
   );
 
   const requestDeleteSighting = useCallback(
@@ -411,8 +423,15 @@ export default function App() {
 
   const handleEditSpeciesFromCollection = useCallback(
     (speciesId: string) => {
-      if (!store.userSession) {
-        setUserSessionModalOpen(true);
+      if (
+        viewMode === 'comunidad' ||
+        !esAdministradorCatalogoCBLS(store.userSession) ||
+        !store.userPermissions.puedeEditarEspecies
+      ) {
+        showCollectionToast(MENSAJE_SOLO_ADMIN_CATALOGO_CBLS, 'warning');
+        if (!store.userSession) {
+          setUserSessionModalOpen(true);
+        }
         return;
       }
       savedCollectionScrollRef.current = window.scrollY;
@@ -420,18 +439,35 @@ export default function App() {
       setVistaOrigenEdicion('coleccion');
       setCollectionOverlayMode('edit');
     },
-    [store.userSession],
+    [
+      store.userSession,
+      store.userPermissions.puedeEditarEspecies,
+      viewMode,
+      showCollectionToast,
+    ],
   );
 
   const handleOpenNewSpeciesFromCollection = useCallback(() => {
-    if (!store.userPermissions.puedeAgregarEspecies) {
-      setUserSessionModalOpen(true);
+    if (
+      viewMode === 'comunidad' ||
+      !esAdministradorCatalogoCBLS(store.userSession) ||
+      !store.userPermissions.puedeAgregarEspecies
+    ) {
+      showCollectionToast(MENSAJE_SOLO_ADMIN_CATALOGO_CBLS, 'warning');
+      if (!store.userSession) {
+        setUserSessionModalOpen(true);
+      }
       return;
     }
     savedCollectionScrollRef.current = window.scrollY;
     setVistaOrigenEdicion('coleccion');
     setCollectionOverlayMode('create');
-  }, [store.userPermissions]);
+  }, [
+    store.userSession,
+    store.userPermissions.puedeAgregarEspecies,
+    viewMode,
+    showCollectionToast,
+  ]);
 
   const handleCloseCollectionOverlay = useCallback(() => {
     setCollectionOverlayMode(null);
@@ -468,8 +504,15 @@ export default function App() {
   }, [activeModule, store.userPermissions.puedeValidarAvistamientos, viewMode]);
 
   const handleOpenNewSpecies = useCallback(() => {
-    if (!store.userPermissions.puedeAgregarEspecies) {
-      setUserSessionModalOpen(true);
+    if (
+      viewMode === 'comunidad' ||
+      !esAdministradorCatalogoCBLS(store.userSession) ||
+      !store.userPermissions.puedeAgregarEspecies
+    ) {
+      showCollectionToast(MENSAJE_SOLO_ADMIN_CATALOGO_CBLS, 'warning');
+      if (!store.userSession) {
+        setUserSessionModalOpen(true);
+      }
       return;
     }
     setVistaOrigenEdicion('fichas');
@@ -478,7 +521,12 @@ export default function App() {
     setStartCatalogInCreate(true);
     setActiveModule('fichas');
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [store.userPermissions]);
+  }, [
+    store.userSession,
+    store.userPermissions.puedeAgregarEspecies,
+    viewMode,
+    showCollectionToast,
+  ]);
 
   const handleClearCreateMode = useCallback(() => {
     setStartCatalogInCreate(false);
@@ -1542,16 +1590,26 @@ export default function App() {
           onResolveAlert={store.resolveEmergencyAlert}
           onClose={() => setNotificationsModalOpen(false)}
         />
-        {/* Brief Non-Intrusive Toast Confirmation for Collection Edits */}
+        {/* Brief Non-Intrusive Toast Confirmation & Catalog Access Notice */}
         {collectionToast && (
           <div
-            role="status"
+            role={collectionToast.tone === 'warning' ? 'alert' : 'status'}
             aria-live="polite"
-            className="pointer-events-none fixed bottom-20 left-1/2 z-[60] -translate-x-1/2 px-4"
+            className="pointer-events-none fixed bottom-20 left-1/2 z-[60] max-w-[92vw] -translate-x-1/2 px-4"
           >
-            <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-emerald-400/60 bg-[#062418]/95 px-4 py-2 text-xs font-semibold text-emerald-100 shadow-xl backdrop-blur-md">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-              <span>{collectionToast}</span>
+            <div
+              className={`pointer-events-auto inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold shadow-xl backdrop-blur-md ${
+                collectionToast.tone === 'warning'
+                  ? 'border-amber-400/60 bg-amber-950/95 text-amber-100'
+                  : 'border-emerald-400/60 bg-[#062418]/95 text-emerald-100'
+              }`}
+            >
+              {collectionToast.tone === 'warning' ? (
+                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-300" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+              )}
+              <span>{collectionToast.message}</span>
             </div>
           </div>
         )}

@@ -46,6 +46,7 @@ import {
 import {
   ALIADO_COMUNITARIO_LABEL,
   COORDINADOR_GENERAL_LABEL,
+  esAdministradorCatalogoCBLS,
   esAvistamientoBorradorPendiente,
   esAvistamientoVerificado,
   formatBrigadaLabel,
@@ -192,7 +193,10 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
     () => obtenerPermisosUsuarioCBLS(currentUser),
     [currentUser],
   );
-  const canAddSpecies = permisos.puedeAgregarEspecies && !isCommunityMode;
+  const canAddSpecies =
+    esAdministradorCatalogoCBLS(currentUser) &&
+    permisos.puedeAgregarEspecies &&
+    !isCommunityMode;
   const canApproveUsers = permisos.puedeAprobarUsuarios && !isCommunityMode;
   const canValidateSightings =
     permisos.puedeValidarAvistamientos && !isCommunityMode;
@@ -781,7 +785,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     <span>
                       {canAddSpecies
                         ? 'Comienza tu catálogo de campo'
-                        : 'Esperando fichas del administrador o coordinador'}
+                        : 'Esperando fichas del administrador del catálogo'}
                     </span>
                   </p>
                   {canAddSpecies ? (
@@ -796,7 +800,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     </button>
                   ) : (
                     <p className="text-xs text-white/75">
-                      Las fichas agregadas por el Administrador o Coordinador aparecerán aquí automáticamente en tiempo real.
+                      Las fichas agregadas por el Administrador del catálogo (Prof. Jorge Carvajal Vanegas) aparecerán aquí automáticamente en tiempo real.
                     </p>
                   )}
                 </div>

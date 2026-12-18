@@ -11,6 +11,7 @@ import type {
 } from '../types/cbls';
 import {
   aplicarPermisosEnInterfazCBLS,
+  esAdministradorCatalogoCBLS,
   obtenerPermisosUsuarioCBLS,
 } from '../utils/brigadistas';
 import { clasificarAvistamientosCBLS } from '../utils/corredoresCr';
@@ -101,9 +102,10 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
     () => obtenerPermisosUsuarioCBLS(currentUser),
     [currentUser],
   );
-  const canAddSpecies = permisos.puedeAgregarEspecies && !communityMode;
-  const canEditSpecies = permisos.puedeEditarEspecies && !communityMode;
-  const canDeleteSpecies = permisos.puedeBorrarEspecies && !communityMode;
+  const isCatalogAdmin = esAdministradorCatalogoCBLS(currentUser) && !communityMode;
+  const canAddSpecies = isCatalogAdmin && permisos.puedeAgregarEspecies;
+  const canEditSpecies = isCatalogAdmin && permisos.puedeEditarEspecies;
+  const canDeleteSpecies = isCatalogAdmin && permisos.puedeBorrarEspecies;
 
   useEffect(() => {
     aplicarPermisosEnInterfazCBLS(communityMode ? null : currentUser);
@@ -694,7 +696,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                       <button
                         type="button"
                         data-accion="borrar-especie"
-                        title="Eliminar especie (requiere código de Admin o Coordinador)"
+                        title="Eliminar especie (solo Administrador · Prof. Jorge Carvajal Vanegas)"
                         onClick={() => void onDeleteSpecies(sp.id)}
                         className="p-2 text-muted hover:text-coral transition-colors"
                         aria-label="Eliminar especie"

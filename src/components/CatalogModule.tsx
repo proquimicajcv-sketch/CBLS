@@ -73,7 +73,9 @@ import {
 import {
   ALIADO_COMUNITARIO_LABEL,
   aplicarPermisosEnInterfazCBLS,
+  esAdministradorCatalogoCBLS,
   esAvistamientoVerificado,
+  MENSAJE_SOLO_ADMIN_CATALOGO_CBLS,
   obtenerPermisosUsuarioCBLS,
   puedeEliminarAvistamientosCBLS,
   resolveRolForObserver,
@@ -250,13 +252,22 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     () => obtenerPermisosUsuarioCBLS(currentUser),
     [currentUser],
   );
-  const isAdmin = Boolean(currentUser?.isAdmin) && !communityMode;
+  const isAdmin = esAdministradorCatalogoCBLS(currentUser) && !communityMode;
   const canDeleteSightings =
     !communityMode && puedeEliminarAvistamientosCBLS(currentUser);
-  const canAddSpecies = permisos.puedeAgregarEspecies && !communityMode;
-  const canEditSpecies = permisos.puedeEditarEspecies && !communityMode;
-  const canDeleteSpecies = permisos.puedeBorrarEspecies && !communityMode;
+  const canAddSpecies =
+    isAdmin && permisos.puedeAgregarEspecies && !communityMode;
+  const canEditSpecies =
+    isAdmin && permisos.puedeEditarEspecies && !communityMode;
+  const canDeleteSpecies =
+    isAdmin && permisos.puedeBorrarEspecies && !communityMode;
   const canManageSpecies = canAddSpecies || canEditSpecies;
+  const [catalogAccessNotice, setCatalogAccessNotice] = useState<string | null>(
+    null,
+  );
+  const showCatalogAccessBlockedNotice = useCallback(() => {
+    setCatalogAccessNotice(MENSAJE_SOLO_ADMIN_CATALOGO_CBLS);
+  }, []);
 
   const prepareDraftForEdit = useCallback((sp: SpeciesRecord): SpeciesRecord => ({
     ...sp,
@@ -424,12 +435,25 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     if (consumedCreateTriggerRef.current) return;
     consumedCreateTriggerRef.current = true;
     if (canAddSpecies) {
+      setCatalogAccessNotice(null);
       setMode('create');
       setDraft(createEmptySpeciesDraft(getNextCatalogIndex(species), currentUser));
       setModalOpen(true);
+    } else {
+      showCatalogAccessBlockedNotice();
+      if (overlayOnly) onCloseOverlay?.();
     }
     onClearCreateMode();
-  }, [startInCreateMode, canAddSpecies, species, currentUser, onClearCreateMode]);
+  }, [
+    startInCreateMode,
+    canAddSpecies,
+    species,
+    currentUser,
+    onClearCreateMode,
+    showCatalogAccessBlockedNotice,
+    overlayOnly,
+    onCloseOverlay,
+  ]);
 
   useEffect(() => {
     if (!startInEditMode) {
@@ -443,12 +467,13 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     }
     consumedEditTriggerRef.current = true;
     if (canEditSpecies) {
+      setCatalogAccessNotice(null);
       setDraft(prepareDraftForEdit(activeSpecies));
       setMode('edit');
       setModalOpen(true);
     } else {
-      setPendingAdminAction('edit');
-      setAdminPinModalOpen(true);
+      showCatalogAccessBlockedNotice();
+      if (overlayOnly) onCloseOverlay?.();
     }
     onClearEditMode?.();
   }, [
@@ -457,6 +482,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     canEditSpecies,
     prepareDraftForEdit,
     onClearEditMode,
+    showCatalogAccessBlockedNotice,
+    overlayOnly,
+    onCloseOverlay,
   ]);
 
   useEffect(() => {
@@ -610,24 +638,29 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     setStopAudio(() => stop);
   };
 
-  // Protected edit request (direct for Admin or Coordinador session, PIN modal otherwise)
+  // Protected edit request (STRICTLY Administrator-only: Prof. Jorge Carvajal Vanegas)
   const requestEditSpecies = () => {
-    if (canEditSpecies && activeSpecies) {
-      setDraft(prepareDraftForEdit(activeSpecies));
-      setMode('edit');
+    if (!canEditSpecies || !activeSpecies) {
+      showCatalogAccessBlockedNotice();
       return;
     }
-    setPendingAdminAction('edit');
-    setAdminPinModalOpen(true);
+    setCatalogAccessNotice(null);
+    setDraft(prepareDraftForEdit(activeSpecies));
+    setMode('edit');
   };
 
-  // Protected delete request (ALWAYS opens personal admin code modal)
+  // Protected delete request (STRICTLY Administrator-only with explicit confirmation + personal PIN)
   const requestDeleteSpecies = () => {
     if (!activeSpecies) return;
+    if (!canDeleteSpecies) {
+      showCatalogAccessBlockedNotice();
+      return;
+    }
     void Promise.resolve(onDeleteSpecies(activeSpecies.id)).then((deleted) => {
       if (deleted) {
         setModalOpen(false);
         setMode('view');
+        onCloseOverlay?.();
       }
     });
   };
@@ -816,19 +849,21 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     e.preventDefault();
     if (!draft.scientificName.trim() || !draft.commonName.trim()) return;
     if (!currentUser) {
+      showCatalogAccessBlockedNotice();
       onRequestUserSession();
       return;
     }
 
-    if (!canManageSpecies && !verifiedAdminPin) {
-      setPendingAdminAction('save');
-      setAdminPinModalOpen(true);
+    if (!canManageSpecies) {
+      showCatalogAccessBlockedNotice();
+      setMode('view');
       return;
     }
 
     const clean = buildCleanSpeciesRecord();
     Promise.resolve(onSaveSpecies(clean, verifiedAdminPin ?? undefined)).then((ok) => {
       if (ok !== false) {
+        setCatalogAccessNotice(null);
         onSelectSpecies(clean.id);
         if (shouldReturnToCollection) {
           handleCloseModal();
@@ -837,27 +872,49 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
           setMode('view');
           onSaveComplete?.(clean, vistaOrigenEdicion ?? 'fichas');
         }
+      } else {
+        showCatalogAccessBlockedNotice();
       }
     });
   };
 
   return (
     <div className={overlayOnly ? '' : 'space-y-5'}>
-      {/* Admin / Coordinator PIN Authentication Modal */}
+      {catalogAccessNotice && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-xl border border-amber-400/50 bg-amber-950/80 px-4 py-3 text-xs text-amber-100 shadow-lg"
+        >
+          <div className="flex items-start gap-2">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+            <span>{catalogAccessNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCatalogAccessNotice(null)}
+            className="text-amber-200/80 hover:text-white"
+            aria-label="Cerrar aviso"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Exclusive Administrator PIN Authentication Modal */}
       <AdminPinModal
         open={adminPinModalOpen}
-        allowCoordinator
-        authMode="species_edit"
+        allowCoordinator={false}
+        authMode="admin_only"
         brigadistas={brigadistas}
         title={
           pendingAdminAction === 'save'
-            ? 'Autorizar Alta de Especie de Muestra'
-            : 'Autorizar Edición de Especie'
+            ? 'Autorizar Alta de Especie (Solo Administrador)'
+            : 'Autorizar Edición de Especie (Solo Administrador)'
         }
         actionDescription={
           pendingAdminAction === 'save'
-            ? 'Solo el Administrador (Jorge C) o Coordinador (ErikS) pueden agregar y sincronizar especies de muestra en todos los dispositivos'
-            : `Estás a punto de modificar los datos científicos de ${activeSpecies?.commonName || 'la especie'}`
+            ? 'Solo el Administrador del catálogo (Prof. Jorge Carvajal Vanegas) puede agregar y sincronizar especies en todos los dispositivos'
+            : `Solo el Administrador (Prof. Jorge Carvajal Vanegas) puede modificar los datos científicos o fotos de ${activeSpecies?.commonName || 'la especie'}`
         }
         onSuccess={handleAdminSuccess}
         onClose={() => {
@@ -1090,7 +1147,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
             <p className="mx-auto max-w-md text-xs leading-relaxed text-muted">
               {canAddSpecies
                 ? 'Haz clic en "Nueva especie" para ingresar y sincronizar la primera ficha de muestra.'
-                : 'En cuanto el Administrador o Coordinador agregue una especie, aparecerá aquí automáticamente en tiempo real.'}
+                : 'En cuanto el Administrador del catálogo (Prof. Jorge Carvajal Vanegas) agregue una especie, aparecerá aquí automáticamente en tiempo real.'}
             </p>
           </div>
         ) : filteredListSpecies.length === 0 ? (
@@ -1354,9 +1411,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     <span className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[11px] text-muted">
                       <Lock className="h-3 w-3 text-secondary" />
                       {canEditSpecies
-                        ? permisos.rol === ROLES_CBLS.ADMIN
-                          ? 'Acceso Administrador · Editable'
-                          : 'Acceso Coordinador · Editable'
+                        ? 'Acceso Administrador · Editable'
                         : 'Ficha fijada · Solo lectura'}
                     </span>
                   </div>
@@ -2059,7 +2114,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
               ) : (
                 <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted">
                   <Lock className="h-3.5 w-3.5 text-secondary" />
-                  Ficha fijada · Solo Jorge C (Admin) o ErikS (Coordinador) pueden editar o eliminar
+                  Ficha fijada · Solo el Administrador (Prof. Jorge Carvajal Vanegas) puede editar o eliminar
                 </span>
               )}
             </div>
@@ -2070,10 +2125,10 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                 <Lock className="h-5 w-5" />
               </div>
               <h3 className="text-lg font-semibold text-foreground">
-                Catálogo sincronizado en espera de fichas
+                Catálogo protegido · Solo lectura
               </h3>
               <p className="mx-auto max-w-md text-xs leading-relaxed text-muted">
-                Aún no hay fichas de especies cargadas. En cuanto el Administrador o Coordinador agregue una especie, aparecerá aquí automáticamente en tiempo real para que puedas observarla y registrar avistamientos.
+                Solo el Administrador del catálogo (Prof. Jorge Carvajal Vanegas) puede agregar, editar o eliminar especies. Cuando se publique una nueva ficha aparecerá aquí automáticamente en tiempo real.
               </p>
             </div>
           ) : (

@@ -93,9 +93,9 @@ export const PERMISOS_CBLS: Record<RolBrigadista, PermisosRolCBLS> = {
     puedeAprobarUsuarios: true,
     puedeAsignarCurador: true, // ErikS y Admin son los únicos que pueden designar Curadores
     puedeGestionarRoles: false, // Solo el Admin está por encima del Coordinador
-    puedeAgregarEspecies: true,
-    puedeEditarEspecies: true,
-    puedeBorrarEspecies: false, // Solo el Administrador (Jorge C) puede borrar especies con su código personal
+    puedeAgregarEspecies: false, // Solo el Administrador (Prof. Jorge Carvajal Vanegas) puede agregar especies
+    puedeEditarEspecies: false, // Solo el Administrador (Prof. Jorge Carvajal Vanegas) puede editar especies y fotos
+    puedeBorrarEspecies: false, // Solo el Administrador (Prof. Jorge Carvajal Vanegas) puede borrar especies
     puedeValidarAvistamientos: true,
     puedeVerPanelAdmin: true,
     participaEnRanking: true,
@@ -809,6 +809,42 @@ export function obtenerPermisosUsuarioCBLS(
   };
 }
 
+export const MENSAJE_SOLO_ADMIN_CATALOGO_CBLS =
+  'Acceso restringido: solo el administrador del catálogo (Prof. Jorge Carvajal Vanegas) puede agregar, editar o eliminar especies.';
+
+/**
+ * Determina si el usuario activo es el Administrador autorizado del catálogo de especies
+ * (ÚNICAMENTE Prof. Jorge Carvajal Vanegas / Jorge C).
+ */
+export function esAdministradorCatalogoCBLS(
+  usuarioActivo: UsuarioPermisoInput,
+): boolean {
+  if (!usuarioActivo) return false;
+  if (
+    usuarioActivo.estadoAprobacion &&
+    usuarioActivo.estadoAprobacion !== ESTADOS_APROBACION_CBLS.APROBADO &&
+    !usuarioActivo.isAdmin
+  ) {
+    return false;
+  }
+
+  const nombre =
+    'nombre' in usuarioActivo && typeof usuarioActivo.nombre === 'string'
+      ? usuarioActivo.nombre
+      : 'observerName' in usuarioActivo &&
+          typeof usuarioActivo.observerName === 'string'
+        ? usuarioActivo.observerName
+        : '';
+
+  const key = normalizeBrigadistaKey(nombre);
+  const permisos = obtenerPermisosUsuarioCBLS(usuarioActivo);
+
+  return (
+    permisos.rol === ROLES_CBLS.ADMIN &&
+    (Boolean(usuarioActivo.isAdmin) || key === 'jorge c')
+  );
+}
+
 /**
  * Guardias de acción (llámalos antes de ejecutar agregar/editar/borrar especies,
  * aprobar usuarios, asignar curadores, validar avistamientos o gestionar roles).
@@ -818,6 +854,17 @@ export function verificarPermisoAccionCBLS(
   accion: AccionPermisoCBLS,
 ): boolean {
   const permisos = obtenerPermisosUsuarioCBLS(usuarioActivo);
+
+  if (
+    accion === 'agregar_especie' ||
+    accion === 'editar_especie' ||
+    accion === 'borrar_especie'
+  ) {
+    if (!esAdministradorCatalogoCBLS(usuarioActivo)) {
+      throw new Error(MENSAJE_SOLO_ADMIN_CATALOGO_CBLS);
+    }
+    return true;
+  }
 
   const mapaAcciones: Record<AccionPermisoCBLS, boolean> = {
     aprobar_usuario: permisos.puedeAprobarUsuarios,
@@ -879,14 +926,15 @@ export function aplicarPermisosEnInterfazCBLS(
 }
 
 /**
- * Verifica si un PIN corresponde a una cuenta con permiso para agregar/editar/borrar especies
- * (Jorge C Administrador o un Coordinador aprobado como ErikS).
+ * Verifica si un PIN corresponde EXCLUSIVAMENTE al Administrador propietario del catálogo
+ * (Prof. Jorge Carvajal Vanegas / Jorge C) para agregar, editar o borrar especies.
  */
 export function verificarPinAutorizadoEspeciesCBLS(
   rawPin: string | null | undefined,
   brigadistas: BrigadistaProfile[] = [],
-  accion: 'agregar_especie' | 'editar_especie' | 'borrar_especie' = 'borrar_especie',
+  _accion: 'agregar_especie' | 'editar_especie' | 'borrar_especie' = 'borrar_especie',
 ): { ok: boolean; actorName?: string; rol?: RolBrigadista } {
+  void _accion;
   const cleanPin = String(rawPin || '').trim();
   if (!cleanPin) return { ok: false };
 
@@ -897,32 +945,16 @@ export function verificarPinAutorizadoEspeciesCBLS(
   const adminProfile = brigadistas.find(
     (u) =>
       normalizeBrigadistaKey(u.nombre) === 'jorge c' &&
+      u.isAdmin === true &&
       u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
   );
   if (adminProfile?.pin && adminProfile.pin === cleanPin) {
     return { ok: true, actorName: adminProfile.nombre, rol: ROLES_CBLS.ADMIN };
   }
 
-  // Cualquier borrado de especies exige estrictamente el código personal del Administrador (Jorge C)
-  if (accion === 'borrar_especie') {
-    return { ok: false };
-  }
-
-  const matched = brigadistas.find(
-    (u) =>
-      u.pin === cleanPin &&
-      u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
-  );
-  if (!matched) return { ok: false };
-
-  const permisos = obtenerPermisosUsuarioCBLS(matched);
-  const allowed =
-    accion === 'agregar_especie'
-      ? permisos.puedeAgregarEspecies
-      : permisos.puedeEditarEspecies;
-
-  if (!allowed) return { ok: false };
-  return { ok: true, actorName: matched.nombre, rol: permisos.rol };
+  // Ningún otro rol (Coordinador, Curador, Delegado, Brigadista, Estudiante o Aliado)
+  // puede agregar, editar o eliminar especies del catálogo.
+  return { ok: false };
 }
 
 /**

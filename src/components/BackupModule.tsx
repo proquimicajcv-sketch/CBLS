@@ -27,6 +27,7 @@ import type {
   SyncDiagnosticSummary,
   UserSession,
 } from '../types/cbls';
+import { esAdministradorCatalogoCBLS } from '../utils/brigadistas';
 import { AdminPinModal } from './AdminPinModal';
 import { OfflineSpeciesCacheBar } from './EmergencyAndNotificationsUI';
 import { Button, Surface, textareaClassName } from './ui';
@@ -98,6 +99,7 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
   const [adminPinModalOpen, setAdminPinModalOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckNote, setUpdateCheckNote] = useState<string | null>(null);
+  const isCatalogAdmin = esAdministradorCatalogoCBLS(userSession);
 
   const kbUsed = (storageBytes / 1024).toFixed(1);
   const totalPendingItems =
@@ -468,26 +470,37 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
                 )}
               </Button>
 
-              <label className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-control border border-border bg-surface px-4 text-sm font-medium text-foreground hover:border-foreground/30">
-                <Upload className="h-4 w-4 text-primary" />
-                Importar archivo JSON
-                <input
-                  type="file"
-                  accept="application/json,.json"
-                  onChange={handleFileImport}
-                  className="sr-only"
-                />
-              </label>
+              {isCatalogAdmin && (
+                <>
+                  <label className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-control border border-border bg-surface px-4 text-sm font-medium text-foreground hover:border-foreground/30">
+                    <Upload className="h-4 w-4 text-primary" />
+                    Importar archivo JSON
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      onChange={handleFileImport}
+                      className="sr-only"
+                    />
+                  </label>
 
-              <Button
-                tone="quiet"
-                onClick={() => setShowManualImport((v) => !v)}
-              >
-                Pegar texto JSON
-              </Button>
+                  <Button
+                    tone="quiet"
+                    onClick={() => setShowManualImport((v) => !v)}
+                  >
+                    Pegar texto JSON
+                  </Button>
+                </>
+              )}
             </div>
 
-            {showManualImport && (
+            {!isCatalogAdmin && (
+              <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-secondary" />
+                La importación de respaldos y la modificación del catálogo están restringidas al Administrador (Prof. Jorge Carvajal Vanegas).
+              </p>
+            )}
+
+            {isCatalogAdmin && showManualImport && (
               <div className="mt-4 space-y-3 border-t border-border pt-4">
                 <textarea
                   rows={4}
@@ -518,26 +531,28 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
             )}
           </div>
 
-          {/* Reset to 0 (Protected by Admin) */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-5">
-            <div>
-              <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                <Lock className="h-3.5 w-3.5 text-secondary" />
-                Vaciar y comenzar desde 0
-              </h4>
-              <p className="text-xs text-muted">
-                Elimina todas las especies y avistamientos en IndexedDB para iniciar desde 0
-              </p>
-            </div>
+          {/* Reset to 0 (Strictly Admin Only) */}
+          {isCatalogAdmin && (
+            <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+              <div>
+                <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5 text-secondary" />
+                  Vaciar y comenzar desde 0
+                </h4>
+                <p className="text-xs text-muted">
+                  Elimina todas las especies y avistamientos en IndexedDB para iniciar desde 0
+                </p>
+              </div>
 
-            <Button
-              tone="coral"
-              onClick={() => setAdminPinModalOpen(true)}
-            >
-              <RotateCcw className="h-4 w-4 text-coral" />
-              Reiniciar base a 0
-            </Button>
-          </div>
+              <Button
+                tone="coral"
+                onClick={() => setAdminPinModalOpen(true)}
+              >
+                <RotateCcw className="h-4 w-4 text-coral" />
+                Reiniciar base a 0
+              </Button>
+            </div>
+          )}
         </Surface>
 
         {/* Sync Batch History */}
