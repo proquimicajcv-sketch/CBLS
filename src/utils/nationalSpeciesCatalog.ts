@@ -2169,6 +2169,40 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
       'Búho pigmeo parcialmente diurno (~16–17 cm) del Pacífico, Valle Central y premontano, reconocible por su corona estriada y largas series de silbidos.',
     references: REF_BIRDS,
   },
+  // =========================================================================
+  // AVES — PASSERELLIDAE (1 nueva · CBLS-SP-618)
+  // =========================================================================
+  {
+    num: 618,
+    scientificName: 'Zonotrichia capensis',
+    commonName: 'Comemaíz',
+    taxon: 'Aves',
+    orderFamily: 'Passeriformes · Passerellidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://cdn.download.ams.birds.cornell.edu/api/v2/asset/321114171/900',
+    altitudinalRange:
+      'Desde ~600 m hasta >3.000 m s. n. m. (muy común en la Zona de los Santos)',
+    habitat:
+      'Jardines, cafetales, potreros arbolados, bordes de bosque, pueblos y áreas abiertas de montaña (CBLS / Valle Central / Tierras Altas).',
+    description:
+      'Gorrión residente muy común de ~13–15 cm, reconocible por su pequeña cresta gris con franjas negras laterales, collar nucal rufo (canela) llamativo y vientre claro. Suele alimentarse en el suelo de semillas e insectos.',
+    ethologyBehavior:
+      'Diurno, confiado y activo desde el amanecer; forrajea principalmente en el suelo dando saltos cortos en busca de semillas, granos e insectos, y se posa en cafetos, cercas y ramas expuestas para vocalizar.',
+    reproductionNotes:
+      'Se reproduce durante gran parte del año (picos entre marzo y septiembre en tierras medias y altas); construye un nido en forma de taza con pastos y raicillas en arbustos bajos, cafetos o taludes, donde deposita 2 a 3 huevos celestes moteados de pardo.',
+    safetyCurationNotes:
+      'Especie típica y abundante en Tarrazú, Dota y León Cortés (ambitoRegistro: "cbls"); región CBLS / Valle Central / Tierras Altas. Su canto melodioso suele escucharse al amanecer desde perchas expuestas.',
+    bioacousticsNotes:
+      'Canto claro, dulce y melodioso audible especialmente al amanecer desde perchas expuestas, compuesto habitualmente por 2 a 3 notas silbadas seguidas de un breve trino vibrante.',
+    featuredNote:
+      'Gorrión residente icónico de la Zona de los Santos, Valle Central y Tierras Altas, reconocible por su pequeña cresta gris y collar nucal rufo.',
+    references: REF_BIRDS,
+  },
 ];
 
 export const NATIONAL_SPECIES_CBLS_CATALOG: SpeciesRecord[] =
