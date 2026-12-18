@@ -1952,6 +1952,66 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
       'Carpintero residente icónico de cafetales, jardines y bosques abiertos, inconfundible por su dorso barrado blanco y negro y su parche nucal amarillo brillante.',
     references: REF_BIRDS,
   },
+  {
+    num: 611,
+    scientificName: 'Todirostrum cinereum',
+    commonName: 'Espatulilla común / Titirijí común',
+    taxon: 'Aves',
+    orderFamily: 'Passeriformes · Tyrannidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcROLz0_W2ybssfshyvaG-Jx9PuCjr01KHhNymsk_lctGynesd5-jqqfFhA&s=10',
+    altitudinalRange: '0–1 800 m s. n. m.',
+    habitat:
+      'Cafetales con sombra, jardines, cercas vivas, charrales, potreros arbolados, bordes de bosque y matorrales húmedos o semiabiertos en ambas vertientes, Valle Central y sectores bajos e intermedios del CBLS.',
+    description:
+      'Mosquerito diminuto y vivaz (9–10 cm; ~6–7 g) de cabeza proporcionalmente grande con pico largo, negro y notoriamente ancho y aplanado en forma de espátula. Corona, rostro y nuca negro azabache contrastando con ojos amarillo pálido muy llamativos, espalda gris oliva, alas negras con dos finas barras amarillas, cola negra estrecha con puntas blancas y partes inferiores enteramente amarillo limón brillante.',
+    ethologyBehavior:
+      'Diurno, sumamente activo e inquieto; suele desplazarse en parejas saltando lateralmente por ramitas delgadas con la cola levantada y meneándola en abanico mientras caza insectos diminutos (escarabajos, moscas, hormigas aladas y arañitas) del envés de las hojas.',
+    reproductionNotes:
+      'Anida entre febrero y julio; ambos miembros de la pareja tejen un característico nido colgante en forma de bolsa o pera alargada con entrada lateral cubierta por un pequeño alero y larga «cola» de fibras vegetales, suspendido de una rama delgada a 1–5 m del suelo (2 huevos blancos con finas pintas pardas).',
+    safetyCurationNotes:
+      'Especie residente frecuente y beneficiosa como controladora natural de pequeños insectos en cafetales y jardines del CBLS. Curaduría: inconfundible por su capucha negra, ojos amarillos, pecho amarillo brillante y pico en espátula; diferenciar de Todirostrum nigriceps (espatulilla cabecinegra, garganta blanca pura y capucha más contrastada, típica de dosel de tierras bajas húmedas) y de Poecilotriccus sylvia (espatulilla gris, cabeza gris y vientre blanquecino).',
+    bioacousticsNotes:
+      'Emite un característico y rápido trino seco o chasquido agudo tipo «tik-tik-tik» o «prrrt» repetido continuamente mientras forrajea entre el follaje.',
+    featuredNote:
+      'Diminuto mosquerito de capucha negra, pecho amarillo limón, ojos amarillos y pico en forma de espátula.',
+    references: REF_BIRDS,
+  },
+  {
+    num: 612,
+    scientificName: 'Amazilia tzacatl',
+    commonName: 'Colibrí colirrufo',
+    taxon: 'Aves',
+    orderFamily: 'Apodiformes · Trochilidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://www.ecoregistros.org/site/images/dataimages/2016/08/21/163250/Amazilia-tzacatl-ECUA3019.JPG',
+    altitudinalRange: '0–1 850 m s. n. m.',
+    habitat:
+      'Jardines, cafetales con sombra, bordes de bosque, cercas vivas, charrales, áreas urbanas arboladas y bosques secundarios desde tierras bajas hasta el Valle Central y sectores bajos e intermedios del CBLS.',
+    description:
+      'Colibrí mediano-robusto (9,5–11 cm; ~4,5–5,5 g) de plumaje verde esmeralda metálico brillante en dorso, cabeza y pecho, abdomen gris pardo pálido con infracobertoras caudales rufas, y cola distintivamente rufo-castaña intensa con bordes finos bronceados oscuros. Pico recto mediano de color rojo coral con la punta negra (algo más oscuro en la mandíbula superior en hembras y juveniles).',
+    ethologyBehavior:
+      'Diurno, muy conspicuo y marcadamente territorial; defiende con vigor parches de flores ricas en néctar (Heliconia, Hamelia, Stachytarpheta, Inga, malvaviscos) y comederos, complementando su dieta con pequeños insectos y arañas capturados al vuelo.',
+    reproductionNotes:
+      'Se reproduce casi todo el año (pico entre enero y agosto); la hembra construye sola una taza compacta de fibras vegetales, telarañas y líquenes fijada en una horquilla a 1–5 m del suelo donde incuba 2 huevos blancos diminutos (~15–16 días).',
+    safetyCurationNotes:
+      'Uno de los polinizadores más abundantes y resilientes de jardines, cafetales y bordes boscosos de Costa Rica. Curaduría: inconfundible por la combinación de pecho verde esmeralda, pico rojizo con punta negra y cola enteramente rufo-castaña; diferenciar de Saucerottia saucerottei (cola azul-acero oscura sin rufo) y de Amazilia rutila (partes inferiores canela-rufo uniformes en lugar de verde).',
+    bioacousticsNotes:
+      'Emite frecuentes llamados secos y metálicos tipo «tsip-tsip-tsip» o parloteos rápidos agresivos al defender flores y bebederos, además de un canto agudo y repetitivo («tsii-tsii-tsiu»).',
+    featuredNote:
+      'Colibrí residente muy común y territorial, inconfundible por su pecho verde brillante, pico rojo con punta negra y cola rufo-castaña.',
+    references: REF_BIRDS,
+  },
 ];
 
 export const NATIONAL_SPECIES_CBLS_CATALOG: SpeciesRecord[] =

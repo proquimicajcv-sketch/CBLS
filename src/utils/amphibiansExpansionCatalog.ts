@@ -341,29 +341,29 @@ const AMPHIBIANS_EXPANSION_SEEDS: AmphibianExpansionSeed[] = [
     scientificName: 'Bolitoglossa silentium',
     commonName: 'Salamandra del Silencio',
     orderFamily: 'Caudata · Plethodontidae',
-    regionBiogeografica: 'CBLS / Montano',
-    subRegionLabel: 'Cordillera de Talamanca',
+    regionBiogeografica: 'Caribe / Llanuras del Norte',
+    subRegionLabel: 'Alta Talamanca (Valle del Silencio / Telire, Costa Rica)',
     iucn: 'EN',
     activityCycle: 'Nocturna',
     photoUrl:
       'https://static.inaturalist.org/photos/316287545/medium.jpeg',
     altitudinalRange: '2 200–2 600 m s. n. m.',
     habitat:
-      'Bosques nubosos primarios de altura en el sector Valle del Silencio y macizos vecinos de Alta Talamanca.',
+      'Bosques húmedos y nubosos de altura en la Estación Biológica Valle del Silencio (Telire, Alta Talamanca, Costa Rica), fuera del polígono oficial CBLS.',
     description:
-      'Salamandra mediana (85–115 mm) de dorso pardo oscuro a castaño con marcas doradas o rojizas sutiles, cola robusta y pies anchos adaptados a superficies musgosas húmedas.',
+      'Salamandra sin pulmones (Plethodontidae, subgénero Eladinea) con intercambio gaseoso cutáneo y desarrollo directo; descrita formalmente en 2024 a partir de material recolectado en 2008 en la Estación Biológica Valle del Silencio (Telire, Alta Talamanca, Costa Rica), conocida por poquísimos ejemplares documentados.',
     ethologyBehavior:
-      'Nocturna y semiarborícola en sotobosque frío de bosque nuboso; se refugia entre epífitas y bajo madera húmeda durante el día.',
+      'Nocturna y dependiente de alta humedad ambiental para el intercambio gaseoso cutáneo en bosques nubosos y montanos húmedos de altura.',
     reproductionNotes:
-      'Desarrollo directo terrestre bajo musgos y hojarasca profunda del bosque montano.',
+      'Desarrollo directo terrestre (sin fase larvaria acuática), característico de los pletodóntidos del subgénero Eladinea.',
     curationNotes:
-      'Endémica de Alta Talamanca (sector Valle del Silencio, descrita en 2023; EN). Proteger la ubicación precisa de cualquier avistamiento.',
+      'Nota de curaduría: NO corresponde a Tarrazú, Dota ni León Cortés (fuera del polígono oficial CBLS). Si se documenta en Alta Talamanca (Valle del Silencio / Telire), debe registrarse con ambitoRegistro: "externo". Su distribución y estado de conservación cuentan con escasos registros reportados (conocida por poquísimos ejemplares documentados); proteger siempre las coordenadas exactas ante cualquier hallazgo.',
     bioacousticsNotes:
-      'Sin vocalización; pletodóntido sin pulmones.',
+      'Sin vocalización; salamandra sin pulmones (Plethodontidae, subgénero Eladinea) con intercambio gaseoso cutáneo.',
     featuredNote:
-      'Salamandra endémica del remoto Valle del Silencio en Alta Talamanca, bioindicadora de bosques nubosos prístinos.',
+      'Salamandra sin pulmones de desarrollo directo (subgénero Eladinea) descrita en 2024 a partir de material de 2008 en Valle del Silencio (Telire, fuera del CBLS); poquísimos ejemplares documentados.',
     references:
-      'Arias, E., Chaves, G. & Parra-Olea, G. (2023). Salamanders of High Talamanca, Costa Rica. | AmphibiaWeb & IUCN Red List.',
+      'Descripción formal (2024) basada en material recolectado en 2008 en la Estación Biológica Valle del Silencio, Telire, Alta Talamanca, Costa Rica (Bolitoglossa silentium, subgénero Eladinea). | AmphibiaWeb.',
   },
   {
     num: 593,
