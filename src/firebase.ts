@@ -373,6 +373,23 @@ export function toFirestoreSpeciesPayload(
   if (typeof raw.featuredNote === 'string' && raw.featuredNote.trim()) {
     payload.featuredNote = raw.featuredNote.trim().slice(0, 500);
   }
+  if (raw.taxon === 'Mamíferos') {
+    if (typeof raw.huellaUrl === 'string' && raw.huellaUrl.trim()) {
+      payload.huellaUrl = raw.huellaUrl.trim().slice(0, 2000);
+    }
+    if (
+      typeof raw.huellaDescripcion === 'string' &&
+      raw.huellaDescripcion.trim()
+    ) {
+      payload.huellaDescripcion = raw.huellaDescripcion.trim().slice(0, 2000);
+    }
+    if (typeof raw.huellaTamano === 'string' && raw.huellaTamano.trim()) {
+      payload.huellaTamano = raw.huellaTamano.trim().slice(0, 160);
+    }
+    if (typeof raw.huellaNotas === 'string' && raw.huellaNotas.trim()) {
+      payload.huellaNotas = raw.huellaNotas.trim().slice(0, 2000);
+    }
+  }
   if (typeof raw.creatorName === 'string' && raw.creatorName.trim()) {
     payload.creatorName = raw.creatorName.trim().slice(0, 120);
   }

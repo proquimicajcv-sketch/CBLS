@@ -3119,6 +3119,9 @@ export function useCblsStore() {
       if (localRecord.macroPhotoUrl) {
         void refrescarFotoEspecieCacheCBLS(localRecord.macroPhotoUrl);
       }
+      if (localRecord.huellaUrl) {
+        void refrescarFotoEspecieCacheCBLS(localRecord.huellaUrl);
+      }
 
       if (isOfflineNow) {
         await enqueueOutbox({
@@ -3219,6 +3222,7 @@ export function useCblsStore() {
       outboxRef.current = remainingQueue;
       setOutboxItems(remainingQueue);
       void evictSpeciesPhotoFromOfflineCache(targetSp?.photoUrl);
+      void evictSpeciesPhotoFromOfflineCache(targetSp?.huellaUrl);
       void refreshMediaStats();
 
       const nextSpecies = latestDataRef.current.species.filter((s) => s.id !== speciesId);

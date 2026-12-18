@@ -93,6 +93,10 @@ service cloud.firestore {
           'regionBiogeografica',
           'ecology',
           'featuredNote',
+          'huellaUrl',
+          'huellaDescripcion',
+          'huellaTamano',
+          'huellaNotas',
           'updatedAt',
           'synced',
           'creatorName'
@@ -118,6 +122,10 @@ service cloud.firestore {
         && (!('regionBiogeografica' in data) || (data.regionBiogeografica in ['CBLS / Montano', 'Caribe / Llanuras del Norte', 'Pacífico Seco', 'Pacífico Sur / Osa', 'Tierras Bajas (Ambas Vertientes)', 'Dulceacuícola', 'Marino / Costero']))
         && isValidEcology(data.ecology)
         && (!('featuredNote' in data) || (data.featuredNote is string && data.featuredNote.size() <= 500))
+        && (!('huellaUrl' in data) || (data.huellaUrl is string && data.huellaUrl.size() <= 2000))
+        && (!('huellaDescripcion' in data) || (data.huellaDescripcion is string && data.huellaDescripcion.size() <= 2000))
+        && (!('huellaTamano' in data) || (data.huellaTamano is string && data.huellaTamano.size() <= 160))
+        && (!('huellaNotas' in data) || (data.huellaNotas is string && data.huellaNotas.size() <= 2000))
         && data.updatedAt is string && data.updatedAt.size() <= 64
         && data.synced is bool
         && (!('creatorName' in data) || (data.creatorName is string && data.creatorName.size() <= 120));
@@ -405,6 +413,10 @@ service cloud.firestore {
           'regionBiogeografica',
           'ecology',
           'featuredNote',
+          'huellaUrl',
+          'huellaDescripcion',
+          'huellaTamano',
+          'huellaNotas',
           'updatedAt',
           'synced',
           'creatorName'

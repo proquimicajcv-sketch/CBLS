@@ -108,6 +108,7 @@ import {
   generarLecturaSencillaSeccionesCBLS,
 } from '../utils/speciesEducation';
 import { AdminPinModal } from './AdminPinModal';
+import { MammalTrackCard, MammalTrackImage } from './MammalTrackUi';
 import {
   EasySummaryModal,
   GlossaryAnnotatedText,
@@ -813,6 +814,20 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
         ? ''
         : draft.bioacoustics.notes.trim(),
     },
+    huellaUrl:
+      draft.taxon === 'Mamíferos' ? draft.huellaUrl?.trim() || undefined : undefined,
+    huellaDescripcion:
+      draft.taxon === 'Mamíferos'
+        ? draft.huellaDescripcion?.trim() || undefined
+        : undefined,
+    huellaTamano:
+      draft.taxon === 'Mamíferos'
+        ? draft.huellaTamano?.trim() || undefined
+        : undefined,
+    huellaNotas:
+      draft.taxon === 'Mamíferos'
+        ? draft.huellaNotas?.trim() || undefined
+        : undefined,
     creatorName: draft.creatorName || currentUser?.observerName || 'Administrador',
   });
 
@@ -1928,6 +1943,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
               )}
             </div>
 
+            {/* Mammal Individual Track / Footprint Card (only for Mamíferos with track data) */}
+            <MammalTrackCard species={activeSpecies} />
+
             {/* Bioacoustic Status OR Botanical Substrate/Microhabitat */}
             <div className="flex flex-wrap items-center justify-between gap-4 p-5">
               <div className="min-w-0 flex-1 space-y-1">
@@ -2644,6 +2662,124 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                   </Field>
                 </div>
               </div>
+
+              {/* Block 2B: Huella / Pisada Individual (SOLO Mamíferos · Solo Administrador) */}
+              {draft.taxon === 'Mamíferos' && isAdmin && (
+                <div className="space-y-4 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                        <PawPrint className="h-4 w-4 text-primary" />
+                        Huella / Pisada individual (Mamíferos)
+                      </h3>
+                      <p className="text-xs text-muted">
+                        Campos opcionales para comparar rastros en campo (compatible con caché offline cbls-especies-v1).
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field
+                      label="Ruta o URL de la huella (huellaUrl)"
+                      hint="SVG/PNG en /huellas/... o enlace https://..."
+                      htmlFor="sp-huella-url"
+                    >
+                      <input
+                        id="sp-huella-url"
+                        type="text"
+                        inputMode="url"
+                        placeholder="/huellas/puma-concolor.svg"
+                        value={draft.huellaUrl || ''}
+                        onChange={(e) =>
+                          setDraft((p) => ({ ...p, huellaUrl: e.target.value }))
+                        }
+                        className={inputClassName}
+                      />
+                    </Field>
+
+                    <Field
+                      label="Tamaño aproximado (huellaTamano)"
+                      hint="Opcional · en cm"
+                      htmlFor="sp-huella-tamano"
+                    >
+                      <input
+                        id="sp-huella-tamano"
+                        type="text"
+                        placeholder="Ej. 8–10 cm de largo"
+                        value={draft.huellaTamano || ''}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            huellaTamano: e.target.value,
+                          }))
+                        }
+                        className={inputClassName}
+                      />
+                    </Field>
+
+                    <Field
+                      label="Rasgos diagnósticos (huellaDescripcion)"
+                      hint="Dedos, garras y forma de la almohadilla"
+                      htmlFor="sp-huella-desc"
+                      className="sm:col-span-2"
+                    >
+                      <textarea
+                        id="sp-huella-desc"
+                        rows={2}
+                        placeholder="Ej. 4 dedos ovalados sin marcas de garras; almohadilla plantar trilobulada en la base."
+                        value={draft.huellaDescripcion || ''}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            huellaDescripcion: e.target.value,
+                          }))
+                        }
+                        className={textareaClassName}
+                      />
+                    </Field>
+
+                    <Field
+                      label="Tip de diferenciación en campo (huellaNotas)"
+                      hint="Opcional · comparación con especies similares"
+                      htmlFor="sp-huella-notas"
+                      className="sm:col-span-2"
+                    >
+                      <textarea
+                        id="sp-huella-notas"
+                        rows={2}
+                        placeholder="Ej. A diferencia de cánidos (coyote/zorro), no marca garras y los dedos son asimétricos."
+                        value={draft.huellaNotas || ''}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            huellaNotas: e.target.value,
+                          }))
+                        }
+                        className={textareaClassName}
+                      />
+                    </Field>
+                  </div>
+
+                  {draft.huellaUrl?.trim() && (
+                    <div className="flex items-center gap-3 rounded-xl border border-emerald-900/70 bg-[#071711] p-3">
+                      <MammalTrackImage
+                        src={draft.huellaUrl}
+                        alt={`Vista previa de huella de ${draft.commonName || 'mamífero'}`}
+                        compact
+                        className="shrink-0"
+                      />
+                      <div className="min-w-0 text-xs text-muted">
+                        <p className="font-semibold text-foreground">
+                          Vista previa de silueta
+                        </p>
+                        <p className="truncate font-mono text-[11px] text-emerald-300/80">
+                          {draft.huellaUrl.trim()}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Block 3: Bioacoustics (Fauna) OR Substrate & Microhabitat (Flora) */}
               <div className="space-y-4 p-5">

@@ -123,6 +123,10 @@ export interface SpeciesRecord {
   regionBiogeografica?: RegionBiogeograficaCBLS;
   ecology: EcologyFields;
   featuredNote?: string;
+  huellaUrl?: string;
+  huellaDescripcion?: string;
+  huellaTamano?: string;
+  huellaNotas?: string;
   updatedAt: string;
   synced: boolean;
   creatorName?: string;

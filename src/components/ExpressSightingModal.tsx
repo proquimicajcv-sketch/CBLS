@@ -4,6 +4,7 @@ import {
   Camera,
   Check,
   Compass,
+  Footprints,
   Headphones,
   HelpCircle,
   ImagePlus,
@@ -74,6 +75,10 @@ import {
   PhotoSpeciesSuggestBox,
   type PhotoSpeciesCandidate,
 } from './PhotoSpeciesSuggestBox';
+import {
+  esUrlHuellaSeguraCBLS,
+  MammalTrackGuideModal,
+} from './MammalTrackUi';
 
 interface ExpressSightingModalProps {
   open: boolean;
@@ -148,6 +153,14 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     useState<EstatusMigratorioCBLS>(ESTATUS_MIGRATORIO_CBLS.POR_CONFIRMAR);
   const [tipoEvidencia, setTipoEvidencia] = useState<TipoEvidenciaAvistamiento>(
     TIPO_EVIDENCIA_DEFAULT,
+  );
+  const [trackGuideOpen, setTrackGuideOpen] = useState<boolean>(false);
+  const mammalsWithTrackCount = useMemo(
+    () =>
+      speciesList.filter(
+        (sp) => sp.taxon === 'Mamíferos' && esUrlHuellaSeguraCBLS(sp.huellaUrl),
+      ).length,
+    [speciesList],
   );
   const userEditedMigratoryRef = useRef<boolean>(false);
 
@@ -355,6 +368,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
   useEffect(() => {
     if (!open) {
       gpsRequestIdRef.current += 1;
+      setTrackGuideOpen(false);
       return;
     }
     const defaultCanton = brigadaToSightingCanton(currentUser?.brigada);
@@ -365,6 +379,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     setUnknownHint('');
     setQuickNotes('');
     setTipoEvidencia(TIPO_EVIDENCIA_DEFAULT);
+    setTrackGuideOpen(false);
     setCanton(defaultCanton);
     setLatitude(defaultAnchor.lat);
     setLongitude(defaultAnchor.lng);
@@ -1240,6 +1255,23 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                   );
                 })}
               </div>
+
+              {tipoEvidencia === 'Huella / Rastro' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-700/60 bg-[#071c15] px-3 py-2">
+                  <span className="text-[11px] text-emerald-100/85">
+                    ¿Comparando pisadas de mamíferos en campo?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTrackGuideOpen(true)}
+                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 hover:text-white"
+                  >
+                    <Footprints className="h-3.5 w-3.5 text-emerald-300" />
+                    Ver guía de huellas
+                    {mammalsWithTrackCount > 0 ? ` (${mammalsWithTrackCount})` : ''}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Quick Media Capture: Photo (Camera/Gallery), Video (<=15MB), Audio (Record/File <=8MB) */}
@@ -1767,6 +1799,18 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
           </div>
         </form>
       </div>
+
+      <MammalTrackGuideModal
+        open={trackGuideOpen}
+        speciesList={speciesList}
+        selectedSpeciesId={selectedSpeciesId}
+        onSelectSpecies={(sp) => {
+          setSelectedSpeciesId(sp.id);
+          setUnknownMode(false);
+          setAiSuggestedApplied(null);
+        }}
+        onClose={() => setTrackGuideOpen(false)}
+      />
     </div>
   );
 };

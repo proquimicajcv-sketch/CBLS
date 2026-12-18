@@ -420,8 +420,10 @@ function collectSpeciesImageUrls(listaEspecies: SpeciesRecord[] = []): string[] 
   listaEspecies.forEach((especie) => {
     const mainUrl = (especie.photoUrl || '').trim();
     const macroUrl = (especie.macroPhotoUrl || '').trim();
+    const huellaUrl = (especie.huellaUrl || '').trim();
     if (mainUrl && !mainUrl.startsWith('data:')) urlsSet.add(mainUrl);
     if (macroUrl && !macroUrl.startsWith('data:')) urlsSet.add(macroUrl);
+    if (huellaUrl && !huellaUrl.startsWith('data:')) urlsSet.add(huellaUrl);
   });
   return Array.from(urlsSet);
 }

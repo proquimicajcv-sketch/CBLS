@@ -56,6 +56,10 @@
           ]
         },
         "featuredNote": { "type": "string", "maxLength": 500 },
+        "huellaUrl": { "type": "string", "maxLength": 2000 },
+        "huellaDescripcion": { "type": "string", "maxLength": 2000 },
+        "huellaTamano": { "type": "string", "maxLength": 160 },
+        "huellaNotas": { "type": "string", "maxLength": 2000 },
         "updatedAt": { "type": "string", "maxLength": 64 },
         "synced": { "type": "boolean" },
         "creatorName": { "type": "string", "maxLength": 120 }
