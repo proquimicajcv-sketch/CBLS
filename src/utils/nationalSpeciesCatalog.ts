@@ -2012,6 +2012,99 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
       'Colibrí residente muy común y territorial, inconfundible por su pecho verde brillante, pico rojo con punta negra y cola rufo-castaña.',
     references: REF_BIRDS,
   },
+  // =========================================================================
+  // AVES — PÁJAROS ESTACA / NYCTIBIIDAE (3 nuevas · CBLS-SP-613 a CBLS-SP-615)
+  // =========================================================================
+  {
+    num: 613,
+    scientificName: 'Nyctibius grandis',
+    commonName: 'Pájaro estaca mayor',
+    taxon: 'Aves',
+    orderFamily: 'Nyctibiiformes · Nyctibiidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/691164722/medium.jpg',
+    altitudinalRange: '0–600 m s. n. m.',
+    habitat:
+      'Bosques húmedos primarios y secundarios maduros, claros boscosos y bordes en áreas bajas de la vertiente Caribe y Pacífico Sur; percha diurna en ramas gruesas o tocones altos y caza aérea nocturna de insectos grandes.',
+    description:
+      'El miembro más grande de la familia Nyctibiidae en Costa Rica (48–56 cm; ~450–620 g), de silueta corpulenta, cabeza ancha, ojos muy grandes y oscuros (iris pardo oscuro sin anillo amarillo brillante) y boca sumamente amplia con pico corto. Plumaje sumamente críptico de tono blanquecino, crema y gris pálido finamente vermiculado y moteado de negro, pardo y ante, simulando corteza clara o liquen en ramas altas.',
+    ethologyBehavior:
+      'Estrictamente nocturno y solitario; durante el día descansa completamente inmóvil en posición semierecta sobre ramas horizontales gruesas o tocones elevados confiando en su camuflaje. Al anochecer realiza salidas aéreas cortas y silenciosas desde perchas altas del dosel para capturar escarabajos grandes, saltamontes, polillas gigantes y ocasionalmente pequeños murciélagos.',
+    reproductionNotes:
+      'No construye nido; la hembra deposita un único huevo blanco con manchas pardo-lila directamente en una pequeña depresión o hendidura de una rama gruesa o tocón elevado (10–25 m de altura), donde ambos adultos se turnan para incubarlo (~30–33 días) manteniendo postura mimética de rama rota.',
+    safetyCurationNotes:
+      'Especie propia de tierras bajas húmedas fuera del rango montano habitual del CBLS (registrar con ambitoRegistro: "externo" en giras de tierras bajas). Curaduría: inconfundible por su gran tamaño (casi el doble que N. griseus), plumaje notoriamente más claro y blanquecino, ojos oscuros (no amarillo brillante) y canto gutural grave y áspero; diferenciar de Nyctibius jamaicensis y Nyctibius griseus, más pequeños, más pardos/grisáceos y de ojos amarillos llamativos.',
+    bioacousticsNotes:
+      'Vocalización nocturna profunda, ronca y gutural tipo «baaaaoo» o «orr-oorr» con calidad áspera de rana o garza, emitida con mayor frecuencia en noches de luna llena.',
+    featuredNote:
+      'El pájaro estaca más grande de Costa Rica, de plumaje claro críptico y ojos oscuros; cazador aéreo nocturno del dosel de tierras bajas húmedas.',
+    references: REF_BIRDS,
+  },
+  {
+    num: 614,
+    scientificName: 'Nyctibius jamaicensis',
+    commonName: 'Pájaro estaca norteño',
+    taxon: 'Aves',
+    orderFamily: 'Nyctibiiformes · Nyctibiidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://static.inaturalist.org/photos/258420329/medium.jpeg',
+    altitudinalRange: '0–1 500 m s. n. m.',
+    habitat:
+      'Tierras Bajas / Premontano: bosques húmedos y secos, bordes boscosos, áreas semiabiertas, bosques de galería y zonas arboladas; adopta postura críptica vertical durante el día sobre tocones, ramas quebradas o postes.',
+    description:
+      'Pájaro estaca mediano-grande (38–46 cm; ~210–330 g) de cabeza ancha, enormes ojos amarillo dorado intenso (con reflejo ocular rojizo-anaranjado fuerte a la linterna) y cola larga. Plumaje críptico pardo grisáceo a pardo canela con estrías negras gruesas en corona, dorso y pecho, finas barras oscuras en la cola y un parche claro moteado en las cobertoras alares; muestra diminutas hendiduras en los párpados superiores que le permiten percibir movimiento con los ojos cerrados.',
+    ethologyBehavior:
+      'Nocturno y crepuscular; durante el día se posa erguido en el extremo de una rama seca o poste con el pico apuntando al cielo, los ojos cerrados y el plumaje comprimido hasta parecer la prolongación del tronco. De noche caza al vuelo desde perchas expuestas atrapando escarabajos, polillas grandes, termitas aladas y otros insectos nocturnos.',
+    reproductionNotes:
+      'No elabora estructura de nido; coloca un solo huevo blanco manchado de pardo y gris en una concavidad natural de una rama rota o tocón a 3–15 m de altura. El polluelo nace cubierto de plumón blanco y adopta la postura rígida de rama seca desde temprana edad.',
+    safetyCurationNotes:
+      'Distribución en Tierras Bajas / Premontano (muy típico del Pacífico Seco, Pacífico Central, Valle Central y zonas arboladas bajas/premontanas; si se documenta en sectores premontanos dentro del polígono CBLS validar con evidencia acústica o fotográfica clara, y usar ambitoRegistro: "externo" en giras fuera del corredor). Curaduría: visualmente casi idéntico a Nyctibius griseus, aunque ligeramente más grande y con tonos algo más contrastados; la separación definitiva en campo es vocal (N. jamaicensis emite un sonido áspero y gutural «kwaaah-kwaaah», mientras N. griseus emite silbidos lastimeros descendentes).',
+    bioacousticsNotes:
+      'Emite un llamado nocturno ronco, áspero y nasal tipo «kwaaaah» o «rraaah-rraaah» repetido lentamente, completamente distinto de los silbidos melancólicos de Nyctibius griseus.',
+    featuredNote:
+      'Maestro del camuflaje vertical en tierras bajas y premontano, separable de N. griseus principalmente por su voz ronca y gutural.',
+    references: REF_BIRDS,
+  },
+  {
+    num: 615,
+    scientificName: 'Nyctibius griseus',
+    commonName: 'Pájaro estaca común',
+    taxon: 'Aves',
+    orderFamily: 'Nyctibiiformes · Nyctibiidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/508102028/medium.jpg',
+    altitudinalRange: '0–1 250 m s. n. m.',
+    habitat:
+      'Tierras Bajas / Premontano: bordes de bosque húmedo, arboledas despejadas, potreros arbolados, cafetales con sombra y áreas agrícolas arboladas hasta cerca de 1 250 m s. n. m.',
+    description:
+      'Pájaro estaca mediano (33–38 cm; ~145–205 g) de silueta estilizada, cola larga, boca muy ancha con pico diminuto y enormes ojos amarillo brillante. Plumaje críptico gris pardusco a castaño grisáceo con finas estrías negruzcas, manchas oscuras dispersas en el pecho y estrechas barras pálidas en la cola; al adoptar postura defensiva estira el cuerpo verticalmente con el pico hacia arriba imitando una estaca o rama quebrada.',
+    ethologyBehavior:
+      'Estrictamente nocturno; pasa las horas diurnas completamente inmóvil en tocones, postes de cerca o ramas secas expuestas. Al caer la tarde inicia vuelos breves en bucle desde perchas despejadas para capturar escarabajos, polillas, saltamontes y hormigas o termitas aladas.',
+    reproductionNotes:
+      'Deposita un único huevo blanco con motas pardas y violáceas directamente sobre una pequeña depresión en el extremo de un tocón o rama horizontal (3–15 m del suelo); ambos padres comparten la incubación (~30–33 días) y alimentan al pichón por regurgitación nocturna durante ~7 semanas.',
+    safetyCurationNotes:
+      'Distribución en Tierras Bajas / Premontano hasta cerca de 1 250 m s. n. m. (común en ambas vertientes húmedas y sectores bajos del Pacífico Central/Sur; puede rozar los bordes premontanos más bajos cercanos al CBLS; usar ambitoRegistro: "externo" fuera del polígono oficial). Curaduría: muy similar en plumaje a Nyctibius jamaicensis (algo menor y más grisáceo en promedio); la identificación más confiable en campo es su famoso canto nocturno de notas silbadas descendentes y melancólicas.',
+    bioacousticsNotes:
+      'Inconfundible serie nocturna de 5 a 7 silbidos claros, aflautados y melancólicos que descienden progresivamente en tono y volumen («puuu-pu-pu-pu-pu»), especialmente frecuente en noches despejadas de luna.',
+    featuredNote:
+      'Famoso por su mimetismo perfecto de rama rota durante el día y su inconfundible serie nocturna de silbidos descendentes melancólicos.',
+    references: REF_BIRDS,
+  },
 ];
 
 export const NATIONAL_SPECIES_CBLS_CATALOG: SpeciesRecord[] =
