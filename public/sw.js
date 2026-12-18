@@ -1,17 +1,23 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v51';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v53';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
 const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
 const SPECIES_TRACK_PRECACHE_URLS = [
   '/huellas/armadillo.png',
+  '/huellas/caucel.png',
   '/huellas/coyote.png',
+  '/huellas/danta.png',
   '/huellas/guatusa.png',
   '/huellas/jaguar.png',
   '/huellas/mapache.png',
   '/huellas/ocelote.png',
+  '/huellas/oncilla.jpeg',
   '/huellas/pizote.png',
   '/huellas/puma.png',
+  '/huellas/saino.png',
   '/huellas/tepezcuintle.png',
   '/huellas/venado.png',
+  '/huellas/venado-cola-blanca.png',
+  '/huellas/yaguarundi.png',
   '/huellas/zorro-pelon.png',
 ];
 

@@ -417,15 +417,21 @@ export interface ResultadoPrecargaImagenesCBLS {
 
 export const CORE_TRACK_PRECACHE_URLS = [
   '/huellas/armadillo.png',
+  '/huellas/caucel.png',
   '/huellas/coyote.png',
+  '/huellas/danta.png',
   '/huellas/guatusa.png',
   '/huellas/jaguar.png',
   '/huellas/mapache.png',
   '/huellas/ocelote.png',
+  '/huellas/oncilla.jpeg',
   '/huellas/pizote.png',
   '/huellas/puma.png',
+  '/huellas/saino.png',
   '/huellas/tepezcuintle.png',
   '/huellas/venado.png',
+  '/huellas/venado-cola-blanca.png',
+  '/huellas/yaguarundi.png',
   '/huellas/zorro-pelon.png',
 ] as const;
 

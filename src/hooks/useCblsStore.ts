@@ -190,19 +190,225 @@ function normalizeSpeciesNameKey(value?: string | null): string {
     .trim();
 }
 
+interface MammalTrackDefaultEntry {
+  huellaUrl: string;
+  replaceLegacyUrl?: string;
+  huellaTamano?: string;
+  huellaDescripcion?: string;
+  huellaNotas?: string;
+}
+
+const MAMMAL_TRACK_CATALOG_DEFAULTS: Record<string, MammalTrackDefaultEntry> = {
+  'dasypus novemcinctus': {
+    huellaUrl: '/huellas/armadillo.png',
+    huellaTamano: '3–5 cm de largo (según sustrato)',
+    huellaDescripcion:
+      'Delantera con 4 dedos y garras largas/rectas (las 2 centrales más marcadas); trasera con 5 dedos y almohadilla compacta.',
+    huellaNotas:
+      'Útil en veredas húmedas y bordes de quebrada; comparar con patrón de marcha en Captura Express (Huella / Rastro).',
+  },
+  'canis latrans': {
+    huellaUrl: '/huellas/coyote.png',
+    huellaTamano: '5,5–7 cm de largo',
+    huellaDescripcion:
+      '4 dedos ovalados con garras visibles; almohadilla plantar triangular.',
+    huellaNotas:
+      'Más estrecha y alargada que la de un perro doméstico similar.',
+  },
+  'tapirus bairdii': {
+    huellaUrl: '/huellas/danta.png',
+    huellaTamano: '15–20 cm de ancho',
+    huellaDescripcion:
+      '3 dedos anteriores grandes y redondeados con pezuñas marcadas (en pata delantera puede marcarse un cuarto dedo externo en lodo blando).',
+    huellaNotas:
+      'Inconfundible por su gran tamaño; común en barro y orillas de quebradas en bosque nuboso.',
+  },
+  'dasyprocta punctata': {
+    huellaUrl: '/huellas/guatusa.png',
+    huellaTamano: '3–5 cm de largo',
+    huellaDescripcion:
+      'Pata trasera alargada con 3 dedos en punta de flecha; delantera con 3–4 dedos.',
+    huellaNotas:
+      'No confundir con ave por la forma tridáctila alargada de la pata trasera.',
+  },
+  'panthera onca': {
+    huellaUrl: '/huellas/jaguar.png',
+    huellaTamano: '8–11 cm de largo',
+    huellaDescripcion:
+      '4 dedos anchos y redondeados sin uñas; almohadilla central grande y trilobulada.',
+    huellaNotas:
+      'Huella de felino más grande de Costa Rica; suele ser más ancha que larga.',
+  },
+  'procyon lotor': {
+    huellaUrl: '/huellas/mapache.png',
+    huellaTamano: '5–8 cm de largo',
+    huellaDescripcion:
+      '5 dedos largos y delgados en forma de mano humana; talón largo en pata trasera.',
+    huellaNotas: 'Común en lodo y arena junto a quebradas y ríos.',
+  },
+  'leopardus pardalis': {
+    huellaUrl: '/huellas/ocelote.png',
+    huellaTamano: '4–5 cm de ancho',
+    huellaDescripcion:
+      '4 dedos redondeados sin marcas de garras; almohadilla plantar trilobulada.',
+    huellaNotas:
+      'Similar a gato doméstico pero más grande y robusta; sin uñas visibles.',
+  },
+  'nasua narica': {
+    huellaUrl: '/huellas/pizote.png',
+    huellaTamano: '4–6 cm de largo',
+    huellaDescripcion:
+      '5 dedos paralelos con garras prominentes y almohadilla ancha.',
+    huellaNotas:
+      'A diferencia del mapache, los dedos están menos abiertos en abanico y marcan más uña.',
+  },
+  'puma concolor': {
+    huellaUrl: '/huellas/puma.png',
+    huellaTamano: '7–9,5 cm de largo',
+    huellaDescripcion:
+      '4 dedos ovalados asimétricos sin marcas de garras; almohadilla plantar trilobulada en la base y bilobulada al frente.',
+    huellaNotas:
+      'Más estrecha y alargada que la del jaguar; sin uñas visibles, con el dedo central ligeramente adelantado.',
+  },
+  'pecari tajacu': {
+    huellaUrl: '/huellas/saino.png',
+    huellaTamano: '3,5–5 cm de largo',
+    huellaDescripcion:
+      'Dos pezuñas redondeadas y juntas; en lodo profundo pueden marcarse las pezuñas accesorias superiores.',
+    huellaNotas:
+      'Más redondeada y pequeña que la del venado; suele aparecer en grupos en veredas húmedas.',
+  },
+  'dicotyles tajacu': {
+    huellaUrl: '/huellas/saino.png',
+    huellaTamano: '3,5–5 cm de largo',
+    huellaDescripcion:
+      'Dos pezuñas redondeadas y juntas; en lodo profundo pueden marcarse las pezuñas accesorias superiores.',
+    huellaNotas:
+      'Más redondeada y pequeña que la del venado; suele aparecer en grupos en veredas húmedas.',
+  },
+  'cuniculus paca': {
+    huellaUrl: '/huellas/tepezcuintle.png',
+    huellaTamano: '4–6 cm (trasera más larga)',
+    huellaDescripcion:
+      '4 dedos cortos delante y pata trasera alargada con 3 dedos principales.',
+    huellaNotas:
+      'Frecuente cerca de quebradas y bajo árboles con frutos caídos.',
+  },
+  'mazama temama': {
+    huellaUrl: '/huellas/venado.png',
+    huellaTamano: '3,5–4,5 cm de largo',
+    huellaDescripcion:
+      'Dos pezuñas estrechas y puntiagudas en forma de corazón o gota.',
+    huellaNotas:
+      'Más pequeña y fina que la huella de venado cola blanca o ganado.',
+  },
+  'odocoileus virginianus': {
+    huellaUrl: '/huellas/venado-cola-blanca.png',
+    replaceLegacyUrl: '/huellas/venado.png',
+    huellaTamano: '5–7 cm de largo',
+    huellaDescripcion:
+      'Dos pezuñas en forma de corazón o gota alargada, más grandes y anchas que las del cabro de monte.',
+    huellaNotas:
+      'Diferencia con Mazama temama: mayor tamaño y puntas ligeramente más separadas.',
+  },
+  'didelphis marsupialis': {
+    huellaUrl: '/huellas/zorro-pelon.png',
+    huellaTamano: '4–6 cm de largo',
+    huellaDescripcion:
+      '5 dedos; la pata trasera presenta un pulgar oponible muy abierto.',
+    huellaNotas:
+      'El pulgar separado en la huella trasera es inconfundible en senderos húmedos.',
+  },
+  'leopardus wiedii': {
+    huellaUrl: '/huellas/caucel.png',
+    huellaTamano: '~3 cm (delantera y trasera)',
+    huellaDescripcion:
+      '4 dedos finos y redondeados sin marcas de uñas; almohadilla compacta.',
+    huellaNotas:
+      'En Costa Rica se llama caucel o margay (no manigordo). Peso típico: 2.6–4.5 kg; largo: 0.48–0.75 m.',
+  },
+  'leopardus tigrinus': {
+    huellaUrl: '/huellas/oncilla.jpeg',
+    huellaTamano: '~2–2.5 cm (delantera y trasera)',
+    huellaDescripcion:
+      '4 dedos pequeños sin marcas de uñas; almohadilla proporcionalmente estrecha.',
+    huellaNotas:
+      'Requiere escala en campo. Peso típico: 1.5–3.5 kg; largo: 0.45–0.65 m. Considerar revisión taxonómica L. pardinoides.',
+  },
+  'leopardus pardinoides': {
+    huellaUrl: '/huellas/oncilla.jpeg',
+    huellaTamano: '~2–2.5 cm (delantera y trasera)',
+    huellaDescripcion:
+      '4 dedos pequeños sin marcas de uñas; almohadilla proporcionalmente estrecha.',
+    huellaNotas:
+      'Requiere escala en campo. Peso típico: 1.5–3.5 kg; largo: 0.45–0.65 m. Considerar revisión taxonómica L. pardinoides.',
+  },
+  'herpailurus yagouaroundi': {
+    huellaUrl: '/huellas/yaguarundi.png',
+    huellaTamano: '~3.5–4.5 cm (delantera y trasera)',
+    huellaDescripcion:
+      '4 dedos algo más alargados que en gatos moteados, sin marcas de garras visibles.',
+    huellaNotas: 'Peso típico: 3.5–6 kg; largo: 0.55–0.77 m.',
+  },
+  'puma yagouaroundi': {
+    huellaUrl: '/huellas/yaguarundi.png',
+    huellaTamano: '~3.5–4.5 cm (delantera y trasera)',
+    huellaDescripcion:
+      '4 dedos algo más alargados que en gatos moteados, sin marcas de garras visibles.',
+    huellaNotas: 'Peso típico: 3.5–6 kg; largo: 0.55–0.77 m.',
+  },
+};
+
+function computeMammalTrackPatch(sp: SpeciesRecord): Record<string, string> {
+  if (sp.taxon !== 'Mamíferos') return {};
+  const sciKey = normalizeSpeciesNameKey(sp.scientificName);
+  const defaults = MAMMAL_TRACK_CATALOG_DEFAULTS[sciKey];
+  if (!defaults) return {};
+
+  const patch: Record<string, string> = {};
+  const currentUrl = (sp.huellaUrl || '').trim();
+  const upgradedFromLegacy = Boolean(
+    defaults.replaceLegacyUrl && currentUrl === defaults.replaceLegacyUrl,
+  );
+  if (!currentUrl || upgradedFromLegacy) {
+    patch.huellaUrl = defaults.huellaUrl;
+  }
+  if (defaults.huellaTamano && (!sp.huellaTamano?.trim() || upgradedFromLegacy)) {
+    patch.huellaTamano = defaults.huellaTamano;
+  }
+  if (
+    defaults.huellaDescripcion &&
+    (!sp.huellaDescripcion?.trim() || upgradedFromLegacy)
+  ) {
+    patch.huellaDescripcion = defaults.huellaDescripcion;
+  }
+  if (defaults.huellaNotas && (!sp.huellaNotas?.trim() || upgradedFromLegacy)) {
+    patch.huellaNotas = defaults.huellaNotas;
+  }
+  return patch;
+}
+
 function normalizeSpeciesPhotoRecord(sp: SpeciesRecord): SpeciesRecord {
+  let next = sp;
   const repair = BROKEN_SPECIES_PHOTO_REPAIRS[sp.id];
   if (
     repair &&
     typeof sp.photoUrl === 'string' &&
     sp.photoUrl.toLowerCase().includes(repair.brokenMatch)
   ) {
-    return {
-      ...sp,
+    next = {
+      ...next,
       photoUrl: repair.replacementUrl,
     };
   }
-  return sp;
+  const trackPatch = computeMammalTrackPatch(next);
+  if (Object.keys(trackPatch).length > 0) {
+    next = {
+      ...next,
+      ...trackPatch,
+    };
+  }
+  return next;
 }
 
 async function evictSpeciesPhotoFromOfflineCache(photoUrl?: string | null): Promise<void> {
@@ -741,6 +947,10 @@ export function useCblsStore() {
           }
           if (!sp.regionBiogeografica) {
             patch.regionBiogeografica = REGION_CBLS_DEFAULT;
+          }
+          const trackPatch = computeMammalTrackPatch(sp);
+          if (Object.keys(trackPatch).length > 0) {
+            Object.assign(patch, trackPatch);
           }
           if (Object.keys(patch).length > 0) {
             toBackfill.push({ id: sp.id, patch });
