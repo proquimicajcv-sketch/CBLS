@@ -71,7 +71,7 @@ export const MammalTrackImage: React.FC<{
     return (
       <div
         className={`flex flex-col items-center justify-center rounded-xl border border-dashed border-emerald-800/70 bg-[#05120d] text-center text-emerald-300/65 ${
-          compact ? 'h-24 w-24 p-2' : 'min-h-[136px] w-full p-4'
+          compact ? 'h-24 w-32 p-2' : 'min-h-[136px] w-full p-4'
         } ${className}`}
       >
         <Footprints
@@ -86,8 +86,8 @@ export const MammalTrackImage: React.FC<{
 
   return (
     <div
-      className={`group relative flex items-center justify-center overflow-hidden rounded-xl border border-emerald-800/70 bg-[#04100b] p-2.5 ${
-        compact ? 'h-24 w-24' : 'min-h-[144px] w-full'
+      className={`group relative flex items-center justify-center overflow-hidden rounded-xl border border-emerald-700/60 bg-[#f4f7f5] p-2.5 ${
+        compact ? 'h-24 w-32' : 'min-h-[144px] w-full'
       } ${className}`}
     >
       <img
@@ -101,8 +101,8 @@ export const MammalTrackImage: React.FC<{
             setFailed(true);
           }
         }}
-        className={`max-h-full max-w-full object-contain ${
-          compact ? 'h-20 w-20' : 'max-h-40 w-full'
+        className={`object-contain ${
+          compact ? 'max-h-20 w-full' : 'h-auto max-h-56 w-full'
         }`}
       />
       {onZoom && (
@@ -111,7 +111,7 @@ export const MammalTrackImage: React.FC<{
           onClick={() => onZoom(resolvedSrc)}
           aria-label={`Ampliar huella de ${alt}`}
           title="Ampliar silueta de huella"
-          className="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-emerald-500/40 bg-[#04100b]/90 text-emerald-200 opacity-85 transition hover:border-emerald-300 hover:text-white group-hover:opacity-100"
+          className="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-emerald-500/50 bg-[#04100b]/90 text-emerald-200 opacity-90 transition hover:border-emerald-300 hover:text-white group-hover:opacity-100"
         >
           <Maximize2 className="h-3.5 w-3.5" />
         </button>
@@ -159,15 +159,9 @@ export const MammalTrackCard: React.FC<{
             )}
           </div>
 
-          <div
-            className={
-              hasImage
-                ? 'grid grid-cols-1 gap-4 sm:grid-cols-12 sm:items-start'
-                : 'space-y-3'
-            }
-          >
+          <div className="space-y-3.5">
             {hasImage && (
-              <div className="sm:col-span-4">
+              <div className="w-full">
                 <MammalTrackImage
                   src={species.huellaUrl}
                   alt={`Huella de ${species.commonName} (${species.scientificName})`}
@@ -176,11 +170,7 @@ export const MammalTrackCard: React.FC<{
               </div>
             )}
 
-            <div
-              className={
-                hasImage ? 'space-y-2.5 sm:col-span-8' : 'space-y-2.5'
-              }
-            >
+            <div className="space-y-2.5">
               {!hasImage && (
                 <div className="inline-flex items-center gap-2 rounded-lg border border-dashed border-emerald-800/70 bg-[#04100b] px-3 py-1.5 text-[11px] text-emerald-200/70">
                   <Footprints className="h-3.5 w-3.5 text-emerald-300/70" />
@@ -224,7 +214,7 @@ export const MammalTrackCard: React.FC<{
           onClick={() => setZoomedSrc(null)}
         >
           <div
-            className="relative w-full max-w-lg rounded-2xl border border-emerald-600/50 bg-[#061812] p-4 shadow-2xl"
+            className="relative w-full max-w-3xl rounded-2xl border border-emerald-600/50 bg-[#061812] p-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between gap-2">
@@ -246,11 +236,11 @@ export const MammalTrackCard: React.FC<{
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="flex items-center justify-center rounded-xl border border-emerald-800/60 bg-[#030c09] p-4">
+            <div className="flex items-center justify-center rounded-xl border border-emerald-800/60 bg-[#f4f7f5] p-3">
               <img
                 src={zoomedSrc}
                 alt={`Huella de ${species.commonName}`}
-                className="max-h-[65vh] w-full object-contain"
+                className="max-h-[72vh] w-full object-contain"
               />
             </div>
           </div>
@@ -411,14 +401,13 @@ export const MammalTrackGuideModal: React.FC<{
                         : 'border-emerald-900/80 bg-[#071711] hover:border-emerald-600/60'
                     }`}
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="space-y-2.5">
                       <MammalTrackImage
                         src={sp.huellaUrl}
                         alt={`Huella de ${sp.commonName}`}
-                        compact
-                        className="shrink-0"
+                        className="min-h-[120px]"
                       />
-                      <div className="min-w-0 flex-1 space-y-1">
+                      <div className="min-w-0 space-y-1">
                         <p className="text-sm font-semibold text-white leading-snug">
                           {sp.commonName}
                         </p>

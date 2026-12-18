@@ -415,8 +415,10 @@ export interface ResultadoPrecargaImagenesCBLS {
   fallidas: number;
 }
 
+export const CORE_TRACK_PRECACHE_URLS = ['/huellas/armadillo.png'] as const;
+
 function collectSpeciesImageUrls(listaEspecies: SpeciesRecord[] = []): string[] {
-  const urlsSet = new Set<string>();
+  const urlsSet = new Set<string>(CORE_TRACK_PRECACHE_URLS);
   listaEspecies.forEach((especie) => {
     const mainUrl = (especie.photoUrl || '').trim();
     const macroUrl = (especie.macroPhotoUrl || '').trim();

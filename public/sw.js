@@ -1,6 +1,7 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v49';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v50';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
 const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
+const SPECIES_TRACK_PRECACHE_URLS = ['/huellas/armadillo.png'];
 
 const CORE_STATIC_ASSETS = [
   '/',
@@ -38,6 +39,7 @@ const CORE_STATIC_ASSETS = [
   '/species/choloepus_hoffmanni.jpg',
   '/species/bradypus_variegatus.jpg',
   '/species/tamandua_mexicana.jpg',
+  '/huellas/armadillo.png',
   '/assets/aistudio/WhatsApp_Image_2026-11-12_at_10.43.47_e0604207.jpeg',
 ];
 
@@ -145,10 +147,16 @@ async function precacheUrlsResilient(cache, urls) {
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => precacheUrlsResilient(cache, ALL_PRECACHE_URLS))
-      .then(() => self.skipWaiting()),
+    Promise.all([
+      caches
+        .open(CACHE_NAME)
+        .then((cache) => precacheUrlsResilient(cache, ALL_PRECACHE_URLS)),
+      caches
+        .open(SPECIES_IMAGE_CACHE)
+        .then((speciesCache) =>
+          precacheUrlsResilient(speciesCache, SPECIES_TRACK_PRECACHE_URLS),
+        ),
+    ]).then(() => self.skipWaiting()),
   );
 });
 
