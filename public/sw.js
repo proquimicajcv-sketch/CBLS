@@ -1,4 +1,4 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v58';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v70';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
 const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
 const SPECIES_TRACK_PRECACHE_URLS = [
@@ -66,6 +66,20 @@ const CORE_STATIC_ASSETS = [
   ...SPECIES_AUDIO_PRECACHE_URLS,
   '/assets/aistudio/WhatsApp_Image_2026-11-12_at_10.43.47_e0604207.jpeg',
   '/assets/aistudio/Gemini_Generated_Image_f61a20ff9ce0455f_6e1d4f28.jpeg',
+  '/assets/aistudio/surco-nasolabial_eb63b789.jpeg',
+  '/assets/aistudio/image_cb9c9fd1.png',
+  '/assets/aistudio/image_e51f1f8f.png',
+  '/assets/aistudio/image_a066d325.png',
+  '/assets/aistudio/Gemini_Generated_Image_ce66edf86658d7ee_12c97017.jpeg',
+  '/assets/aistudio/image_6772b35f.png',
+  '/assets/aistudio/image_831c7116.png',
+  '/assets/aistudio/image_31a91dbf.png',
+  '/assets/aistudio/image_e5e43c97.png',
+  '/assets/aistudio/WhatsApp_Image_2026-12-19_at_17.31.46_6954a639.jpeg',
+  '/assets/aistudio/image_c421c08d.png',
+  '/assets/aistudio/image_eb0d67f9.png',
+  '/assets/aistudio/image_1fddd1a2.png',
+  '/assets/aistudio/Gemini_Generated_Image_0e7b460b3af4eba1_4fc9bda7.jpeg',
 ];
 
 const BUILD_ASSET_MANIFEST = /* __CBLS_PRECACHE_MANIFEST__ */ [];
@@ -191,6 +205,20 @@ self.addEventListener('install', (event) => {
           ...SPECIES_TRACK_PRECACHE_URLS,
           ...SPECIES_AUDIO_PRECACHE_URLS,
           '/assets/aistudio/Gemini_Generated_Image_f61a20ff9ce0455f_6e1d4f28.jpeg',
+          '/assets/aistudio/surco-nasolabial_eb63b789.jpeg',
+          '/assets/aistudio/image_cb9c9fd1.png',
+          '/assets/aistudio/image_e51f1f8f.png',
+          '/assets/aistudio/image_a066d325.png',
+          '/assets/aistudio/Gemini_Generated_Image_ce66edf86658d7ee_12c97017.jpeg',
+          '/assets/aistudio/image_6772b35f.png',
+          '/assets/aistudio/image_831c7116.png',
+          '/assets/aistudio/image_31a91dbf.png',
+          '/assets/aistudio/image_e5e43c97.png',
+          '/assets/aistudio/WhatsApp_Image_2026-12-19_at_17.31.46_6954a639.jpeg',
+          '/assets/aistudio/image_c421c08d.png',
+          '/assets/aistudio/image_eb0d67f9.png',
+          '/assets/aistudio/image_1fddd1a2.png',
+          '/assets/aistudio/Gemini_Generated_Image_0e7b460b3af4eba1_4fc9bda7.jpeg',
         ]);
       } catch {
         // Keep SW install resilient if track/audio precache fails offline

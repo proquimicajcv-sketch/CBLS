@@ -18,6 +18,7 @@ interface WildlifeBannerConfig {
   speciesCommon: string;
   speciesScientific: string;
   habitatCue: string;
+  photoCredit?: string;
 }
 
 const MODULE_WILDLIFE_CONFIG: Record<NonPortadaModuleId, WildlifeBannerConfig> = {
@@ -64,6 +65,7 @@ const MODULE_WILDLIFE_CONFIG: Record<NonPortadaModuleId, WildlifeBannerConfig> =
     speciesCommon: 'Salamandra de altura',
     speciesScientific: 'Bolitoglossa pesrubra',
     habitatCue: 'Bosque nuboso y páramo · 1.200–3.400+ m',
+    photoCredit: 'reynerfoto_naturalistacr',
   },
   curaduria: {
     image: buhoBackdrop,
@@ -167,6 +169,11 @@ export const ModuleWildlifeBanner: React.FC<ModuleWildlifeBannerProps> = ({
               {config.habitatCue}
               {metricHint ? ` · ${metricHint}` : ''}
             </p>
+            {config.photoCredit && (
+              <p className="font-mono text-[10px] font-medium tracking-wide text-orange-400">
+                Crédito fotográfico: {config.photoCredit}
+              </p>
+            )}
           </div>
         </div>
       </div>

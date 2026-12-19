@@ -29,6 +29,7 @@ import {
   ACADEMIA_PROGRESS_KEY,
   createDefaultAcademiaProgress,
   createDefaultAcademiaSalamandrasContent,
+  mergeDefaultAcademiaMedia,
 } from '../utils/academiaSalamandrasData';
 import { esAdministradorCatalogoCBLS } from '../utils/brigadistas';
 import {
@@ -90,7 +91,7 @@ const AcademiaMediaSlot: React.FC<{
             className="h-full w-full"
           />
         </div>
-        <PhotoCreditStrip credit={imageCredit} />
+        <PhotoCreditStrip credit={imageCredit} tone="orange" />
       </div>
     );
   }
@@ -310,76 +311,9 @@ const AltitudeTransectSvg: React.FC<{
   );
 };
 
-/**
- * Clean schematic diagram illustrating costal grooves between axilla and groin.
- */
-const CostalGroovesSchematicSvg: React.FC = () => (
-  <svg
-    viewBox="0 0 460 118"
-    role="img"
-    aria-label="Esquema lateral de surcos costales entre axila e ingle en salamandras Plethodontidae"
-    className="h-auto w-full max-w-md select-none"
-  >
-    {/* Stylized lateral salamander silhouette */}
-    <path
-      d="M 38 56 C 42 42, 68 38, 92 43 L 315 44 C 360 44, 410 49, 438 57 C 410 64, 360 66, 315 66 L 92 67 C 68 71, 42 68, 38 56 Z"
-      fill="rgba(16,185,129,0.16)"
-      stroke="#6ee7b7"
-      strokeWidth="1.6"
-    />
-    {/* Eye & nasolabial groove */}
-    <circle cx="62" cy="50" r="3" fill="#ecfdf5" />
-    <line x1="46" y1="53" x2="46" y2="62" stroke="#fbbf24" strokeWidth="1.6" />
-    {/* Forelimb (axilla) and hindlimb (groin) */}
-    <path d="M 108 66 L 100 84 M 108 66 L 114 83" stroke="#6ee7b7" strokeWidth="2.2" strokeLinecap="round" />
-    <path d="M 288 66 L 281 84 M 288 66 L 296 83" stroke="#6ee7b7" strokeWidth="2.2" strokeLinecap="round" />
-
-    {/* Costal grooves between axilla and groin */}
-    {Array.from({ length: 13 }).map((_, i) => {
-      const x = 122 + i * 12.6;
-      return (
-        <line
-          key={i}
-          x1={x}
-          y1="45"
-          x2={x}
-          y2="65"
-          stroke="#A7E8C3"
-          strokeWidth="1.3"
-          strokeOpacity="0.85"
-        />
-      );
-    })}
-
-    {/* Bracket showing Axilla -> Groin measurement zone */}
-    <path
-      d="M 116 32 L 116 26 L 282 26 L 282 32"
-      fill="none"
-      stroke="#fbbf24"
-      strokeWidth="1.3"
-    />
-    <text
-      x="199"
-      y="19"
-      textAnchor="middle"
-      fill="#fde68a"
-      fontSize="10"
-      fontFamily="ui-monospace, SFMono-Regular, monospace"
-    >
-      Axila → Ingle: 13 (Bolitoglossa/Nototriton) · 17–21+ (Oedipina)
-    </text>
-
-    <text x="46" y="84" textAnchor="middle" fill="#fde68a" fontSize="9">
-      Surco nasolabial
-    </text>
-    <text x="108" y="102" textAnchor="middle" fill="rgba(209,250,229,0.75)" fontSize="9">
-      Axila
-    </text>
-    <text x="288" y="102" textAnchor="middle" fill="rgba(209,250,229,0.75)" fontSize="9">
-      Ingle
-    </text>
-  </svg>
-);
+const COSTAL_GROOVES_DIAGRAM_URL = '/assets/aistudio/image_e5e43c97.png';
+const COSTAL_GROOVES_DIAGRAM_CREDIT =
+  'Imagen generada con IA · Bolitoglossa gracilis';
 
 export const AcademiaModule: React.FC<AcademiaModuleProps> = ({
   currentUser,
@@ -423,7 +357,11 @@ export const AcademiaModule: React.FC<AcademiaModuleProps> = ({
     ]).then(([savedContent, savedProgress]) => {
       if (!active) return;
       if (savedContent && savedContent.stations) {
-        setContent(savedContent);
+        const { merged, changed } = mergeDefaultAcademiaMedia(savedContent);
+        setContent(merged);
+        if (changed) {
+          void idbSaveAcademiaRecord(merged).catch(() => undefined);
+        }
       } else {
         const defaults = createDefaultAcademiaSalamandrasContent();
         void idbSaveAcademiaRecord(defaults).catch(() => undefined);
@@ -1065,26 +1003,37 @@ export const AcademiaModule: React.FC<AcademiaModuleProps> = ({
           </Surface>
 
           {/* Highlighted Field Key: Costal Grooves */}
-          <Surface className="p-5 sm:p-6">
-            <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
-              <div className="space-y-2.5 lg:col-span-6">
-                <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
-                  <Microscope className="h-4 w-4" />
-                  <span>Clave morfológica obligatoria</span>
-                </div>
-                <h4 className="text-base font-semibold text-white">
-                  {content.estacion2NotaSurcos.titulo}
-                </h4>
-                <p className="text-sm leading-relaxed text-foreground/90">
-                  {content.estacion2NotaSurcos.descripcion}
-                </p>
-                <p className="text-xs leading-relaxed text-emerald-200/85">
-                  {content.estacion2NotaSurcos.notasCampo}
-                </p>
+          <Surface className="space-y-4 p-5 sm:p-6">
+            <div className="max-w-4xl space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
+                <Microscope className="h-4 w-4" />
+                <span>Clave morfológica obligatoria</span>
               </div>
-              <div className="flex justify-center rounded-xl border border-emerald-900/70 bg-[#05120d] p-4 lg:col-span-6">
-                <CostalGroovesSchematicSvg />
-              </div>
+              <h4 className="text-base font-semibold text-white">
+                {content.estacion2NotaSurcos.titulo}
+              </h4>
+              <p className="text-sm leading-relaxed text-foreground/90">
+                {content.estacion2NotaSurcos.descripcion}
+              </p>
+              <p className="text-xs leading-relaxed text-emerald-200/85">
+                {content.estacion2NotaSurcos.notasCampo}
+              </p>
+            </div>
+            <div className="overflow-hidden rounded-xl border border-emerald-900/70 bg-[#0d2420]">
+              <SpecimenImage
+                src={COSTAL_GROOVES_DIAGRAM_URL}
+                alt="Esquema ilustrado de conteo de surcos costales entre axila e ingle en Bolitoglossa gracilis"
+                scientificName="Bolitoglossa gracilis"
+                title={content.estacion2NotaSurcos.titulo}
+                subtitle="Axila → Ingle: 13 surcos costales (Bolitoglossa / Nototriton) vs. 17–21+ (Oedipina)"
+                photoCredit={COSTAL_GROOVES_DIAGRAM_CREDIT}
+                fit="contain"
+                className="w-full"
+              />
+              <PhotoCreditStrip
+                credit={COSTAL_GROOVES_DIAGRAM_CREDIT}
+                tone="orange"
+              />
             </div>
           </Surface>
         </div>
@@ -1246,76 +1195,93 @@ export const AcademiaModule: React.FC<AcademiaModuleProps> = ({
 
                 return (
                   <Surface key={simCase.id} className="space-y-4 p-5">
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-x-2 text-xs text-emerald-300/80">
-                        <span className="font-semibold text-primary">
-                          {simCase.titulo}
-                        </span>
-                        {simCase.altitud && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums">
-                              {simCase.altitud}
+                    <div
+                      className={
+                        simCase.imagenUrl
+                          ? 'grid grid-cols-1 items-start gap-5 md:grid-cols-12'
+                          : 'space-y-4'
+                      }
+                    >
+                      <div
+                        className={
+                          simCase.imagenUrl
+                            ? 'space-y-4 md:col-span-7'
+                            : 'space-y-4'
+                        }
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-x-2 text-xs text-emerald-300/80">
+                            <span className="font-semibold text-primary">
+                              {simCase.titulo}
                             </span>
-                          </>
-                        )}
+                            {simCase.altitud && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono tabular-nums">
+                                  {simCase.altitud}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <p className="text-sm leading-relaxed text-foreground">
+                            {simCase.contexto}
+                          </p>
+                          <p className="text-xs text-muted">
+                            Evidencia disponible: {simCase.evidenciaDisponible}
+                          </p>
+                        </div>
+
+                        <div className="space-y-2">
+                          {simCase.opciones.map((opt) => {
+                            const isSelected = chosenId === opt.id;
+                            const stateClass = !isSelected
+                              ? 'border-border bg-background text-foreground hover:border-emerald-500/50'
+                              : opt.esCorrecta
+                                ? 'border-emerald-400 bg-emerald-500/15 text-white'
+                                : 'border-rose-400 bg-rose-500/15 text-rose-100';
+
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  persistProgress((prev) => ({
+                                    ...prev,
+                                    simulatorAnswers: {
+                                      ...prev.simulatorAnswers,
+                                      [simCase.id]: opt.id,
+                                    },
+                                  }))
+                                }
+                                className={`flex min-h-11 w-full items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left text-xs leading-relaxed transition focus-visible:outline-2 focus-visible:outline-primary ${stateClass}`}
+                              >
+                                <span>{opt.texto}</span>
+                                {isSelected &&
+                                  (opt.esCorrecta ? (
+                                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                                  ) : (
+                                    <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+                                  ))}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <p className="text-sm leading-relaxed text-foreground">
-                        {simCase.contexto}
-                      </p>
-                      <p className="text-xs text-muted">
-                        Evidencia disponible: {simCase.evidenciaDisponible}
-                      </p>
-                    </div>
 
-                    {simCase.imagenUrl && (
-                      <div className="max-w-md">
-                        <AcademiaMediaSlot
-                          imageUrl={simCase.imagenUrl}
-                          imageCredit={simCase.imagenCredito}
-                          title={simCase.titulo}
-                          fallbackCaption={simCase.titulo}
-                          isAdmin={isAdmin}
-                          onEditClick={() => setEditorOpen(true)}
-                          compact
-                        />
-                      </div>
-                    )}
-
-                    <div className="space-y-2">
-                      {simCase.opciones.map((opt) => {
-                        const isSelected = chosenId === opt.id;
-                        const stateClass = !isSelected
-                          ? 'border-border bg-background text-foreground hover:border-emerald-500/50'
-                          : opt.esCorrecta
-                            ? 'border-emerald-400 bg-emerald-500/15 text-white'
-                            : 'border-rose-400 bg-rose-500/15 text-rose-100';
-
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() =>
-                              persistProgress((prev) => ({
-                                ...prev,
-                                simulatorAnswers: {
-                                  ...prev.simulatorAnswers,
-                                  [simCase.id]: opt.id,
-                                },
-                              }))
-                            }
-                            className={`flex min-h-11 w-full items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left text-xs leading-relaxed transition focus-visible:outline-2 focus-visible:outline-primary ${stateClass}`}
-                          >
-                            <span>{opt.texto}</span>
-                            {isSelected &&
-                              (opt.esCorrecta ? (
-                                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-                              ) : (
-                                <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
-                              ))}
-                          </button>
-                        );
-                      })}
+                      {simCase.imagenUrl && (
+                        <div className="w-full max-w-sm md:col-span-5 md:max-w-none">
+                          <AcademiaMediaSlot
+                            imageUrl={simCase.imagenUrl}
+                            imageCredit={simCase.imagenCredito}
+                            title={simCase.titulo}
+                            subtitle={simCase.altitud}
+                            fallbackCaption={simCase.titulo}
+                            isAdmin={isAdmin}
+                            onEditClick={() => setEditorOpen(true)}
+                            compact
+                          />
+                        </div>
+                      )}
                     </div>
 
                     {chosenOption && (

@@ -120,6 +120,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'Los pletodóntidos carecen por completo de pulmones. El oxígeno se difunde a través de una piel sumamente delgada, vascularizada y cubierta por una película mucosa constante, complementada por el revestimiento bucofaríngeo.',
         notasCampo:
           'Si la piel se reseca por viento, flash prolongado, calor de la mano o residuos de DEET/bloqueador, el animal sufre asfixia rápida o intoxicación cutánea.',
+        imagenUrl: '/assets/aistudio/image_cb9c9fd1.png',
+        imagenCredito: 'reynerfoto_naturalistacr',
       },
       {
         id: 'anat-surco-nasolabial',
@@ -131,6 +133,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'Pequeña hendidura capilar que desciende desde cada orificio nasal hasta el borde del labio superior. Conduce moléculas químicas hacia el órgano vomeronasal para detectar feromonas, límites territoriales y rastros de presas.',
         notasCampo:
           'En fotografía macro lateral del rostro se aprecia como una fina línea brillante vertical bajo la narina; es la firma diagnóstica de la familia.',
+        imagenUrl: '/assets/aistudio/surco-nasolabial_eb63b789.jpeg',
+        imagenCredito: 'reynerfoto_naturalistacr',
       },
       {
         id: 'anat-desarrollo-directo',
@@ -142,6 +146,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'No requieren charcos ni quebradas para reproducirse: depositan racimos de huevos gelatinosos en musgo saturado, interior de troncos podridos o axilas de bromelias. De cada huevo nace una salamandra en miniatura completamente formada.',
         notasCampo:
           'La hembra suele permanecer enroscada sobre la puesta protegiéndola contra hongos y depredadores. Si descubres una puesta, toma una sola foto sin tocarla y cierra suavemente el refugio.',
+        imagenUrl: '/assets/aistudio/image_e51f1f8f.png',
+        imagenCredito: 'reynerfoto_naturalistacr',
       },
       {
         id: 'anat-lengua-balistica',
@@ -153,6 +159,9 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'Al liberarse de la función respiratoria pulmonar, el esqueleto hioides evolucionó en un mecanismo elástico que proyecta la lengua pegajosa a gran velocidad para capturar colémbolos, ácaros, hormigas y pequeños dípteros.',
         notasCampo:
           'Observarlas de noche en quietud sobre hojas húmedas (VES) permite presenciar su postura de acecho sin perturbarlas.',
+        imagenUrl:
+          '/assets/aistudio/Gemini_Generated_Image_ce66edf86658d7ee_12c97017.jpeg',
+        imagenCredito: 'Generada con IA',
       },
       {
         id: 'anat-autotomia-caudal',
@@ -164,6 +173,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'Ante un depredador pueden desprender la cola mediante planos de fractura especializados; la cola sigue moviéndose como distractor mientras el individuo escapa. Luego regeneran tejido caudal, frecuentemente más corto, liso o con cambio brusco de grosor/color.',
         notasCampo:
           'NUNCA sujetes una salamandra por la cola. En Captura Express anota siempre si la cola está intacta, truncada o regenerada para evitar errores de medición en curaduría.',
+        imagenUrl: '/assets/aistudio/image_a066d325.png',
+        imagenCredito: 'Abraham Otoya',
       },
     ],
     estacion2Generos: [
@@ -183,6 +194,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'Cuerpo robusto a moderadamente esbelto con dedos anchos unidos por membrana interdigital que facilita adherirse a superficies húmedas verticales durante la noche.',
         notasCampo:
           'Alta variabilidad de color dentro de una misma especie: prioriza foto de palma/dedos, vista lateral y altitud exacta.',
+        imagenUrl: '/assets/aistudio/image_6772b35f.png',
+        imagenCredito: 'Reynerfoto_naturalistacr · Bolitoglossa colonnea',
       },
       {
         id: 'gen-nototriton',
@@ -200,6 +213,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'Salamandras crípticas de tamaño minúsculo, adaptadas a microespacios dentro de tapetes de musgo y epífitas. Muy sensibles a la fragmentación y desecación del dosel.',
         notasCampo:
           'Por su tamaño y parecido entre especies crípticas, suele ser más responsable curarlas como Nototriton sp. salvo confirmación experta.',
+        imagenUrl: '/assets/aistudio/image_831c7116.png',
+        imagenCredito: 'Reynerfoto_naturalistacr · Nototriton tapanti',
       },
       {
         id: 'gen-oedipina',
@@ -217,6 +232,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'Silueta vermiforme inconfundible que permite desplazarse por galerías húmedas del suelo. Suelen aparecer tras lluvias intensas o al revisar materia orgánica descompuesta.',
         notasCampo:
           'Una foto lateral nítida que permita contar ≥17 surcos costales confirma el género de inmediato; evita exponerlas a luz fuerte o aire seco.',
+        imagenUrl: '/assets/aistudio/image_31a91dbf.png',
+        imagenCredito: 'Reynerfoto_naturalistacr · Oedipina poelzi',
       },
     ],
     estacion2NotaSurcos: {
@@ -238,6 +255,9 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'Especie robusta y notablemente polimórfica: puede presentar dorso pardo, rojizo, anaranjado, ocre o moteado oscuro, a menudo con tonos rojizos en extremidades o flancos. Abundante a lo largo de El Empalme, Zona de los Santos alta y Macizo del Cerro de la Muerte.',
         notasCampo:
           'NUNCA identifiques solo por coloración roja o parda. Documenta la localidad, altitud, vista lateral y grado de membrana interdigital.',
+        imagenUrl:
+          '/assets/aistudio/WhatsApp_Image_2026-12-19_at_17.31.46_6954a639.jpeg',
+        imagenCredito: '@ElProfeCaminos',
       },
       {
         id: 'sp-b-tica',
@@ -250,6 +270,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'De complexión esbelta a moderada, con tonalidades pardas a pardo-rojizas y patrón dorsal sutil. Habita bosques muy húmedos montanos bajos y la franja de transición nubosa hacia Pérez Zeledón.',
         notasCampo:
           'Requiere secuencia completa (foto dorsal + lateral + ventral cuando sea posible sin estrés + coordenadas/altitud verificadas) para distinguirla en zonas de solapamiento.',
+        imagenUrl: '/assets/aistudio/image_c421c08d.png',
+        imagenCredito: 'Reptiles y Anfibios del Rodeo - ZPC Escazú',
       },
       {
         id: 'sp-b-nigrescens',
@@ -262,6 +284,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'Especie compacta de coloración oscura a negruzca, frecuentemente asociada a robledales maduros (Quercus), corteza suelta, musgo grueso y troncos en descomposición en el corredor montano.',
         notasCampo:
           'Presta atención a marcas de regeneración caudal (colas más cortas o de textura distinta) y fotografía la mano/pie para verificar la forma de los dedos.',
+        imagenUrl: '/assets/aistudio/image_eb0d67f9.png',
+        imagenCredito: 'tavomurilloo',
       },
       {
         id: 'sp-b-subpalmata',
@@ -274,6 +298,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'Reconocible por sus dedos marcadamente palmados (membrana interdigital notoria) y dorso oscuro que puede presentar líneas, bandas o manchas claras o cálidas.',
         notasCampo:
           'Una foto macro nítida de una extremidad apoyada sobre musgo o corteza es la evidencia clave para evaluar el grado de palmadura sin sujetar al individuo.',
+        imagenUrl: '/assets/aistudio/image_1fddd1a2.png',
+        imagenCredito: 'kevinvenegas_wildlife',
       },
     ],
     estacion4GuiaCautela: [
@@ -399,6 +425,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'Un brigadista sube una foto movida tomada con flash directo sobre una salamandra muy delgada y alargada entre raíces podridas; los brillos impiden contar los surcos costales.',
         altitud: '1.750 m s. n. m.',
         evidenciaDisponible: 'Foto lateral borrosa y sobreexpuesta; microhábitat de tronco podrido.',
+        imagenUrl:
+          '/assets/aistudio/Gemini_Generated_Image_0e7b460b3af4eba1_4fc9bda7.jpeg',
         opciones: [
           {
             id: 'opt-4a',
@@ -665,4 +693,106 @@ export async function comprimirImagenAcademiaDataUrl(
     };
     img.src = objectUrl;
   });
+}
+
+/**
+ * Non-destructively backfills newly bundled default images into an existing
+ * IndexedDB Academia record whenever a matching card still has an empty image.
+ * Never overwrites custom Admin text, custom images, or added/deleted cards.
+ */
+export function mergeDefaultAcademiaMedia(
+  saved: AcademiaSalamandrasContent,
+): { merged: AcademiaSalamandrasContent; changed: boolean } {
+  const defaults = createDefaultAcademiaSalamandrasContent();
+  let changed = false;
+
+  const mergeList = <
+    T extends { id: string; imagenUrl?: string; imagenCredito?: string },
+  >(
+    savedList: T[],
+    defaultList: T[],
+  ): T[] => {
+    const defaultById = new Map(defaultList.map((item) => [item.id, item]));
+    return savedList.map((item) => {
+      const def = defaultById.get(item.id);
+      if (!def) return item;
+      const savedImg = (item.imagenUrl || '').trim();
+      const defImg = (def.imagenUrl || '').trim();
+      const savedCredit = (item.imagenCredito || '').trim();
+      const defCredit = (def.imagenCredito || '').trim();
+      // One-time cleanup if the caudal autotomy image was temporarily saved on card #4
+      if (
+        item.id === 'anat-lengua-balistica' &&
+        savedImg === '/assets/aistudio/image_a066d325.png'
+      ) {
+        changed = true;
+        return {
+          ...item,
+          imagenUrl: defImg || undefined,
+          imagenCredito: defCredit || undefined,
+        };
+      }
+      if (!savedImg && defImg) {
+        changed = true;
+        return {
+          ...item,
+          imagenUrl: defImg,
+          imagenCredito: savedCredit || defCredit || undefined,
+        };
+      }
+      if (savedImg && savedImg === defImg && !savedCredit && defCredit) {
+        changed = true;
+        return {
+          ...item,
+          imagenCredito: defCredit,
+        };
+      }
+      return item;
+    });
+  };
+
+  let estacion5BioseguridadImagenUrl = saved.estacion5BioseguridadImagenUrl;
+  let estacion5BioseguridadImagenCredito = saved.estacion5BioseguridadImagenCredito;
+  if (
+    !(estacion5BioseguridadImagenUrl || '').trim() &&
+    (defaults.estacion5BioseguridadImagenUrl || '').trim()
+  ) {
+    estacion5BioseguridadImagenUrl = defaults.estacion5BioseguridadImagenUrl;
+    estacion5BioseguridadImagenCredito =
+      estacion5BioseguridadImagenCredito ||
+      defaults.estacion5BioseguridadImagenCredito;
+    changed = true;
+  }
+
+  const merged: AcademiaSalamandrasContent = {
+    ...saved,
+    estacion1Anatomia: mergeList(
+      saved.estacion1Anatomia || [],
+      defaults.estacion1Anatomia,
+    ),
+    estacion2Generos: mergeList(
+      saved.estacion2Generos || [],
+      defaults.estacion2Generos,
+    ),
+    estacion3Bolitoglossa: mergeList(
+      saved.estacion3Bolitoglossa || [],
+      defaults.estacion3Bolitoglossa,
+    ),
+    estacion4GuiaCautela: mergeList(
+      saved.estacion4GuiaCautela || [],
+      defaults.estacion4GuiaCautela,
+    ),
+    estacion4SimuladorCasos: mergeList(
+      saved.estacion4SimuladorCasos || [],
+      defaults.estacion4SimuladorCasos,
+    ),
+    estacion5FotografiaPasos: mergeList(
+      saved.estacion5FotografiaPasos || [],
+      defaults.estacion5FotografiaPasos,
+    ),
+    estacion5BioseguridadImagenUrl,
+    estacion5BioseguridadImagenCredito,
+  };
+
+  return { merged, changed };
 }
