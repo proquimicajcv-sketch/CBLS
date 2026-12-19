@@ -116,6 +116,7 @@ import {
   ReadingModeToggle,
   SpeciesActionsMenu,
 } from './SpeciesEducationUi';
+import { PhotoCreditStrip } from './PhotoCreditStrip';
 import {
   Button,
   Field,
@@ -832,6 +833,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     sonidoUrl: draft.sonidoUrl?.trim() || undefined,
     sonidoDescripcion: draft.sonidoDescripcion?.trim() || undefined,
     sonidoCredito: draft.sonidoCredito?.trim() || undefined,
+    fotoCredito: draft.fotoCredito?.trim() || undefined,
+    fotoLicencia: draft.fotoLicencia?.trim() || undefined,
+    fotoFuenteUrl: draft.fotoFuenteUrl?.trim() || undefined,
     creatorName: draft.creatorName || currentUser?.observerName || 'Administrador',
   });
 
@@ -1393,18 +1397,28 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
 
             {/* Field Photograph & Header */}
             <div className="grid grid-cols-1 md:grid-cols-12">
-              <div className="relative aspect-[4/3] bg-[#040D09] md:col-span-6 md:min-h-[300px] md:max-h-[430px] md:aspect-auto">
-                <SpecimenImage
-                  src={activeSpecies.photoUrl}
-                  alt={`${activeSpecies.commonName} — ${activeSpecies.photoTag}`}
-                  scientificName={activeSpecies.scientificName}
-                  title={activeSpecies.commonName}
-                  subtitle={`${activeSpecies.catalogCode} · ${activeSchema.isPlant ? 'Diagnóstico' : 'Toma'}: ${activeSpecies.photoTag}`}
-                  className="h-full w-full"
-                />
-                <div className="pointer-events-none absolute bottom-3 left-3 z-[3] rounded bg-background/90 px-2.5 py-1 font-mono text-xs text-foreground">
-                  {activeSchema.isPlant ? 'Diagnóstico' : 'Toma'}: {activeSpecies.photoTag}
+              <div className="flex flex-col bg-[#040D09] md:col-span-6">
+                <div className="relative aspect-[4/3] flex-1 bg-[#040D09] md:min-h-[300px] md:max-h-[430px] md:aspect-auto">
+                  <SpecimenImage
+                    src={activeSpecies.photoUrl}
+                    alt={`${activeSpecies.commonName} — ${activeSpecies.photoTag}`}
+                    scientificName={activeSpecies.scientificName}
+                    title={activeSpecies.commonName}
+                    subtitle={`${activeSpecies.catalogCode} · ${activeSchema.isPlant ? 'Diagnóstico' : 'Toma'}: ${activeSpecies.photoTag}`}
+                    photoCredit={activeSpecies.fotoCredito}
+                    photoLicense={activeSpecies.fotoLicencia}
+                    photoSourceUrl={activeSpecies.fotoFuenteUrl}
+                    className="h-full w-full"
+                  />
+                  <div className="pointer-events-none absolute bottom-3 left-3 z-[3] rounded bg-background/90 px-2.5 py-1 font-mono text-xs text-foreground">
+                    {activeSchema.isPlant ? 'Diagnóstico' : 'Toma'}: {activeSpecies.photoTag}
+                  </div>
                 </div>
+                <PhotoCreditStrip
+                  credit={activeSpecies.fotoCredito}
+                  license={activeSpecies.fotoLicencia}
+                  sourceUrl={activeSpecies.fotoFuenteUrl}
+                />
               </div>
 
               <div className="flex flex-col justify-between space-y-4 p-5 md:col-span-6">
@@ -2606,6 +2620,72 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       className={inputClassName}
                     />
                   </Field>
+
+                  {isAdmin && (
+                    <>
+                      <Field
+                        label="Crédito fotográfico (fotoCredito)"
+                        hint="Autor, fotógrafo o repositorio de origen"
+                        htmlFor="sp-foto-credito"
+                      >
+                        <input
+                          id="sp-foto-credito"
+                          type="text"
+                          placeholder="Ej. Cornell Lab / Macaulay Library · ML321114171 o Brigada CBLS"
+                          value={draft.fotoCredito || ''}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              fotoCredito: e.target.value,
+                            }))
+                          }
+                          className={inputClassName}
+                        />
+                      </Field>
+
+                      <Field
+                        label="Licencia / nota de uso (fotoLicencia)"
+                        hint="Opcional · ej. CC BY-NC-SA, Archivo propio"
+                        htmlFor="sp-foto-licencia"
+                      >
+                        <input
+                          id="sp-foto-licencia"
+                          type="text"
+                          placeholder="Ej. CC BY-NC-SA o Archivo propio"
+                          value={draft.fotoLicencia || ''}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              fotoLicencia: e.target.value,
+                            }))
+                          }
+                          className={inputClassName}
+                        />
+                      </Field>
+
+                      <Field
+                        label="URL de fuente / autor (fotoFuenteUrl)"
+                        hint="Opcional · enlace de referencia para consulta con conexión"
+                        htmlFor="sp-foto-fuente-url"
+                        className="sm:col-span-2"
+                      >
+                        <input
+                          id="sp-foto-fuente-url"
+                          type="text"
+                          inputMode="url"
+                          placeholder="https://..."
+                          value={draft.fotoFuenteUrl || ''}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              fotoFuenteUrl: e.target.value,
+                            }))
+                          }
+                          className={inputClassName}
+                        />
+                      </Field>
+                    </>
+                  )}
 
                   {draftSchema.isPlant ? (
                     <Field

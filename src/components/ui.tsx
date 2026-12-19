@@ -16,6 +16,9 @@ import {
   type TemaFraseCBLS,
 } from '../utils/frasesCbls';
 import { obtenerFotoEspecieOfflineCBLS } from '../utils/platformCore';
+import { PhotoCreditStrip } from './PhotoCreditStrip';
+
+export { PhotoCreditStrip };
 
 export const Surface = ({
   inset = false,
@@ -170,6 +173,9 @@ export const ImageLightbox = ({
   title,
   scientificName,
   subtitle,
+  photoCredit,
+  photoLicense,
+  photoSourceUrl,
   quoteTema = null,
   onDownload,
   downloadLabel = 'Descargar foto',
@@ -181,6 +187,9 @@ export const ImageLightbox = ({
   title?: string;
   scientificName?: string;
   subtitle?: string;
+  photoCredit?: string;
+  photoLicense?: string;
+  photoSourceUrl?: string;
   quoteTema?: TemaFraseCBLS | null;
   onDownload?: () => void;
   downloadLabel?: string;
@@ -454,6 +463,21 @@ export const ImageLightbox = ({
         />
       </div>
 
+      {/* Photo Credit Strip — discreetly below enlarged photograph when present */}
+      {photoCredit?.trim() && (
+        <div
+          className="shrink-0 px-3 pb-2 sm:px-6"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <PhotoCreditStrip
+            credit={photoCredit}
+            license={photoLicense}
+            sourceUrl={photoSourceUrl}
+            className="rounded-lg border border-emerald-800/60"
+          />
+        </div>
+      )}
+
       {/* CBLS Quote Banner — right above the bottom zoom controls bar */}
       <div
         className="shrink-0 px-3 pb-2 sm:px-6"
@@ -543,6 +567,9 @@ export const SpecimenImage = ({
   scientificName,
   title,
   subtitle,
+  photoCredit,
+  photoLicense,
+  photoSourceUrl,
   fit = 'contain',
   zoomable = true,
   showZoomHint = true,
@@ -555,6 +582,9 @@ export const SpecimenImage = ({
   scientificName: string;
   title?: string;
   subtitle?: string;
+  photoCredit?: string;
+  photoLicense?: string;
+  photoSourceUrl?: string;
   fit?: 'contain' | 'cover';
   zoomable?: boolean;
   showZoomHint?: boolean;
@@ -688,6 +718,9 @@ export const SpecimenImage = ({
           title={title || alt}
           scientificName={scientificName}
           subtitle={subtitle}
+          photoCredit={photoCredit}
+          photoLicense={photoLicense}
+          photoSourceUrl={photoSourceUrl}
           onDownload={onDownload}
           downloadLabel={downloadLabel}
           onClose={() => setLightboxOpen(false)}

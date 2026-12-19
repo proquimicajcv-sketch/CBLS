@@ -166,7 +166,12 @@ export function registerServiceWorker(): void {
           parsed.origin === window.location.origin &&
           parsed.pathname.startsWith('/') &&
           parsed.pathname !== '/version.json' &&
-          parsed.pathname !== '/sw.js'
+          parsed.pathname !== '/sw.js' &&
+          !parsed.pathname.startsWith('/src/') &&
+          !parsed.pathname.startsWith('/@') &&
+          !parsed.pathname.startsWith('/node_modules/') &&
+          !parsed.pathname.endsWith('.ts') &&
+          !parsed.pathname.endsWith('.tsx')
         ) {
           urls.add(parsed.pathname);
         }

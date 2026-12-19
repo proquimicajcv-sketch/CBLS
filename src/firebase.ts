@@ -399,6 +399,15 @@ export function toFirestoreSpeciesPayload(
   if (typeof raw.sonidoCredito === 'string' && raw.sonidoCredito.trim()) {
     payload.sonidoCredito = raw.sonidoCredito.trim().slice(0, 300);
   }
+  if (typeof raw.fotoCredito === 'string' && raw.fotoCredito.trim()) {
+    payload.fotoCredito = raw.fotoCredito.trim().slice(0, 300);
+  }
+  if (typeof raw.fotoLicencia === 'string' && raw.fotoLicencia.trim()) {
+    payload.fotoLicencia = raw.fotoLicencia.trim().slice(0, 160);
+  }
+  if (typeof raw.fotoFuenteUrl === 'string' && raw.fotoFuenteUrl.trim()) {
+    payload.fotoFuenteUrl = raw.fotoFuenteUrl.trim().slice(0, 2000);
+  }
   if (typeof raw.creatorName === 'string' && raw.creatorName.trim()) {
     payload.creatorName = raw.creatorName.trim().slice(0, 120);
   }

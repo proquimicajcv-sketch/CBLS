@@ -100,6 +100,9 @@ service cloud.firestore {
           'sonidoUrl',
           'sonidoDescripcion',
           'sonidoCredito',
+          'fotoCredito',
+          'fotoLicencia',
+          'fotoFuenteUrl',
           'updatedAt',
           'synced',
           'creatorName'
@@ -132,6 +135,9 @@ service cloud.firestore {
         && (!('sonidoUrl' in data) || (data.sonidoUrl is string && data.sonidoUrl.size() <= 2000))
         && (!('sonidoDescripcion' in data) || (data.sonidoDescripcion is string && data.sonidoDescripcion.size() <= 1000))
         && (!('sonidoCredito' in data) || (data.sonidoCredito is string && data.sonidoCredito.size() <= 300))
+        && (!('fotoCredito' in data) || (data.fotoCredito is string && data.fotoCredito.size() <= 300))
+        && (!('fotoLicencia' in data) || (data.fotoLicencia is string && data.fotoLicencia.size() <= 160))
+        && (!('fotoFuenteUrl' in data) || (data.fotoFuenteUrl is string && data.fotoFuenteUrl.size() <= 2000))
         && data.updatedAt is string && data.updatedAt.size() <= 64
         && data.synced is bool
         && (!('creatorName' in data) || (data.creatorName is string && data.creatorName.size() <= 120));
@@ -426,6 +432,9 @@ service cloud.firestore {
           'sonidoUrl',
           'sonidoDescripcion',
           'sonidoCredito',
+          'fotoCredito',
+          'fotoLicencia',
+          'fotoFuenteUrl',
           'updatedAt',
           'synced',
           'creatorName'

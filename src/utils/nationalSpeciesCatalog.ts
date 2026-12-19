@@ -28,6 +28,9 @@ interface NationalSpeciesSeed {
   bioacousticsNotes: string;
   featuredNote: string;
   references: string;
+  fotoCredito?: string;
+  fotoLicencia?: string;
+  fotoFuenteUrl?: string;
 }
 
 const UPDATED_AT_ISO = '2026-12-06T03:00:00.000Z';
@@ -75,6 +78,15 @@ function buildNationalSpeciesRecord(seed: NationalSpeciesSeed): SpeciesRecord {
 
   if (seed.estatusMigratorio) {
     record.estatusMigratorio = seed.estatusMigratorio;
+  }
+  if (seed.fotoCredito) {
+    record.fotoCredito = seed.fotoCredito;
+  }
+  if (seed.fotoLicencia) {
+    record.fotoLicencia = seed.fotoLicencia;
+  }
+  if (seed.fotoFuenteUrl) {
+    record.fotoFuenteUrl = seed.fotoFuenteUrl;
   }
 
   return record;
@@ -2202,6 +2214,10 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
     featuredNote:
       'Gorrión residente icónico de la Zona de los Santos, Valle Central y Tierras Altas, reconocible por su pequeña cresta gris y collar nucal rufo.',
     references: REF_BIRDS,
+    fotoCredito:
+      'Cornell Lab of Ornithology / Macaulay Library (Asset 321114171)',
+    fotoFuenteUrl:
+      'https://cdn.download.ams.birds.cornell.edu/api/v2/asset/321114171/900',
   },
 ];
 

@@ -130,6 +130,9 @@ export interface SpeciesRecord {
   sonidoUrl?: string;
   sonidoDescripcion?: string;
   sonidoCredito?: string;
+  fotoCredito?: string;
+  fotoLicencia?: string;
+  fotoFuenteUrl?: string;
   updatedAt: string;
   synced: boolean;
   creatorName?: string;

@@ -1,4 +1,4 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v55';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v56';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
 const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
 const SPECIES_TRACK_PRECACHE_URLS = [
@@ -79,12 +79,18 @@ function shouldBypassServiceWorker(url) {
     return true;
   }
 
-  // Never cache live backend APIs, WebSockets, or build-version probe
+  // Never cache live backend APIs, WebSockets, build-version probe, or Vite dev source modules
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/ws/') ||
     url.pathname === '/version.json' ||
-    url.pathname === '/sw.js'
+    url.pathname === '/sw.js' ||
+    (url.origin === self.location.origin &&
+      (url.pathname.startsWith('/src/') ||
+        url.pathname.startsWith('/@') ||
+        url.pathname.startsWith('/node_modules/') ||
+        url.pathname.endsWith('.ts') ||
+        url.pathname.endsWith('.tsx')))
   ) {
     return true;
   }
@@ -246,7 +252,16 @@ self.addEventListener('message', (event) => {
 
   if (data.type === 'CACHE_URLS' && Array.isArray(data.urls)) {
     const cleanUrls = data.urls.filter(
-      (u) => typeof u === 'string' && u.startsWith('/') && u !== '/version.json' && u !== '/sw.js',
+      (u) =>
+        typeof u === 'string' &&
+        u.startsWith('/') &&
+        u !== '/version.json' &&
+        u !== '/sw.js' &&
+        !u.startsWith('/src/') &&
+        !u.startsWith('/@') &&
+        !u.startsWith('/node_modules/') &&
+        !u.endsWith('.ts') &&
+        !u.endsWith('.tsx'),
     );
     event.waitUntil(
       caches.open(CACHE_NAME).then((cache) => precacheUrlsResilient(cache, cleanUrls)),

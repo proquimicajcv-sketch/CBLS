@@ -429,6 +429,44 @@ function computeSpeciesSoundPatch(sp: SpeciesRecord): Record<string, string> {
   return patch;
 }
 
+interface SpeciesPhotoCreditDefaultEntry {
+  fotoCredito: string;
+  fotoLicencia?: string;
+  fotoFuenteUrl?: string;
+}
+
+const SPECIES_PHOTO_CREDIT_DEFAULTS: Record<
+  string,
+  SpeciesPhotoCreditDefaultEntry
+> = {
+  'zonotrichia capensis': {
+    fotoCredito:
+      'Cornell Lab of Ornithology / Macaulay Library (Asset 321114171)',
+    fotoFuenteUrl:
+      'https://cdn.download.ams.birds.cornell.edu/api/v2/asset/321114171/900',
+  },
+};
+
+function computeSpeciesPhotoCreditPatch(
+  sp: SpeciesRecord,
+): Record<string, string> {
+  const sciKey = normalizeSpeciesNameKey(sp.scientificName);
+  const defaults = SPECIES_PHOTO_CREDIT_DEFAULTS[sciKey];
+  if (!defaults) return {};
+
+  const patch: Record<string, string> = {};
+  if (!sp.fotoCredito?.trim()) {
+    patch.fotoCredito = defaults.fotoCredito;
+  }
+  if (defaults.fotoLicencia && !sp.fotoLicencia?.trim()) {
+    patch.fotoLicencia = defaults.fotoLicencia;
+  }
+  if (defaults.fotoFuenteUrl && !sp.fotoFuenteUrl?.trim()) {
+    patch.fotoFuenteUrl = defaults.fotoFuenteUrl;
+  }
+  return patch;
+}
+
 function normalizeSpeciesPhotoRecord(sp: SpeciesRecord): SpeciesRecord {
   let next = sp;
   const repair = BROKEN_SPECIES_PHOTO_REPAIRS[sp.id];
@@ -454,6 +492,13 @@ function normalizeSpeciesPhotoRecord(sp: SpeciesRecord): SpeciesRecord {
     next = {
       ...next,
       ...soundPatch,
+    };
+  }
+  const creditPatch = computeSpeciesPhotoCreditPatch(next);
+  if (Object.keys(creditPatch).length > 0) {
+    next = {
+      ...next,
+      ...creditPatch,
     };
   }
   return next;
@@ -1003,6 +1048,10 @@ export function useCblsStore() {
           const soundPatch = computeSpeciesSoundPatch(sp);
           if (Object.keys(soundPatch).length > 0) {
             Object.assign(patch, soundPatch);
+          }
+          const creditPatch = computeSpeciesPhotoCreditPatch(sp);
+          if (Object.keys(creditPatch).length > 0) {
+            Object.assign(patch, creditPatch);
           }
           if (Object.keys(patch).length > 0) {
             toBackfill.push({ id: sp.id, patch });
