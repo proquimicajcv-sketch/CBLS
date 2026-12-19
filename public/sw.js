@@ -1,4 +1,4 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v54';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v55';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
 const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
 const SPECIES_TRACK_PRECACHE_URLS = [
@@ -20,7 +20,11 @@ const SPECIES_TRACK_PRECACHE_URLS = [
   '/huellas/yaguarundi.png',
   '/huellas/zorro-pelon.png',
 ];
-const SPECIES_AUDIO_PRECACHE_URLS = ['/sonidos/alouatta-palliata.mp3'];
+const SPECIES_AUDIO_PRECACHE_URLS = [
+  '/sonidos/alouatta-palliata.mp3',
+  '/sonidos/Panthera-onca.mp3',
+  '/sonidos/Pharomachrus-mocinno.mp3',
+];
 
 const CORE_STATIC_ASSETS = [
   '/',

@@ -437,6 +437,8 @@ export const CORE_TRACK_PRECACHE_URLS = [
 
 export const CORE_AUDIO_PRECACHE_URLS = [
   '/sonidos/alouatta-palliata.mp3',
+  '/sonidos/Panthera-onca.mp3',
+  '/sonidos/Pharomachrus-mocinno.mp3',
 ] as const;
 
 function collectSpeciesImageUrls(listaEspecies: SpeciesRecord[] = []): string[] {

@@ -391,7 +391,7 @@ function computeMammalTrackPatch(sp: SpeciesRecord): Record<string, string> {
 interface SpeciesSoundDefaultEntry {
   sonidoUrl: string;
   sonidoDescripcion: string;
-  sonidoCredito: string;
+  sonidoCredito?: string;
 }
 
 const SPECIES_SOUND_CATALOG_DEFAULTS: Record<string, SpeciesSoundDefaultEntry> = {
@@ -399,6 +399,15 @@ const SPECIES_SOUND_CATALOG_DEFAULTS: Record<string, SpeciesSoundDefaultEntry> =
     sonidoUrl: '/sonidos/alouatta-palliata.mp3',
     sonidoDescripcion: 'Aullido / vocalización territorial de mono congo (0:31).',
     sonidoCredito: 'Marc Nassivera · Xeno-canto (XC1083791, CC)',
+  },
+  'panthera onca': {
+    sonidoUrl: '/sonidos/Panthera-onca.mp3',
+    sonidoDescripcion: 'Vocalización / rugido de jaguar.',
+  },
+  'pharomachrus mocinno': {
+    sonidoUrl: '/sonidos/Pharomachrus-mocinno.mp3',
+    sonidoDescripcion:
+      'Canto / llamado característico de quetzal resplandeciente.',
   },
 };
 
@@ -414,7 +423,7 @@ function computeSpeciesSoundPatch(sp: SpeciesRecord): Record<string, string> {
   if (!sp.sonidoDescripcion?.trim()) {
     patch.sonidoDescripcion = defaults.sonidoDescripcion;
   }
-  if (!sp.sonidoCredito?.trim()) {
+  if (defaults.sonidoCredito && !sp.sonidoCredito?.trim()) {
     patch.sonidoCredito = defaults.sonidoCredito;
   }
   return patch;

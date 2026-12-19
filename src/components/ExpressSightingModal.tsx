@@ -16,6 +16,7 @@ import {
   Trash2,
   UserCheck,
   Video,
+  Volume2,
   X,
   Zap,
 } from 'lucide-react';
@@ -79,6 +80,10 @@ import {
   esUrlHuellaSeguraCBLS,
   MammalTrackGuideModal,
 } from './MammalTrackUi';
+import {
+  esUrlSonidoSeguraCBLS,
+  SpeciesSoundGuideModal,
+} from './SpeciesSoundUi';
 
 interface ExpressSightingModalProps {
   open: boolean;
@@ -155,11 +160,17 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     TIPO_EVIDENCIA_DEFAULT,
   );
   const [trackGuideOpen, setTrackGuideOpen] = useState<boolean>(false);
+  const [soundGuideOpen, setSoundGuideOpen] = useState<boolean>(false);
   const mammalsWithTrackCount = useMemo(
     () =>
       speciesList.filter(
         (sp) => sp.taxon === 'Mamíferos' && esUrlHuellaSeguraCBLS(sp.huellaUrl),
       ).length,
+    [speciesList],
+  );
+  const speciesWithSoundCount = useMemo(
+    () =>
+      speciesList.filter((sp) => esUrlSonidoSeguraCBLS(sp.sonidoUrl)).length,
     [speciesList],
   );
   const userEditedMigratoryRef = useRef<boolean>(false);
@@ -369,6 +380,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     if (!open) {
       gpsRequestIdRef.current += 1;
       setTrackGuideOpen(false);
+      setSoundGuideOpen(false);
       return;
     }
     const defaultCanton = brigadaToSightingCanton(currentUser?.brigada);
@@ -380,6 +392,7 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
     setQuickNotes('');
     setTipoEvidencia(TIPO_EVIDENCIA_DEFAULT);
     setTrackGuideOpen(false);
+    setSoundGuideOpen(false);
     setCanton(defaultCanton);
     setLatitude(defaultAnchor.lat);
     setLongitude(defaultAnchor.lng);
@@ -1272,6 +1285,23 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                   </button>
                 </div>
               )}
+
+              {tipoEvidencia === 'Canto / Vocalización' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-700/60 bg-[#071c15] px-3 py-2">
+                  <span className="text-[11px] text-emerald-100/85">
+                    ¿Escuchaste un canto o vocalización en el bosque?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSoundGuideOpen(true)}
+                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 hover:text-white"
+                  >
+                    <Volume2 className="h-3.5 w-3.5 text-emerald-300" />
+                    Comparar sonidos
+                    {speciesWithSoundCount > 0 ? ` (${speciesWithSoundCount})` : ''}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Quick Media Capture: Photo (Camera/Gallery), Video (<=15MB), Audio (Record/File <=8MB) */}
@@ -1810,6 +1840,18 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
           setAiSuggestedApplied(null);
         }}
         onClose={() => setTrackGuideOpen(false)}
+      />
+
+      <SpeciesSoundGuideModal
+        open={soundGuideOpen}
+        speciesList={speciesList}
+        selectedSpeciesId={selectedSpeciesId}
+        onSelectSpecies={(sp) => {
+          setSelectedSpeciesId(sp.id);
+          setUnknownMode(false);
+          setAiSuggestedApplied(null);
+        }}
+        onClose={() => setSoundGuideOpen(false)}
       />
     </div>
   );
