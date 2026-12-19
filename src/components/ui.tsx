@@ -15,7 +15,10 @@ import {
   obtenerFraseCBLS,
   type TemaFraseCBLS,
 } from '../utils/frasesCbls';
-import { obtenerFotoEspecieOfflineCBLS } from '../utils/platformCore';
+import {
+  invalidarBlobFotoEspecieCBLS,
+  obtenerFotoEspecieOfflineCBLS,
+} from '../utils/platformCore';
 import { PhotoCreditStrip } from './PhotoCreditStrip';
 
 export { PhotoCreditStrip };
@@ -169,6 +172,7 @@ export const StepperInput = ({
 export const ImageLightbox = ({
   open,
   src,
+  fallbackSrc,
   alt,
   title,
   scientificName,
@@ -183,6 +187,7 @@ export const ImageLightbox = ({
 }: {
   open: boolean;
   src: string;
+  fallbackSrc?: string;
   alt: string;
   title?: string;
   scientificName?: string;
@@ -195,9 +200,17 @@ export const ImageLightbox = ({
   downloadLabel?: string;
   onClose: () => void;
 }) => {
+  const cleanSrc = (src || '').trim();
+  const cleanFallbackSrc =
+    (fallbackSrc || '').trim() ||
+    (cleanSrc && !cleanSrc.startsWith('blob:') ? cleanSrc : '');
+
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const [displaySrc, setDisplaySrc] = useState<string>(cleanSrc || cleanFallbackSrc);
+  const [imgError, setImgError] = useState<boolean>(false);
+  const [retryCount, setRetryCount] = useState<number>(0);
   const [quoteText, setQuoteText] = useState<string>(() =>
     obtenerFraseCBLS(quoteTema),
   );
@@ -229,6 +242,9 @@ export const ImageLightbox = ({
   useEffect(() => {
     if (!open) return;
     resetView();
+    setImgError(false);
+    setRetryCount(0);
+    setDisplaySrc(cleanSrc || cleanFallbackSrc);
     setQuoteText(obtenerFraseCBLS(quoteTema));
 
     const previousOverflow = document.body.style.overflow;
@@ -260,7 +276,17 @@ export const ImageLightbox = ({
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [open, onClose, quoteTema]);
+  }, [open, onClose, quoteTema, cleanSrc, cleanFallbackSrc]);
+
+  const handleRetryImage = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const targetUrl = cleanFallbackSrc || cleanSrc;
+    if (!targetUrl) return;
+    invalidarBlobFotoEspecieCBLS(cleanFallbackSrc || cleanSrc);
+    setImgError(false);
+    setDisplaySrc(targetUrl);
+    setRetryCount((prev) => prev + 1);
+  };
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -445,22 +471,58 @@ export const ImageLightbox = ({
           movedRef.current = false;
         }}
       >
-        <img
-          src={src}
-          alt={alt}
-          referrerPolicy="no-referrer"
-          draggable={false}
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            applyZoom(zoom > 1.1 ? 1 : 2.25);
-          }}
-          style={{
-            transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${zoom})`,
-          }}
-          className={`max-h-full max-w-full rounded-lg object-contain shadow-2xl ${
-            isDragging ? '' : 'transition-transform duration-150 ease-out'
-          }`}
-        />
+        {!displaySrc || imgError ? (
+          <div
+            className="flex max-w-md flex-col items-center justify-center rounded-xl border border-emerald-800/60 bg-[#05120d]/95 p-6 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <ImageOff className="mb-3 h-10 w-10 text-emerald-300/65" />
+            <p className="text-sm font-semibold text-white">{headingTitle}</p>
+            {scientificName && (
+              <p className="mt-0.5 text-xs italic text-primary/85">{scientificName}</p>
+            )}
+            <p className="mt-2.5 text-xs leading-relaxed text-emerald-100/75">
+              No se pudo mostrar la fotografía ampliada en este momento. Si estás sin
+              conexión y esta imagen aún no está en caché, intenta nuevamente al recuperar señal.
+            </p>
+            {(cleanFallbackSrc || cleanSrc) && (
+              <button
+                type="button"
+                onClick={handleRetryImage}
+                className="mt-4 inline-flex min-h-10 items-center gap-1.5 rounded-control border border-emerald-400/50 bg-emerald-500/15 px-4 text-xs font-semibold text-emerald-100 transition-colors hover:border-emerald-300 hover:bg-emerald-500/25 hover:text-white focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reintentar carga
+              </button>
+            )}
+          </div>
+        ) : (
+          <img
+            key={`${displaySrc}-${retryCount}`}
+            src={displaySrc}
+            alt={alt}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            onError={() => {
+              if (cleanFallbackSrc && displaySrc !== cleanFallbackSrc) {
+                invalidarBlobFotoEspecieCBLS(cleanFallbackSrc);
+                setDisplaySrc(cleanFallbackSrc);
+                return;
+              }
+              setImgError(true);
+            }}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              applyZoom(zoom > 1.1 ? 1 : 2.25);
+            }}
+            style={{
+              transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${zoom})`,
+            }}
+            className={`max-h-full max-w-full rounded-lg object-contain shadow-2xl ${
+              isDragging ? '' : 'transition-transform duration-150 ease-out'
+            }`}
+          />
+        )}
       </div>
 
       {/* Photo Credit Strip — discreetly below enlarged photograph when present */}
@@ -563,6 +625,7 @@ export const ImageLightbox = ({
 
 export const SpecimenImage = ({
   src,
+  resetKey,
   alt,
   scientificName,
   title,
@@ -578,6 +641,7 @@ export const SpecimenImage = ({
   className = '',
 }: {
   src?: string;
+  resetKey?: string;
   alt: string;
   scientificName: string;
   title?: string;
@@ -592,17 +656,18 @@ export const SpecimenImage = ({
   downloadLabel?: string;
   className?: string;
 }) => {
+  const cleanSrc = (src || '').trim();
   const [failed, setFailed] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [resolvedSrc, setResolvedSrc] = useState<string>(src || '');
+  const [resolvedSrc, setResolvedSrc] = useState<string>(cleanSrc);
 
   useEffect(() => {
     setFailed(false);
-    setResolvedSrc(src || '');
-    if (!src) return;
+    setResolvedSrc(cleanSrc);
+    if (!cleanSrc) return;
     let active = true;
-    void obtenerFotoEspecieOfflineCBLS(src).then((offlineUrl) => {
-      if (active && offlineUrl && offlineUrl !== src) {
+    void obtenerFotoEspecieOfflineCBLS(cleanSrc).then((offlineUrl) => {
+      if (active && offlineUrl && offlineUrl !== cleanSrc) {
         setResolvedSrc(offlineUrl);
         setFailed(false);
       }
@@ -610,7 +675,7 @@ export const SpecimenImage = ({
     return () => {
       active = false;
     };
-  }, [src]);
+  }, [cleanSrc, resetKey]);
 
   if (!resolvedSrc || failed) {
     return (
@@ -631,6 +696,7 @@ export const SpecimenImage = ({
   const handleOpenLightbox = (e: React.MouseEvent | React.KeyboardEvent) => {
     if (!zoomable) return;
     e.stopPropagation();
+    setFailed(false);
     setLightboxOpen(true);
   };
 
@@ -684,8 +750,9 @@ export const SpecimenImage = ({
           alt={alt}
           referrerPolicy="no-referrer"
           onError={() => {
-            if (src && resolvedSrc !== src && resolvedSrc.startsWith('blob:')) {
-              setResolvedSrc(src);
+            if (cleanSrc && resolvedSrc !== cleanSrc) {
+              invalidarBlobFotoEspecieCBLS(cleanSrc);
+              setResolvedSrc(cleanSrc);
               return;
             }
             setFailed(true);
@@ -713,7 +780,8 @@ export const SpecimenImage = ({
       {zoomable && (
         <ImageLightbox
           open={lightboxOpen}
-          src={resolvedSrc}
+          src={resolvedSrc || cleanSrc}
+          fallbackSrc={cleanSrc}
           alt={alt}
           title={title || alt}
           scientificName={scientificName}

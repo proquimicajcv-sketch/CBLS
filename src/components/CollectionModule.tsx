@@ -38,6 +38,7 @@ import {
   normalizarEstatusMigratorioCBLS,
   obtenerEtiquetaEstatusMigratorioCBLS,
 } from '../utils/migratoryStatus';
+import { resolverFotoUrlEspecieCBLS } from '../utils/platformCore';
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
 type CollectionSortMode = 'random' | 'scientific' | 'common';
@@ -562,11 +563,15 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                 <div>
                   <div className="relative aspect-[4/3] w-full border-b border-border bg-[#040D09]">
                     <SpecimenImage
-                      src={sp.photoUrl}
+                      src={resolverFotoUrlEspecieCBLS(sp)}
+                      resetKey={`${sp.id}:${sp.updatedAt}`}
                       alt={sp.commonName}
                       scientificName={sp.scientificName}
                       title={sp.commonName}
                       subtitle={`${sp.catalogCode} · ${sp.photoTag}`}
+                      photoCredit={sp.fotoCredito}
+                      photoLicense={sp.fotoLicencia}
+                      photoSourceUrl={sp.fotoFuenteUrl}
                       className="h-full w-full"
                     />
                     <span className="pointer-events-none absolute left-2.5 top-2.5 z-[3] rounded-full border border-primary/35 bg-[#04110B]/90 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">

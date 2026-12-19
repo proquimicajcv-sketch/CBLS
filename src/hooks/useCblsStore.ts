@@ -3397,13 +3397,20 @@ export function useCblsStore() {
         }
       }
 
+      const existingSpecies = species.find((s) => s.id === record.id);
       const nowIso = new Date().toISOString();
       const { creatorCode: _omitCreatorCode, ...restRecord } = record;
       void _omitCreatorCode;
 
+      const incomingPhotoUrl =
+        typeof restRecord.photoUrl === 'string' ? restRecord.photoUrl.trim() : '';
+      const preservedPhotoUrl =
+        incomingPhotoUrl || existingSpecies?.photoUrl?.trim() || '';
+
       const cleanPayload = toFirestoreSpeciesPayload(
         {
           ...restRecord,
+          photoUrl: preservedPhotoUrl,
           isSample: true,
           creatorName: restRecord.creatorName || actorAutorizado,
           updatedAt: nowIso,
@@ -3424,16 +3431,28 @@ export function useCblsStore() {
           : [localRecord, ...prev],
       );
       setLastSavedIso(nowIso);
-      if (localRecord.photoUrl) {
+      if (
+        localRecord.photoUrl &&
+        localRecord.photoUrl !== (existingSpecies?.photoUrl || '').trim()
+      ) {
         void refrescarFotoEspecieCacheCBLS(localRecord.photoUrl);
       }
-      if (localRecord.macroPhotoUrl) {
+      if (
+        localRecord.macroPhotoUrl &&
+        localRecord.macroPhotoUrl !== (existingSpecies?.macroPhotoUrl || '').trim()
+      ) {
         void refrescarFotoEspecieCacheCBLS(localRecord.macroPhotoUrl);
       }
-      if (localRecord.huellaUrl) {
+      if (
+        localRecord.huellaUrl &&
+        localRecord.huellaUrl !== (existingSpecies?.huellaUrl || '').trim()
+      ) {
         void refrescarFotoEspecieCacheCBLS(localRecord.huellaUrl);
       }
-      if (localRecord.sonidoUrl) {
+      if (
+        localRecord.sonidoUrl &&
+        localRecord.sonidoUrl !== (existingSpecies?.sonidoUrl || '').trim()
+      ) {
         void refrescarFotoEspecieCacheCBLS(localRecord.sonidoUrl);
       }
 

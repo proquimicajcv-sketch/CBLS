@@ -98,6 +98,7 @@ import {
   type HabitatQuickFilterId,
 } from '../utils/fieldGuide';
 import { idbGetMediaCapture } from '../utils/indexedDb';
+import { resolverFotoUrlEspecieCBLS } from '../utils/platformCore';
 import {
   obtenerCoordenadasVisiblesCBLS,
   puedeEditarAvistamientoCBLS,
@@ -786,19 +787,29 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       ? FLORA_PHENOLOGY_CYCLES
       : FAUNA_ACTIVITY_CYCLES;
 
-  const buildCleanSpeciesRecord = (): SpeciesRecord => ({
-    ...draft,
-    isSample: true,
-    latitude: undefined,
-    longitude: undefined,
-    elevationM: undefined,
-    locality: undefined,
-    holdridgeZone: undefined,
-    scientificName: draft.scientificName.trim(),
-    commonName: draft.commonName.trim(),
-    botanicalGroup: draft.botanicalGroup?.trim() || undefined,
-    macroPhotoUrl: draft.macroPhotoUrl?.trim() || undefined,
-    initialAbundanceNote: draft.initialAbundanceNote?.trim() || undefined,
+  const buildCleanSpeciesRecord = (): SpeciesRecord => {
+    const existingSpecies =
+      mode === 'edit' ? species.find((s) => s.id === draft.id) : undefined;
+    const trimmedPhotoUrl =
+      typeof draft.photoUrl === 'string' ? draft.photoUrl.trim() : '';
+    const preservedPhotoUrl =
+      trimmedPhotoUrl ||
+      (mode === 'edit' ? resolverFotoUrlEspecieCBLS(existingSpecies) : '');
+
+    return {
+      ...draft,
+      photoUrl: preservedPhotoUrl,
+      isSample: true,
+      latitude: undefined,
+      longitude: undefined,
+      elevationM: undefined,
+      locality: undefined,
+      holdridgeZone: undefined,
+      scientificName: draft.scientificName.trim(),
+      commonName: draft.commonName.trim(),
+      botanicalGroup: draft.botanicalGroup?.trim() || undefined,
+      macroPhotoUrl: draft.macroPhotoUrl?.trim() || undefined,
+      initialAbundanceNote: draft.initialAbundanceNote?.trim() || undefined,
     estatusMigratorio:
       draft.taxon === 'Plantas' || draft.taxon === 'Hongos'
         ? undefined
@@ -837,7 +848,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     fotoLicencia: draft.fotoLicencia?.trim() || undefined,
     fotoFuenteUrl: draft.fotoFuenteUrl?.trim() || undefined,
     creatorName: draft.creatorName || currentUser?.observerName || 'Administrador',
-  });
+    };
+  };
 
   const shouldReturnToCollection =
     vistaOrigenEdicion === 'coleccion' || overlayOnly;
@@ -1400,7 +1412,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
               <div className="flex flex-col bg-[#040D09] md:col-span-6">
                 <div className="relative aspect-[4/3] flex-1 bg-[#040D09] md:min-h-[300px] md:max-h-[430px] md:aspect-auto">
                   <SpecimenImage
-                    src={activeSpecies.photoUrl}
+                    src={resolverFotoUrlEspecieCBLS(activeSpecies)}
+                    resetKey={`${activeSpecies.id}:${activeSpecies.updatedAt}`}
                     alt={`${activeSpecies.commonName} — ${activeSpecies.photoTag}`}
                     scientificName={activeSpecies.scientificName}
                     title={activeSpecies.commonName}

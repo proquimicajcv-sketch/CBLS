@@ -511,13 +511,9 @@ export async function precargarImagenesCBLS(
   }
 
   if (forceRefresh) {
-    offlineBlobUrlMemoryCache.forEach((blobUrl) => {
-      try {
-        URL.revokeObjectURL(blobUrl);
-      } catch {
-        // ignore
-      }
-    });
+    // Do NOT call URL.revokeObjectURL synchronously while mounted <img> / ImageLightbox
+    // components may still reference those blob URLs; simply clear the lookup map so
+    // subsequent reads generate fresh blobs without breaking currently mounted views.
     offlineBlobUrlMemoryCache.clear();
   }
 
@@ -636,6 +632,31 @@ export async function contarImagenesEnCacheCBLS(): Promise<number> {
 const offlineBlobUrlMemoryCache = new Map<string, string>();
 
 /**
+ * Normaliza la lectura de la URL principal de fotografía de una especie para
+ * asegurar la misma fuente resuelta en Colección, Ficha y visor ampliado.
+ */
+export function resolverFotoUrlEspecieCBLS(
+  speciesOrUrl?: Pick<SpeciesRecord, 'photoUrl'> | string | null,
+): string {
+  if (!speciesOrUrl) return '';
+  const raw =
+    typeof speciesOrUrl === 'string'
+      ? speciesOrUrl
+      : speciesOrUrl.photoUrl || '';
+  return typeof raw === 'string' ? raw.trim() : '';
+}
+
+/**
+ * Elimina únicamente la referencia en memoria de un blob URL fallido/obsoleto
+ * para que la siguiente carga utilice la URL original sin mutar IndexedDB.
+ */
+export function invalidarBlobFotoEspecieCBLS(fotoUrl?: string | null): void {
+  const cleanUrl = String(fotoUrl || '').trim();
+  if (!cleanUrl) return;
+  offlineBlobUrlMemoryCache.delete(cleanUrl);
+}
+
+/**
  * Obtiene la URL usable de una foto de especie:
  * prioriza el caché local (`cbls-especies-v1`) si existe y, si no, recurre a la URL remota.
  */
@@ -658,9 +679,17 @@ export async function obtenerFotoEspecieOfflineCBLS(
         const cache = await caches.open(SPECIES_IMAGE_CACHE_NAME);
         const cachedResponse = await cache.match(cleanUrl);
         if (cachedResponse && cachedResponse.type !== 'opaque' && cachedResponse.ok) {
+          const contentType = (
+            cachedResponse.headers.get('content-type') || ''
+          ).toLowerCase();
+          if (contentType && !contentType.startsWith('image/')) {
+            return cleanUrl;
+          }
           const blob = await cachedResponse.blob();
+          const blobType = (blob.type || '').toLowerCase();
           const isValidImageMime =
-            !blob.type || blob.type.toLowerCase().startsWith('image/');
+            blobType.startsWith('image/') ||
+            (!blobType && !contentType);
           if (blob.size > 0 && isValidImageMime) {
             const objectUrl = URL.createObjectURL(blob);
             offlineBlobUrlMemoryCache.set(cleanUrl, objectUrl);
@@ -721,8 +750,9 @@ export async function obtenerAudioEspecieOfflineCBLS(
 }
 
 /**
- * Invalida el blob en memoria y refresca en segundo plano una única URL de foto
- * dentro del caché offline `cbls-especies-v1` tras editar una especie.
+ * Refresca en segundo plano una única URL de foto dentro del caché offline
+ * `cbls-especies-v1` tras editar una especie sin revocar blobs aún montados
+ * ni borrar el caché válido cuando el dispositivo está sin conexión.
  */
 export async function refrescarFotoEspecieCacheCBLS(
   fotoUrl?: string | null,
@@ -732,21 +762,14 @@ export async function refrescarFotoEspecieCacheCBLS(
     return;
   }
 
-  const prevBlob = offlineBlobUrlMemoryCache.get(cleanUrl);
-  if (prevBlob) {
-    try {
-      URL.revokeObjectURL(prevBlob);
-    } catch {
-      // ignore
-    }
-    offlineBlobUrlMemoryCache.delete(cleanUrl);
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    // Offline: conservar estrictamente el caché y blob existentes sin borrarlos
+    return;
   }
 
-  if (typeof window === 'undefined' || !('caches' in window)) return;
   try {
     const cache = await caches.open(SPECIES_IMAGE_CACHE_NAME);
-    await cache.delete(cleanUrl).catch(() => undefined);
-    if (!navigator.onLine) return;
     const isSameOrigin =
       cleanUrl.startsWith('/') || cleanUrl.startsWith(window.location.origin);
     try {
@@ -756,6 +779,8 @@ export async function refrescarFotoEspecieCacheCBLS(
       });
       if (resp.ok) {
         await cache.put(cleanUrl, resp.clone());
+        // Remove lookup entry only after fresh cache write without revoking active mounted <img> blobs
+        offlineBlobUrlMemoryCache.delete(cleanUrl);
         return;
       }
     } catch {
@@ -768,9 +793,10 @@ export async function refrescarFotoEspecieCacheCBLS(
       });
       if (opaqueResp && (opaqueResp.ok || opaqueResp.type === 'opaque')) {
         await cache.put(cleanUrl, opaqueResp.clone());
+        offlineBlobUrlMemoryCache.delete(cleanUrl);
       }
     } catch {
-      // ignore offline/network errors without blocking UI
+      // ignore offline/network errors without deleting valid cached copy
     }
   } catch {
     // ignore cache errors
