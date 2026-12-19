@@ -8,6 +8,7 @@ import {
   Download,
   Edit3,
   FilePlus2,
+  GraduationCap,
   Leaf,
   Lock,
   MapPin,
@@ -24,6 +25,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import type { AcademiaNavigationTarget } from '../types/academia';
 import type {
   AppModuleId,
   CurationStatus,
@@ -108,6 +110,10 @@ import {
   describeIucnPlain,
   generarLecturaSencillaSeccionesCBLS,
 } from '../utils/speciesEducation';
+import {
+  esEspecieSalamandraCBLS,
+  resolverDestinoAcademiaPorEspecie,
+} from '../utils/academiaSalamandrasData';
 import { AdminPinModal } from './AdminPinModal';
 import { MammalTrackCard, MammalTrackImage } from './MammalTrackUi';
 import { esUrlSonidoSeguraCBLS, SpeciesSoundCard } from './SpeciesSoundUi';
@@ -154,6 +160,7 @@ interface CatalogModuleProps {
   onEditCoordinates?: (sighting: SightingEntry) => void;
   onDeleteSighting: (sightingId: string) => Promise<boolean> | void;
   onShareSighting?: (sighting: SightingEntry, species: SpeciesRecord | null) => void;
+  onOpenAcademiaDiagnostic?: (target: AcademiaNavigationTarget) => void;
 }
 
 const IUCN_OPTIONS: { code: IucnCategory; label: string }[] = [
@@ -248,6 +255,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   onEditCoordinates,
   onDeleteSighting,
   onShareSighting,
+  onOpenAcademiaDiagnostic,
 }) => {
   const activeSpecies =
     species.find((s) => s.id === selectedSpeciesId) ?? species[0] ?? null;
@@ -1539,6 +1547,27 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       />
                     </p>
                   )}
+                  {onOpenAcademiaDiagnostic &&
+                    esEspecieSalamandraCBLS(activeSpecies) && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target =
+                              resolverDestinoAcademiaPorEspecie(activeSpecies);
+                            handleCloseModal();
+                            onOpenAcademiaDiagnostic(target);
+                          }}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-control border border-emerald-500/40 bg-emerald-950/50 px-3 py-1.5 text-xs font-medium text-emerald-200 transition-colors hover:border-primary/70 hover:bg-emerald-900/50 hover:text-white"
+                        >
+                          <GraduationCap className="h-3.5 w-3.5 text-primary" />
+                          <span>Ver regla de diagnóstico</span>
+                          <span className="font-mono text-[10px] text-emerald-300/75">
+                            · Academia Plethodontidae
+                          </span>
+                        </button>
+                      </div>
+                    )}
                 </div>
 
                 <div className="space-y-2 border-t border-border pt-3 text-xs text-muted">

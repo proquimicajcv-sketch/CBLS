@@ -43,6 +43,7 @@ import {
   estimateCblsElevationFromCoords,
 } from '../utils/ecology';
 import { ESTADOS_VALIDACION_CBLS } from '../utils/brigadistas';
+import { esEspecieSalamandraCBLS } from '../utils/academiaSalamandrasData';
 import {
   armarRegistroCapturaExpressCBLS,
   comprimirFotoTemporalCBLS,
@@ -1618,29 +1619,46 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                   </div>
 
                   {selectedSpecies ? (
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/50 bg-emerald-950/60 px-3 py-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-bold text-white">
-                          {selectedSpecies.commonName}
-                        </p>
-                        <p className="truncate text-[11px] italic text-emerald-200/80">
-                          {selectedSpecies.scientificName} · {selectedSpecies.taxon}
-                        </p>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/50 bg-emerald-950/60 px-3 py-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-white">
+                            {selectedSpecies.commonName}
+                          </p>
+                          <p className="truncate text-[11px] italic text-emerald-200/80">
+                            {selectedSpecies.scientificName} · {selectedSpecies.taxon}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <Check className="h-4 w-4 text-emerald-400" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedSpeciesId('');
+                            }}
+                            aria-label="Quitar especie seleccionada"
+                            title="Quitar especie y dejar Por identificar"
+                            className="rounded-md border border-emerald-700/60 bg-[#071711] p-1 text-emerald-300 hover:border-amber-400/60 hover:text-amber-200"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Check className="h-4 w-4 text-emerald-400" />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedSpeciesId('');
-                          }}
-                          aria-label="Quitar especie seleccionada"
-                          title="Quitar especie y dejar Por identificar"
-                          className="rounded-md border border-emerald-700/60 bg-[#071711] p-1 text-emerald-300 hover:border-amber-400/60 hover:text-amber-200"
+                      {(selectedSpecies.taxon === 'Anfibios' ||
+                        esEspecieSalamandraCBLS(selectedSpecies)) && (
+                        <div
+                          role="note"
+                          className="flex items-start gap-2 rounded-lg border border-amber-400/35 bg-amber-950/25 px-3 py-2 text-[11px] leading-relaxed text-amber-100/95"
                         >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </div>
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                          <span>
+                            <strong className="font-semibold text-amber-200">
+                              Nota de campo (Anfibios / Salamandras):
+                            </strong>{' '}
+                            Registra altitud, microhábitat, cola truncada/regenerada y evita manipular sin guantes húmedos.
+                          </span>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="rounded-xl border border-amber-500/30 bg-amber-950/15 px-3 py-2 text-[11px] text-amber-100/90">

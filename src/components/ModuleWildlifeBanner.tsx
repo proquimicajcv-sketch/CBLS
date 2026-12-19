@@ -4,6 +4,7 @@ import dantaBackdrop from '../assets/images/danta_hero_backdrop_1795926062268.jp
 import oceloteBackdrop from '../assets/images/ocelote_hero_backdrop_1795926063811.jpg';
 import quetzalBackdrop from '../assets/images/quetzal_hero_backdrop_1795926061504.jpg';
 import ranaBackdrop from '../assets/images/rana_hero_backdrop_1795926066775.jpg';
+import salamandraBackdrop from '../assets/images/salamandra_hero_backdrop_1797719431583.jpg';
 import type { AppModuleId } from '../types/cbls';
 
 export type NonPortadaModuleId = Exclude<AppModuleId, 'portada'>;
@@ -52,6 +53,17 @@ const MODULE_WILDLIFE_CONFIG: Record<NonPortadaModuleId, WildlifeBannerConfig> =
     speciesCommon: 'Manigordo (Ocelote)',
     speciesScientific: 'Leopardus pardalis',
     habitatCue: 'Bosque premontano y bordes riparios',
+  },
+  academia: {
+    image: salamandraBackdrop,
+    objectPosition: 'object-[center_42%]',
+    eyebrow: 'ACADEMIA CBLS · LABORATORIO PLETHODONTIDAE',
+    title: 'Academia CBLS: Salamandras',
+    subtitle:
+      'Curso interactivo autoguiado del eje El Empalme – Zona de los Santos – Cerro de la Muerte – Pérez Zeledón.',
+    speciesCommon: 'Salamandra de altura',
+    speciesScientific: 'Bolitoglossa pesrubra',
+    habitatCue: 'Bosque nuboso y páramo · 1.200–3.400+ m',
   },
   curaduria: {
     image: buhoBackdrop,
@@ -102,13 +114,15 @@ export const ModuleWildlifeBanner: React.FC<ModuleWildlifeBannerProps> = ({
   const config = MODULE_WILDLIFE_CONFIG[moduleId];
 
   const metricHint =
-    moduleId === 'fichas' || moduleId === 'coleccion'
-      ? typeof speciesCount === 'number'
-        ? `${speciesCount} especies en catálogo`
-        : null
-      : typeof sightingsCount === 'number'
-        ? `${sightingsCount} avistamientos registrados`
-        : null;
+    moduleId === 'academia'
+      ? '5 estaciones interactivas · Offline'
+      : moduleId === 'fichas' || moduleId === 'coleccion'
+        ? typeof speciesCount === 'number'
+          ? `${speciesCount} especies en catálogo`
+          : null
+        : typeof sightingsCount === 'number'
+          ? `${sightingsCount} avistamientos registrados`
+          : null;
 
   return (
     <section

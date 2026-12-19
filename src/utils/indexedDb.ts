@@ -9,7 +9,7 @@ import type {
 } from '../types/cbls';
 
 const DB_NAME = 'bitacora_cbls_db';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 const STORE_SPECIES = 'species';
 const STORE_SIGHTINGS = 'sightings';
@@ -19,6 +19,7 @@ const STORE_CHANGELOGS = 'changelogs';
 const STORE_MEDIA_CAPTURES = 'media_captures';
 const STORE_OFFLINE_OUTBOX = 'offline_outbox';
 const STORE_BRIGADISTAS = 'brigadistas';
+const STORE_ACADEMIA = 'academia_modules';
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -65,6 +66,10 @@ function openDatabase(): Promise<IDBDatabase> {
 
       if (!db.objectStoreNames.contains(STORE_BRIGADISTAS)) {
         db.createObjectStore(STORE_BRIGADISTAS, { keyPath: 'id' });
+      }
+
+      if (!db.objectStoreNames.contains(STORE_ACADEMIA)) {
+        db.createObjectStore(STORE_ACADEMIA, { keyPath: 'id' });
       }
     };
 
@@ -484,4 +489,40 @@ export async function idbReplaceBrigadistas(
     tx.onerror = () => reject(tx.error);
   });
 }
+
+// Academia CBLS Offline Persistence (Editable Modules & Formative Progress)
+export async function idbGetAcademiaRecord<T extends { id: string }>(
+  id: string,
+): Promise<T | undefined> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    if (!db.objectStoreNames.contains(STORE_ACADEMIA)) {
+      resolve(undefined);
+      return;
+    }
+    const tx = db.transaction(STORE_ACADEMIA, 'readonly');
+    const store = tx.objectStore(STORE_ACADEMIA);
+    const req = store.get(id);
+    req.onsuccess = () => resolve(req.result as T | undefined);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function idbSaveAcademiaRecord<T extends { id: string }>(
+  record: T,
+): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    if (!db.objectStoreNames.contains(STORE_ACADEMIA)) {
+      resolve();
+      return;
+    }
+    const tx = db.transaction(STORE_ACADEMIA, 'readwrite');
+    const store = tx.objectStore(STORE_ACADEMIA);
+    const req = store.put(record);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
 

@@ -438,6 +438,7 @@ export type AppModuleId =
   | 'fichas'
   | 'mapa'
   | 'coleccion'
+  | 'academia'
   | 'curaduria'
   | 'estadistica'
   | 'respaldo';

@@ -1,4 +1,4 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v56';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v58';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
 const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
 const SPECIES_TRACK_PRECACHE_URLS = [
@@ -65,6 +65,7 @@ const CORE_STATIC_ASSETS = [
   ...SPECIES_TRACK_PRECACHE_URLS,
   ...SPECIES_AUDIO_PRECACHE_URLS,
   '/assets/aistudio/WhatsApp_Image_2026-11-12_at_10.43.47_e0604207.jpeg',
+  '/assets/aistudio/Gemini_Generated_Image_f61a20ff9ce0455f_6e1d4f28.jpeg',
 ];
 
 const BUILD_ASSET_MANIFEST = /* __CBLS_PRECACHE_MANIFEST__ */ [];
@@ -189,6 +190,7 @@ self.addEventListener('install', (event) => {
         await precacheUrlsResilient(speciesCache, [
           ...SPECIES_TRACK_PRECACHE_URLS,
           ...SPECIES_AUDIO_PRECACHE_URLS,
+          '/assets/aistudio/Gemini_Generated_Image_f61a20ff9ce0455f_6e1d4f28.jpeg',
         ]);
       } catch {
         // Keep SW install resilient if track/audio precache fails offline
@@ -350,7 +352,12 @@ async function cacheFirstOrRevalidate(request) {
   const networkUpdate = fetch(request)
     .then((response) => {
       if (response && (response.ok || response.type === 'opaque')) {
-        cache.put(request, response.clone()).catch(() => undefined);
+        const targetCache =
+          reqUrl.origin === self.location.origin &&
+          reqUrl.pathname.startsWith('/academia/')
+            ? speciesCache
+            : cache;
+        targetCache.put(request, response.clone()).catch(() => undefined);
       }
       return response;
     })

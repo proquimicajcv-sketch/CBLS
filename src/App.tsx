@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Compass,
   Database,
+  GraduationCap,
   HelpCircle,
   Home,
   Layers,
@@ -20,6 +21,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
+import { AcademiaModule } from './components/AcademiaModule';
 import { AdminPinModal } from './components/AdminPinModal';
 import { BackupModule } from './components/BackupModule';
 import { CatalogModule } from './components/CatalogModule';
@@ -44,6 +46,7 @@ import { StatsModule } from './components/StatsModule';
 import { Button } from './components/ui';
 import { UserSessionModal } from './components/UserSessionModal';
 import { useCblsStore, type SightingMediaInput } from './hooks/useCblsStore';
+import type { AcademiaNavigationTarget } from './types/academia';
 import type {
   AppModuleId,
   HoldridgeZoneId,
@@ -115,9 +118,16 @@ const LEFT_NAV_ITEMS: Array<{
 const RIGHT_NAV_ITEMS: Array<{
   id: AppModuleId;
   label: string;
+  subtitle?: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'coleccion', label: 'Colección', icon: Layers },
+  {
+    id: 'academia',
+    label: 'Academia',
+    subtitle: 'Laboratorio Plethodontidae',
+    icon: GraduationCap,
+  },
   { id: 'estadistica', label: 'Estadística', icon: BarChart3 },
   { id: 'respaldo', label: 'Respaldo', icon: Database },
 ];
@@ -126,6 +136,8 @@ export default function App() {
   const store = useCblsStore();
 
   const [activeModule, setActiveModule] = useState<AppModuleId>('portada');
+  const [academiaTarget, setAcademiaTarget] =
+    useState<AcademiaNavigationTarget | null>(null);
   const [selectedSpeciesId, setSelectedSpeciesId] = useState<string | null>(
     store.species[0]?.id ?? null,
   );
@@ -138,6 +150,18 @@ export default function App() {
   const [collectionOverlayMode, setCollectionOverlayMode] = useState<
     'view' | 'edit' | 'create' | null
   >(null);
+
+  const handleOpenAcademiaDiagnostic = useCallback(
+    (target: AcademiaNavigationTarget) => {
+      setCollectionOverlayMode(null);
+      setVistaOrigenEdicion(null);
+      setAutoOpenSpeciesModal(false);
+      setAcademiaTarget(target);
+      setActiveModule('academia');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [],
+  );
   const savedCollectionScrollRef = useRef<number>(0);
   const [collectionToast, setCollectionToast] = useState<{
     message: string;
@@ -756,6 +780,7 @@ export default function App() {
   const renderNavButton = (item: {
     id: AppModuleId;
     label: string;
+    subtitle?: string;
     icon: React.ComponentType<{ className?: string }>;
   }) => {
     const Icon = item.icon;
@@ -764,6 +789,7 @@ export default function App() {
       <li key={item.id} className="min-w-0">
         <button
           type="button"
+          title={item.subtitle ? `${item.label} — ${item.subtitle}` : item.label}
           aria-current={isCurrent ? 'page' : undefined}
           onClick={() => {
             setCollectionOverlayMode(null);
@@ -775,7 +801,7 @@ export default function App() {
             setActiveModule(item.id);
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          className={`flex min-h-12 w-full flex-col items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+          className={`flex min-h-12 w-full flex-col items-center justify-center gap-1 whitespace-nowrap rounded-lg px-0.5 py-1 text-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary sm:px-1 sm:text-[11px] ${
             isCurrent
               ? 'text-primary font-semibold'
               : 'text-muted hover:text-foreground'
@@ -788,7 +814,7 @@ export default function App() {
           >
             <Icon className="h-4 w-4 shrink-0" />
           </span>
-          <span className="truncate">{item.label}</span>
+          <span className="max-w-full truncate">{item.label}</span>
         </button>
       </li>
     );
@@ -1276,6 +1302,7 @@ export default function App() {
               onShareSighting={(sighting, sp) =>
                 setShareSightingState({ sighting, species: sp })
               }
+              onOpenAcademiaDiagnostic={handleOpenAcademiaDiagnostic}
             />
           )}
 
@@ -1344,9 +1371,19 @@ export default function App() {
                   onShareSighting={(sighting, sp) =>
                     setShareSightingState({ sighting, species: sp })
                   }
+                  onOpenAcademiaDiagnostic={handleOpenAcademiaDiagnostic}
                 />
               )}
             </>
+          )}
+
+          {activeModule === 'academia' && (
+            <AcademiaModule
+              currentUser={store.userSession}
+              communityMode={viewMode === 'comunidad'}
+              navigationTarget={academiaTarget}
+              onClearNavigationTarget={() => setAcademiaTarget(null)}
+            />
           )}
 
           {activeModule === 'estadistica' && (
@@ -1421,8 +1458,8 @@ export default function App() {
           className="fixed inset-x-0 bottom-0 z-40 border-t border-primary/20 bg-[#04120C]/94 px-2 py-1.5 backdrop-blur-md"
         >
           <ul
-            className={`mx-auto grid max-w-4xl items-center gap-1 ${
-              viewMode === 'comunidad' ? 'grid-cols-6' : 'grid-cols-7'
+            className={`mx-auto grid max-w-5xl items-center gap-0.5 sm:gap-1 ${
+              viewMode === 'comunidad' ? 'grid-cols-7' : 'grid-cols-8'
             }`}
           >
             {LEFT_NAV_ITEMS.map(renderNavButton)}
