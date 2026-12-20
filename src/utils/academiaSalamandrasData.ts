@@ -332,6 +332,9 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'Observas de noche a 2.250 m en El Empalme una salamandra robusta con dorso rojizo-anaranjado. Solo lograste una foto dorsal rápida antes de que entrara al musgo; no hay foto de extremidades ni vista lateral.',
         altitud: '2.250 m s. n. m.',
         evidenciaDisponible: '1 foto dorsal borrosa de patas, color rojizo, localidad El Empalme.',
+        imagenUrl:
+          '/assets/aistudio/Gemini_Generated_Image_fd5357b953902595_10608497.jpeg',
+        imagenCredito: 'Generada con IA',
         opciones: [
           {
             id: 'opt-1a',
@@ -363,6 +366,9 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'En un robledal muy húmedo a 2.100 m observas una salamandra minúscula de unos 3 cm de longitud total, dedos muy cortos y narinas grandes asomándose entre hepáticas.',
         altitud: '2.100 m s. n. m.',
         evidenciaDisponible: 'Foto dorsal con escala aproximada; tamaño 3 cm; cojín de musgo.',
+        imagenUrl:
+          '/assets/aistudio/Gemini_Generated_Image_a9f57ce9099eaf2a_0f74e651.jpeg',
+        imagenCredito: 'Generada con IA',
         opciones: [
           {
             id: 'opt-2a',
@@ -394,6 +400,9 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
           'A 2.400 m en zona de borde entre cafetal con sombra y robledal encuentras una Bolitoglossa oscura cuya cola presenta un cambio abrupto de grosor y textura lisa en el tercio final.',
         altitud: '2.400 m s. n. m.',
         evidenciaDisponible: 'Foto dorsal y lateral; GPS con ±65 m bajo dosel denso.',
+        imagenUrl:
+          '/assets/aistudio/Gemini_Generated_Image_f6e1f3f48029a97e_8a948e47.jpeg',
+        imagenCredito: 'Generada con IA',
         opciones: [
           {
             id: 'opt-3a',
@@ -427,6 +436,7 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
         evidenciaDisponible: 'Foto lateral borrosa y sobreexpuesta; microhábitat de tronco podrido.',
         imagenUrl:
           '/assets/aistudio/Gemini_Generated_Image_0e7b460b3af4eba1_4fc9bda7.jpeg',
+        imagenCredito: 'Generada con IA',
         opciones: [
           {
             id: 'opt-4a',
@@ -497,6 +507,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
         descripcion:
           'Fotografía desde arriba en ángulo perpendicular abarcando desde la punta del hocico hasta el extremo de la cola, permitiendo apreciar simetría, patrón dorsal y posible regeneración caudal.',
         notasCampo: 'Evita perspectivas muy oblicuas que distorsionen el largo relativo de cuerpo y cola.',
+        imagenUrl: '/assets/aistudio/Gemini_Generated_Image_5db6d0c547ac0160_2c3bcd19.jpeg',
+        imagenCredito: 'Generada con IA',
       },
       {
         id: 'foto-2',
@@ -506,6 +518,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
         descripcion:
           'Baja la cámara al nivel del sustrato para capturar el perfil completo: permite contar surcos costales y apreciar la forma del hocico y el surco nasolabial.',
         notasCampo: 'Esta es la foto decisiva para separar Oedipina de Bolitoglossa y Nototriton.',
+        imagenUrl: '/assets/aistudio/Gemini_Generated_Image_f7360c9993a2c770_55a9b4c4.jpeg',
+        imagenCredito: 'Generada con IA',
       },
       {
         id: 'foto-3',
@@ -515,6 +529,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
         descripcion:
           'Acerca el lente (modo macro o 2x) a una mano o pie apoyado sobre hoja, musgo o corteza para documentar si los dedos son libres, parcialmente palmados o ampliamente palmados.',
         notasCampo: 'No levantes la pata manualmente; espera unos segundos a que se apoye sobre una superficie plana.',
+        imagenUrl: '/assets/aistudio/Gemini_Generated_Image_3d1d1ff5ff06ced1_217f0579.jpeg',
+        imagenCredito: 'Generada con IA',
       },
       {
         id: 'foto-4',
@@ -524,6 +540,8 @@ export function createDefaultAcademiaSalamandrasContent(): AcademiaSalamandrasCo
         descripcion:
           'Coloca una regla milimetrada limpia o referencia discreta junto al animal sin tocarlo y suaviza la luz con difusor (tela blanca o papel traslúcido) para eliminar brillos húmedos que borran los surcos.',
         notasCampo: 'Tres o cuatro disparos limpios en <30 segundos bastan; luego apaga la luz y deja continuar al animal.',
+        imagenUrl: '/assets/aistudio/Gemini_Generated_Image_2bbfafa7599bbc69_615ebd61.jpeg',
+        imagenCredito: 'Generada con IA',
       },
     ],
     estacion5Mitos: [

@@ -1,4 +1,4 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v70';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v72';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
 const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
 const SPECIES_TRACK_PRECACHE_URLS = [
@@ -80,6 +80,13 @@ const CORE_STATIC_ASSETS = [
   '/assets/aistudio/image_eb0d67f9.png',
   '/assets/aistudio/image_1fddd1a2.png',
   '/assets/aistudio/Gemini_Generated_Image_0e7b460b3af4eba1_4fc9bda7.jpeg',
+  '/assets/aistudio/Gemini_Generated_Image_fd5357b953902595_10608497.jpeg',
+  '/assets/aistudio/Gemini_Generated_Image_a9f57ce9099eaf2a_0f74e651.jpeg',
+  '/assets/aistudio/Gemini_Generated_Image_f6e1f3f48029a97e_8a948e47.jpeg',
+  '/assets/aistudio/Gemini_Generated_Image_5db6d0c547ac0160_2c3bcd19.jpeg',
+  '/assets/aistudio/Gemini_Generated_Image_f7360c9993a2c770_55a9b4c4.jpeg',
+  '/assets/aistudio/Gemini_Generated_Image_3d1d1ff5ff06ced1_217f0579.jpeg',
+  '/assets/aistudio/Gemini_Generated_Image_2bbfafa7599bbc69_615ebd61.jpeg',
 ];
 
 const BUILD_ASSET_MANIFEST = /* __CBLS_PRECACHE_MANIFEST__ */ [];
@@ -219,6 +226,13 @@ self.addEventListener('install', (event) => {
           '/assets/aistudio/image_eb0d67f9.png',
           '/assets/aistudio/image_1fddd1a2.png',
           '/assets/aistudio/Gemini_Generated_Image_0e7b460b3af4eba1_4fc9bda7.jpeg',
+          '/assets/aistudio/Gemini_Generated_Image_fd5357b953902595_10608497.jpeg',
+          '/assets/aistudio/Gemini_Generated_Image_a9f57ce9099eaf2a_0f74e651.jpeg',
+          '/assets/aistudio/Gemini_Generated_Image_f6e1f3f48029a97e_8a948e47.jpeg',
+          '/assets/aistudio/Gemini_Generated_Image_5db6d0c547ac0160_2c3bcd19.jpeg',
+          '/assets/aistudio/Gemini_Generated_Image_f7360c9993a2c770_55a9b4c4.jpeg',
+          '/assets/aistudio/Gemini_Generated_Image_3d1d1ff5ff06ced1_217f0579.jpeg',
+          '/assets/aistudio/Gemini_Generated_Image_2bbfafa7599bbc69_615ebd61.jpeg',
         ]);
       } catch {
         // Keep SW install resilient if track/audio precache fails offline
