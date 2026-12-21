@@ -2219,6 +2219,41 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
     fotoFuenteUrl:
       'https://cdn.download.ams.birds.cornell.edu/api/v2/asset/321114171/900',
   },
+  // =========================================================================
+  // REPTILES — SERPIENTES / DIPSADIDAE (1 nueva · CBLS-SP-619)
+  // =========================================================================
+  {
+    num: 619,
+    scientificName: 'Xenodon rabdocephalus',
+    commonName: 'Falsa terciopelo / Sapera',
+    taxon: 'Reptiles',
+    orderFamily: 'Squamata · Dipsadidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://api.gbif.org/v1/image/cache/x800/occurrence/2850817671/media/400982593485bd250397cd51e641e823',
+    altitudinalRange: '0–1 600 m s. n. m.',
+    habitat:
+      'Bosques húmedos y muy húmedos, bosques secundarios, bordes de quebrada, potreros arbolados, cafetales y zonas premontanas en ambas vertientes (Caribe y Pacífico, incluyendo estribaciones colindantes con Los Santos).',
+    description:
+      'Serpiente robusta de tamaño mediano (50–90 cm) famosa por su parecido con la terciopelo (Bothrops asper). Presenta dorso pardo, grisáceo, ocre o rojizo con manchas transversales oscuras en forma de reloj de arena o bandas irregulares bordeadas de claro, escamas dorsales lisas dispuestas en hileras oblicuas y vientre crema moteado. A diferencia de las víboras, carece de foseta loreal termosensible y tiene pupila redonda y cabeza con grandes placas simétricas.',
+    ethologyBehavior:
+      'Terrestre y principalmente diurna; especialista en cazar sapos (Bufonidae, como Rhinella horribilis) y ranas terrestres, usando dientes maxilares posteriores agrandados para desinflar a sus presas. Ante amenaza exhibe mimetismo defensivo batesiano: aplana notablemente la cabeza y el cuello adoptando forma triangular similar a Bothrops asper, aunque rara vez intenta morder.',
+    reproductionNotes:
+      'Ovípara; la hembra deposita entre 5 y 14 huevos bajo hojarasca húmeda, troncos en descomposición o suelo suelto durante la época lluviosa.',
+    safetyCurationNotes:
+      'NO ES DE IMPORTANCIA MÉDICA (opistoglifa inofensiva para el ser humano; no requiere suero antiofídico). Curaduría y seguridad en campo: pese a ser inofensiva, se confunde frecuentemente con Bothrops asper (terciopelo) por su patrón dorsal y su conducta de aplanar la cabeza. Nunca manipular sin confirmación; para separarla en fotografía verificar pupila redonda (vertical en terciopelo), ausencia de foseta loreal, escamas dorsales lisas y grandes escamas cefálicas simétricas.',
+    bioacousticsNotes:
+      'Sin vocalización; al sentirse amenazada puede soplar suavemente mientras aplana el cuello y la cabeza.',
+    featuredNote:
+      'Culebra sapera inofensiva de escamas lisas y pupila redonda, célebre por imitar defensivamente a la terciopelo al aplanar su cabeza.',
+    references: REF_HERP,
+    fotoCredito: 'Diana-Terry Hibbitts · iNaturalist / GBIF',
+    fotoLicencia: 'CC BY-NC 4.0',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/56454785',
+  },
 ];
 
 export const NATIONAL_SPECIES_CBLS_CATALOG: SpeciesRecord[] =

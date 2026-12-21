@@ -1,4 +1,4 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v72';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v73';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
 const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
 const SPECIES_TRACK_PRECACHE_URLS = [
@@ -87,6 +87,7 @@ const CORE_STATIC_ASSETS = [
   '/assets/aistudio/Gemini_Generated_Image_f7360c9993a2c770_55a9b4c4.jpeg',
   '/assets/aistudio/Gemini_Generated_Image_3d1d1ff5ff06ced1_217f0579.jpeg',
   '/assets/aistudio/Gemini_Generated_Image_2bbfafa7599bbc69_615ebd61.jpeg',
+  '/assets/aistudio/Urotheca-myersi_d93ab55a.jpg',
 ];
 
 const BUILD_ASSET_MANIFEST = /* __CBLS_PRECACHE_MANIFEST__ */ [];
@@ -233,6 +234,7 @@ self.addEventListener('install', (event) => {
           '/assets/aistudio/Gemini_Generated_Image_f7360c9993a2c770_55a9b4c4.jpeg',
           '/assets/aistudio/Gemini_Generated_Image_3d1d1ff5ff06ced1_217f0579.jpeg',
           '/assets/aistudio/Gemini_Generated_Image_2bbfafa7599bbc69_615ebd61.jpeg',
+          '/assets/aistudio/Urotheca-myersi_d93ab55a.jpg',
         ]);
       } catch {
         // Keep SW install resilient if track/audio precache fails offline
