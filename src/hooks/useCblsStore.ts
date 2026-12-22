@@ -21,6 +21,7 @@ import {
   formatFirebaseSyncError,
   handleFirestoreError,
   isFirebaseStorageUnavailableError,
+  isFirestoreQuotaExhaustedError,
   OperationType,
   sanitizeFirestoreId,
   toFirestoreBrigadistaPayload,
@@ -729,6 +730,8 @@ export function useCblsStore() {
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
   const [cloudConnected, setCloudConnected] = useState<boolean>(false);
+  const [quotaCacheMode, setQuotaCacheMode] = useState<boolean>(false);
+  const [quotaCooldownUntil, setQuotaCooldownUntil] = useState<number>(0);
   const [pendingCloudWrites, setPendingCloudWrites] = useState<number>(0);
   const [lastSavedIso, setLastSavedIso] = useState<string>(() => new Date().toISOString());
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -817,6 +820,12 @@ export function useCblsStore() {
   offlineAutonomousRef.current = offlineAutonomousMode;
   const cloudConnectedRef = useRef(cloudConnected);
   cloudConnectedRef.current = cloudConnected;
+  const quotaCooldownUntilRef = useRef<number>(0);
+  const quotaBackoffStepRef = useRef<number>(0);
+  const quotaCooldownTimerRef = useRef<number | null>(null);
+  const listenerRegistryRef = useRef<Map<string, () => void>>(new Map());
+  const detachAllListenersRef = useRef<(() => void) | null>(null);
+  const reconnectAllListenersRef = useRef<(() => void) | null>(null);
 
   const syncInFlightRef = useRef<Promise<SyncDiagnosticSummary> | null>(null);
   const lastServerCatalogSyncRef = useRef<number>(0);
@@ -932,6 +941,70 @@ export function useCblsStore() {
     [],
   );
 
+  const clearQuotaCacheMode = useCallback(() => {
+    quotaBackoffStepRef.current = 0;
+    quotaCooldownUntilRef.current = 0;
+    if (quotaCooldownTimerRef.current !== null) {
+      window.clearTimeout(quotaCooldownTimerRef.current);
+      quotaCooldownTimerRef.current = null;
+    }
+    setQuotaCooldownUntil(0);
+    setQuotaCacheMode(false);
+  }, []);
+
+  // Silent fallback to local IndexedDB / cbls-especies-v1 cache when Firestore hits
+  // resource-exhausted / quota-exceeded, with exponential cooldown (60s -> 5m -> 30m)
+  // and strict cancellation of active listeners to prevent retry loops.
+  const activateQuotaCacheFallback = useCallback(() => {
+    const QUOTA_COOLDOWN_STEPS_MS = [60_000, 5 * 60_000, 30 * 60_000] as const;
+
+    // Immediately unsubscribe any active Firestore listeners so zero retry loops occur
+    detachAllListenersRef.current?.();
+    setCloudConnected(false);
+    setQuotaCacheMode(true);
+    setStorageError((prev) =>
+      prev &&
+      (prev.includes('Error de lectura en tiempo real') ||
+        prev.includes('Cuota diaria de Firestore') ||
+        prev.includes('resource-exhausted'))
+        ? null
+        : prev,
+    );
+
+    const now = Date.now();
+    // Load sightings & species silently from IndexedDB without blocking UI
+    void reloadFromIdb();
+
+    // If a cooldown window is already active, avoid escalating multiple times in the same burst
+    if (quotaCooldownUntilRef.current > now) {
+      return;
+    }
+
+    const stepIndex = Math.min(
+      quotaBackoffStepRef.current,
+      QUOTA_COOLDOWN_STEPS_MS.length - 1,
+    );
+    const cooldownMs = QUOTA_COOLDOWN_STEPS_MS[stepIndex];
+    quotaBackoffStepRef.current = Math.min(
+      quotaBackoffStepRef.current + 1,
+      QUOTA_COOLDOWN_STEPS_MS.length - 1,
+    );
+
+    const until = now + cooldownMs;
+    quotaCooldownUntilRef.current = until;
+    setQuotaCooldownUntil(until);
+
+    if (quotaCooldownTimerRef.current !== null) {
+      window.clearTimeout(quotaCooldownTimerRef.current);
+    }
+    quotaCooldownTimerRef.current = window.setTimeout(() => {
+      quotaCooldownTimerRef.current = null;
+      if (navigator.onLine && !offlineAutonomousRef.current) {
+        reconnectAllListenersRef.current?.();
+      }
+    }, cooldownMs);
+  }, [reloadFromIdb]);
+
   // Force-fetch live species, sightings & brigadistas directly from Firestore server
   // so iOS Safari PWAs never stay pinned to an older persistentLocalCache snapshot
   // and brigadista approvals synchronize immediately across all devices.
@@ -939,6 +1012,10 @@ export function useCblsStore() {
     async (force = false): Promise<{ speciesCount: number; sightingsCount: number; brigadistasCount: number } | null> => {
       if (offlineAutonomousRef.current || !navigator.onLine) return null;
       const now = Date.now();
+      // Respect active quota cooldown backoff (60s -> 5m -> 30m)
+      if (quotaCooldownUntilRef.current > now) {
+        return null;
+      }
       if (!force && now - lastServerCatalogSyncRef.current < 25_000) {
         return null;
       }
@@ -1008,6 +1085,7 @@ export function useCblsStore() {
         setBrigadistas(mergedBr);
         brigadistasRef.current = mergedBr;
         setCloudConnected(true);
+        clearQuotaCacheMode();
         setStorageError((prev) =>
           prev && prev.includes('Error de lectura en tiempo real') ? null : prev,
         );
@@ -1023,11 +1101,15 @@ export function useCblsStore() {
           brigadistasCount: mergedBr.length,
         };
       } catch (err) {
+        if (isFirestoreQuotaExhaustedError(err)) {
+          activateQuotaCacheFallback();
+          return null;
+        }
         console.warn('No se pudo refrescar el catálogo desde el servidor:', err);
         return null;
       }
     },
-    [syncIdbMirror],
+    [syncIdbMirror, activateQuotaCacheFallback, clearQuotaCacheMode],
   );
 
   // One-time idempotent repair of broken/403 species photo URLs + metadata backfill on EXISTING cloud docs only.
@@ -1769,8 +1851,10 @@ export function useCblsStore() {
   // Real-time Firestore subscriptions + automatic reconnection sync listeners
   useEffect(() => {
     let disposed = false;
+    const isQuotaCoolingDown = () => Date.now() < quotaCooldownUntilRef.current;
+
     const flushAndRefresh = (forceServerSnapshot: boolean) => {
-      if (!navigator.onLine || offlineAutonomousRef.current) return;
+      if (!navigator.onLine || offlineAutonomousRef.current || isQuotaCoolingDown()) return;
       void enableNetwork(db).catch(() => undefined);
       const needsOutboxFlush = outboxRef.current.length > 0;
       const flushPromise = needsOutboxFlush
@@ -1783,6 +1867,7 @@ export function useCblsStore() {
         if (
           navigator.onLine &&
           !offlineAutonomousRef.current &&
+          !isQuotaCoolingDown() &&
           (forceServerSnapshot || !cloudConnectedRef.current)
         ) {
           void refreshCatalogFromServer(forceServerSnapshot);
@@ -1791,7 +1876,12 @@ export function useCblsStore() {
     };
 
     void reloadFromIdb().then(() => {
-      if (outboxRef.current.length > 0 && navigator.onLine && !offlineAutonomousRef.current) {
+      if (
+        outboxRef.current.length > 0 &&
+        navigator.onLine &&
+        !offlineAutonomousRef.current &&
+        !isQuotaCoolingDown()
+      ) {
         void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
       }
     });
@@ -1818,13 +1908,14 @@ export function useCblsStore() {
       flushAndRefresh(false);
     };
 
-    // Periodic automatic outbox retry (zero Firestore reads when outbox is empty)
+    // Periodic automatic outbox retry (zero Firestore reads when outbox is empty or during quota cooldown)
     const outboxAutoRetryTimer = window.setInterval(() => {
       if (
         !disposed &&
         outboxRef.current.length > 0 &&
         navigator.onLine &&
-        !offlineAutonomousRef.current
+        !offlineAutonomousRef.current &&
+        !isQuotaCoolingDown()
       ) {
         void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
       }
@@ -1871,35 +1962,62 @@ export function useCblsStore() {
     const updatePending = () => setPendingCloudWrites(pendingCounts.sp + pendingCounts.si);
 
     const retryTimers: number[] = [];
-    const activeUnsubs = new Set<() => void>();
+    const detachHooks: Array<() => void> = [];
     const reconnectHooks: Array<() => void> = [];
+
+    const clearAllRetryTimers = () => {
+      while (retryTimers.length > 0) {
+        const t = retryTimers.pop();
+        if (typeof t === 'number') {
+          window.clearTimeout(t);
+        }
+      }
+    };
+
+    // Guarantee any lingering listener from a previous effect pass is cleaned up first
+    listenerRegistryRef.current.forEach((unsub) => {
+      try {
+        unsub();
+      } catch {
+        // ignore
+      }
+    });
+    listenerRegistryRef.current.clear();
 
     const subscribeResilient = (
       attach: (onError: (error: unknown) => void, onHealthy: () => void) => () => void,
-      options?: {
+      options: {
         label: string;
         onPermanentError?: (error: unknown) => void;
       },
     ) => {
-      let currentUnsub: (() => void) | null = null;
       let attempts = 0;
       let isDetached = false;
       let lastPermanentErrorAt = 0;
 
       const clearCurrent = () => {
-        if (currentUnsub) {
-          activeUnsubs.delete(currentUnsub);
+        const existingUnsub = listenerRegistryRef.current.get(options.label);
+        if (existingUnsub) {
+          listenerRegistryRef.current.delete(options.label);
           try {
-            currentUnsub();
+            existingUnsub();
           } catch {
             // ignore
           }
-          currentUnsub = null;
         }
       };
 
+      const detach = () => {
+        clearCurrent();
+        isDetached = true;
+      };
+
       const connect = () => {
-        if (disposed) return;
+        if (disposed || isQuotaCoolingDown()) {
+          detach();
+          return;
+        }
+        // Always unsubscribe previous listener for this label before opening a new one (prevents duplicates)
         clearCurrent();
         isDetached = false;
         const unsub = attach(
@@ -1907,21 +2025,23 @@ export function useCblsStore() {
             if (disposed) return;
             clearCurrent();
             isDetached = true;
-            const formatted = formatFirebaseSyncError(error);
-            const isQuotaOrPerm =
-              formatted.code === 'permission-denied' ||
-              formatted.code === 'resource-exhausted' ||
-              formatted.message.includes('Quota exceeded');
 
-            if (isQuotaOrPerm || attempts >= 4) {
+            if (isFirestoreQuotaExhaustedError(error)) {
               lastPermanentErrorAt = Date.now();
-              options?.onPermanentError?.(error);
+              activateQuotaCacheFallback();
+              return;
+            }
+
+            const formatted = formatFirebaseSyncError(error);
+            if (formatted.code === 'permission-denied' || attempts >= 4) {
+              lastPermanentErrorAt = Date.now();
+              options.onPermanentError?.(error);
               return;
             }
             attempts += 1;
             const delayMs = Math.min(12_000, 1500 * Math.pow(2, attempts - 1));
             const timer = window.setTimeout(() => {
-              if (!disposed && !offlineAutonomousRef.current) {
+              if (!disposed && !offlineAutonomousRef.current && !isQuotaCoolingDown()) {
                 connect();
               }
             }, delayMs);
@@ -1930,15 +2050,16 @@ export function useCblsStore() {
           () => {
             attempts = 0;
             lastPermanentErrorAt = 0;
+            clearQuotaCacheMode();
           },
         );
-        currentUnsub = unsub;
-        activeUnsubs.add(unsub);
+        listenerRegistryRef.current.set(options.label, unsub);
       };
 
+      detachHooks.push(detach);
       connect();
       reconnectHooks.push(() => {
-        if (isDetached && !disposed && !offlineAutonomousRef.current) {
+        if (isDetached && !disposed && !offlineAutonomousRef.current && !isQuotaCoolingDown()) {
           if (lastPermanentErrorAt > 0 && Date.now() - lastPermanentErrorAt < 45_000) {
             return;
           }
@@ -1949,8 +2070,19 @@ export function useCblsStore() {
       });
     };
 
+    detachAllListenersRef.current = () => {
+      clearAllRetryTimers();
+      detachHooks.forEach((fn) => fn());
+    };
+    reconnectAllListenersRef.current = () => {
+      if (!disposed && navigator.onLine && !offlineAutonomousRef.current && !isQuotaCoolingDown()) {
+        void enableNetwork(db).catch(() => undefined);
+        reconnectHooks.forEach((fn) => fn());
+      }
+    };
+
     const onReconnectListeners = () => {
-      if (navigator.onLine && !offlineAutonomousRef.current) {
+      if (navigator.onLine && !offlineAutonomousRef.current && !isQuotaCoolingDown()) {
         reconnectHooks.forEach((fn) => fn());
       }
     };
@@ -2010,14 +2142,16 @@ export function useCblsStore() {
       {
         label: 'species',
         onPermanentError: (error) => {
+          if (isFirestoreQuotaExhaustedError(error)) {
+            activateQuotaCacheFallback();
+            return;
+          }
           try {
             handleFirestoreError(error, OperationType.LIST, 'species');
-          } catch (err) {
+          } catch {
             const formatted = formatFirebaseSyncError(error);
             setStorageError(
-              err instanceof Error && err.message.includes('Quota exceeded')
-                ? 'Cuota diaria de Firestore alcanzada. Intenta de nuevo mañana.'
-                : `Error de lectura en tiempo real de especies (${formatted.code}).`,
+              `Error de lectura en tiempo real de especies (${formatted.code}).`,
             );
           }
         },
@@ -2107,6 +2241,10 @@ export function useCblsStore() {
       {
         label: 'sightings',
         onPermanentError: (error) => {
+          if (isFirestoreQuotaExhaustedError(error)) {
+            activateQuotaCacheFallback();
+            return;
+          }
           try {
             handleFirestoreError(error, OperationType.LIST, 'sightings');
           } catch {
@@ -2124,7 +2262,9 @@ export function useCblsStore() {
         onSnapshot(
           changelogsQuery,
           (snapshot) => {
-            onHealthy();
+            if (!snapshot.metadata.fromCache) {
+              onHealthy();
+            }
             const items = snapshot.docs.map((d) => d.data() as ChangeLogEntry);
             const merged = mergePendingChangeLogs(items, outboxRef.current);
             setChangeLogs(merged);
@@ -2135,6 +2275,10 @@ export function useCblsStore() {
       {
         label: 'changelogs',
         onPermanentError: (error) => {
+          if (isFirestoreQuotaExhaustedError(error)) {
+            activateQuotaCacheFallback();
+            return;
+          }
           try {
             handleFirestoreError(error, OperationType.LIST, 'changelogs');
           } catch {
@@ -2149,7 +2293,9 @@ export function useCblsStore() {
         onSnapshot(
           synclogsQuery,
           (snapshot) => {
-            onHealthy();
+            if (!snapshot.metadata.fromCache) {
+              onHealthy();
+            }
             const items = snapshot.docs.map((d) => d.data() as SyncBatchLog);
             setSyncLogs(items);
             syncIdbMirror({ syncLogs: items });
@@ -2159,6 +2305,10 @@ export function useCblsStore() {
       {
         label: 'synclogs',
         onPermanentError: (error) => {
+          if (isFirestoreQuotaExhaustedError(error)) {
+            activateQuotaCacheFallback();
+            return;
+          }
           try {
             handleFirestoreError(error, OperationType.LIST, 'synclogs');
           } catch {
@@ -2173,7 +2323,9 @@ export function useCblsStore() {
         onSnapshot(
           brigadistasQuery,
           (snapshot) => {
-            onHealthy();
+            if (!snapshot.metadata.fromCache) {
+              onHealthy();
+            }
             const cloudUsers = snapshot.docs.map((d) => d.data() as BrigadistaProfile);
             rawCloudBrigadistasRef.current = cloudUsers;
             const merged = mergePendingBrigadistas(cloudUsers, outboxRef.current);
@@ -2212,6 +2364,10 @@ export function useCblsStore() {
       {
         label: 'brigadistas',
         onPermanentError: (error) => {
+          if (isFirestoreQuotaExhaustedError(error)) {
+            activateQuotaCacheFallback();
+            return;
+          }
           try {
             handleFirestoreError(error, OperationType.LIST, 'brigadistas');
           } catch {
@@ -2226,7 +2382,9 @@ export function useCblsStore() {
         onSnapshot(
           alertasQuery,
           (snapshot) => {
-            onHealthy();
+            if (!snapshot.metadata.fromCache) {
+              onHealthy();
+            }
             const cloudAlertas = snapshot.docs
               .map((d) => d.data() as AlertaEmergenciaCBLS)
               .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
@@ -2242,6 +2400,10 @@ export function useCblsStore() {
       {
         label: 'alertas',
         onPermanentError: (error) => {
+          if (isFirestoreQuotaExhaustedError(error)) {
+            activateQuotaCacheFallback();
+            return;
+          }
           try {
             handleFirestoreError(error, OperationType.LIST, 'alertas');
           } catch {
@@ -2254,7 +2416,13 @@ export function useCblsStore() {
     return () => {
       disposed = true;
       window.clearInterval(outboxAutoRetryTimer);
-      retryTimers.forEach((t) => window.clearTimeout(t));
+      clearAllRetryTimers();
+      if (quotaCooldownTimerRef.current !== null) {
+        window.clearTimeout(quotaCooldownTimerRef.current);
+        quotaCooldownTimerRef.current = null;
+      }
+      detachAllListenersRef.current = null;
+      reconnectAllListenersRef.current = null;
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('pageshow', onPageShow);
@@ -2264,14 +2432,14 @@ export function useCblsStore() {
       window.removeEventListener('pageshow', onReconnectListeners);
       window.removeEventListener('focus', onReconnectListeners);
       document.removeEventListener('visibilitychange', onReconnectListeners);
-      activeUnsubs.forEach((u) => {
+      listenerRegistryRef.current.forEach((u) => {
         try {
           u();
         } catch {
           // ignore
         }
       });
-      activeUnsubs.clear();
+      listenerRegistryRef.current.clear();
     };
   }, [
     reloadFromIdb,
@@ -2281,6 +2449,8 @@ export function useCblsStore() {
     syncOfflineOutboxToFirebase,
     refreshCatalogFromServer,
     refreshMediaStats,
+    activateQuotaCacheFallback,
+    clearQuotaCacheMode,
   ]);
 
   // Trigger legacy migration immediately if user logs in as admin after initial load
@@ -5034,6 +5204,14 @@ export function useCblsStore() {
       return;
     }
 
+    if (Date.now() < quotaCooldownUntilRef.current) {
+      void reloadFromIdb();
+      setStatusMessage(
+        'Modo caché local (cuota temporal): mostrando avistamientos y fichas desde el dispositivo mientras concluye la pausa automática.',
+      );
+      return;
+    }
+
     setStorageError(null);
 
     try {
@@ -5046,6 +5224,10 @@ export function useCblsStore() {
 
     const report = await syncOfflineOutboxToFirebase({ silentIfEmpty: true });
     const serverCounts = await refreshCatalogFromServer(true);
+
+    if (Date.now() < quotaCooldownUntilRef.current) {
+      return;
+    }
 
     const activeSpecies = latestDataRef.current.species.length > 0
       ? latestDataRef.current.species
@@ -5074,6 +5256,10 @@ export function useCblsStore() {
         userSession.observerName,
       );
     } catch (logErr) {
+      if (isFirestoreQuotaExhaustedError(logErr)) {
+        activateQuotaCacheFallback();
+        return;
+      }
       const formatted = formatFirebaseSyncError(logErr);
       console.warn('Error al registrar acta de sincronización (synclogs):', formatted);
       auditLogError = formatted.message;
@@ -6386,6 +6572,8 @@ export function useCblsStore() {
     offlineAutonomousMode,
     effectiveOffline,
     wsConnected,
+    quotaCacheMode,
+    quotaCooldownUntil,
     lastSavedIso,
     pendingSyncCount,
     totalIndividuals,

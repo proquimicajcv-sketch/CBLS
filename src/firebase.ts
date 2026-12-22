@@ -160,6 +160,37 @@ export interface FormattedFirebaseError {
 }
 
 /**
+ * Detects Firestore quota/rate-limit exhaustion errors (`resource-exhausted`,
+ * `quota-exceeded`, HTTP 429, or "Quota exceeded") so callers can switch
+ * silently to local IndexedDB cache with exponential cooldown backoff.
+ */
+export function isFirestoreQuotaExhaustedError(error: unknown): boolean {
+  const rawObj =
+    error && typeof error === 'object'
+      ? (error as { code?: string; message?: string })
+      : null;
+  const code = String(rawObj?.code || '').trim().toLowerCase();
+  const msg = (
+    error instanceof Error
+      ? error.message
+      : typeof rawObj?.message === 'string'
+        ? rawObj.message
+        : String(error || '')
+  ).toLowerCase();
+
+  return (
+    code === 'resource-exhausted' ||
+    code === 'quota-exceeded' ||
+    code === 'storage/quota-exceeded' ||
+    msg.includes('resource-exhausted') ||
+    msg.includes('quota-exceeded') ||
+    msg.includes('quota exceeded') ||
+    msg.includes('free daily') ||
+    msg.includes('429')
+  );
+}
+
+/**
  * Translates exact Firebase Firestore / Storage errors into clear, actionable
  * Spanish diagnostics preserving the exact error code.
  */
@@ -189,7 +220,11 @@ export function formatFirebaseSyncError(error: unknown): FormattedFirebaseError 
             ? 'storage/retry-limit-exceeded'
             : lowerMsg.includes('storage/quota-exceeded')
               ? 'storage/quota-exceeded'
-              : lowerMsg.includes('resource-exhausted')
+              : lowerMsg.includes('resource-exhausted') ||
+                  lowerMsg.includes('quota-exceeded') ||
+                  lowerMsg.includes('quota exceeded') ||
+                  lowerMsg.includes('free daily') ||
+                  lowerMsg.includes('429')
                 ? 'resource-exhausted'
                 : lowerMsg.includes('deadline-exceeded') || lowerMsg.includes('timeout') || lowerMsg.includes('timed out')
                   ? 'deadline-exceeded'
@@ -219,10 +254,10 @@ export function formatFirebaseSyncError(error: unknown): FormattedFirebaseError 
       message: `Tiempo de espera agotado en red móvil/LTE (${code}). Reintenta con mejor señal o Wi‑Fi.`,
     };
   }
-  if (code === 'storage/quota-exceeded' || code === 'resource-exhausted') {
+  if (code === 'storage/quota-exceeded' || code === 'resource-exhausted' || code === 'quota-exceeded') {
     return {
-      code,
-      message: `Cuota o límite de almacenamiento alcanzado en Firebase (${code}).`,
+      code: code === 'quota-exceeded' ? 'resource-exhausted' : code,
+      message: `Cuota o límite temporal alcanzado en Firebase (${code}).`,
     };
   }
   if (

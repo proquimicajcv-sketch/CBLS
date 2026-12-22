@@ -1194,6 +1194,28 @@ export default function App() {
           </div>
         )}
 
+        {/* Discrete Non-Blocking Local Cache Mode Banner (Quota Cooldown) */}
+        {store.quotaCacheMode && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="border-b border-amber-400/25 bg-[#121a14]/95 px-4 py-1.5 text-xs sm:px-6"
+          >
+            <div className="mx-auto flex max-w-[90rem] flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 font-medium text-amber-200/95">
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
+                />
+                <span>Modo caché local (cuota temporal)</span>
+              </span>
+              <span className="text-[11px] text-emerald-100/70">
+                Mostrando datos guardados en el dispositivo · reconexión en pausa automática
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Inline Feedback / Storage Banner */}
         {(store.storageError || store.statusMessage) && (
           <div
