@@ -2359,6 +2359,174 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
     fotoLicencia: 'CC BY',
     fotoFuenteUrl: 'https://www.inaturalist.org/observations/420429411',
   },
+  // =========================================================================
+  // AVES — LOTE 2 (5 nuevas · CBLS-SP-623 a CBLS-SP-627)
+  // =========================================================================
+  {
+    num: 623,
+    scientificName: 'Patagioenas speciosa',
+    commonName: 'Paloma escamosa',
+    taxon: 'Aves',
+    orderFamily: 'Columbiformes · Columbidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/743519535/medium.jpg',
+    altitudinalRange: '0–1 500 m s. n. m.',
+    habitat:
+      'Bordes de bosque húmedo, bosques secundarios altos, claros arbolados, cafetales con sombra y corredores boscosos (Bordes / Corredores · CBLS).',
+    description:
+      'Paloma robusta de dosel (~30–34 cm) fácilmente reconocible por su intenso patrón escamado blanco y negro-púrpura en cuello y pecho, dorso y alas pardo-vinoso en el macho (más pardo en la hembra) y pico rojo coral llamativo con la punta pálida.',
+    ethologyBehavior:
+      'Diurna y arborícola; suele posarse en copas altas y bordes soleados al amanecer para vocalizar y alimentarse de frutos y bayas en árboles de bosque húmedo y secundario.',
+    reproductionNotes:
+      'Construye una plataforma ligera de ramitas en arbustos altos, helechos o árboles de borde de bosque; usualmente deposita un solo huevo blanco incubado por ambos padres.',
+    safetyCurationNotes:
+      'Especie residente de bordes y corredores húmedos (ambitoRegistro: "cbls" · corredor: Bordes / Corredores). Inconfundible entre las palomas del género Patagioenas por el escamado nítido de pecho y cuello combinado con el pico rojo vivo.',
+    bioacousticsNotes:
+      'Canto grave, profundo y rítmico desde copas altas («cu-cu-cuú... cu-cuú»), audible a buena distancia en mañanas húmedas.',
+    featuredNote:
+      'Paloma grande de dosel con distintivo escamado blanco y negro en cuello/pecho y pico rojo coral, propia de bordes y corredores húmedos.',
+    references: REF_BIRDS,
+    fotoCredito: 'Richard Moreira Campos · iNaturalist (Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/404842866',
+  },
+  {
+    num: 624,
+    scientificName: 'Pionus menstruus',
+    commonName: 'Cotorra cabeciazul',
+    taxon: 'Aves',
+    orderFamily: 'Psittaciformes · Psittacidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/759708976/medium.jpg',
+    altitudinalRange: '0–1 500 m s. n. m.',
+    habitat:
+      'Bosques húmedos, bosques secundarios, bordes de montaña, cafetales con árboles de sombra y zonas arboladas (Bosque húmedo / CBLS).',
+    description:
+      'Loro mediano de cola corta (~24–28 cm) con cabeza, cuello y parte superior del pecho de color azul brillante, mancha auricular negruzca, cuerpo verde vibrante con reflejos bronceados en las coberteras alares y llamativas plumas infracaudales rojas.',
+    ethologyBehavior:
+      'Diurna, gregaria y ruidosa; vuela en parejas o bandadas rápidas sobre el dosel con aleteos profundos y pausados, alimentándose de frutos, semillas y flores en árboles altos.',
+    reproductionNotes:
+      'Anida entre febrero y mayo en cavidades naturales de árboles altos o palmas muertas, donde pone de 3 a 4 huevos blancos.',
+    safetyCurationNotes:
+      'Especie residente de bosque húmedo y piedemonte (ambitoRegistro: "cbls" · corredor: Bosque húmedo / CBLS). Separar de Pionus senilis (corona blanca y garganta/pecho azul más oscuro) por la cabeza completamente azul brillante de P. menstruus.',
+    bioacousticsNotes:
+      'Llamados chillones, agudos y repetitivos en vuelo («kriik-kriik-kreeek»), más suaves y nasales que los de las loras del género Amazona.',
+    featuredNote:
+      'Loro mediano de cola corta con cabeza completamente azul brillante y coberteras infracaudales rojas, frecuente en bosques húmedos y bordes.',
+    references: REF_BIRDS,
+    fotoCredito: 'Tracy Drake · iNaturalist (Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/412844999',
+  },
+  {
+    num: 625,
+    scientificName: 'Calocitta formosa',
+    commonName: 'Urraca copetona',
+    taxon: 'Aves',
+    orderFamily: 'Passeriformes · Corvidae',
+    regionBiogeografica: 'Pacífico Seco',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/776821254/medium.jpg',
+    altitudinalRange: '0–1 200 m s. n. m.',
+    habitat:
+      'Bosques secos tropicales, bosques de galería, potreros arbolados, bordes de caminos y jardines de la vertiente Pacífica norte y central (ambitoRegistro: "externo" · Guanacaste / Tempisque).',
+    description:
+      'Córvido grande y sumamente vistoso (~43–56 cm incluida su larguísima cola escalonada con puntas blancas), con larga cresta rizada negra/azul sobre la corona, dorso azul turquesa suave, cara y partes inferiores blancas y un estrecho collar pectoral negro.',
+    ethologyBehavior:
+      'Diurna, muy sociable, ruidosa y oportunista; se desplaza en grupos familiares cooperativos buscando insectos grandes, frutos, semillas, huevos y pequeños vertebrados.',
+    reproductionNotes:
+      'Cría cooperativa durante la estación seca e inicios de lluvias; construye un nido voluminoso de ramitas en árboles espinosos o frondosos donde pone de 3 a 4 huevos moteados.',
+    safetyCurationNotes:
+      'Especie emblemática del Pacífico Seco y cuenca del Tempisque (ambitoRegistro: "externo" · corredor: Guanacaste / Tempisque). Inconfundible por su larga cresta recurvada y plumaje azul cielo y blanco.',
+    bioacousticsNotes:
+      'Amplio repertorio de graznidos fuertes, reclamos nasales («yiaa-yiaa»), silbidos aflautados y notas metálicas emitidas en coro por el grupo.',
+    featuredNote:
+      'Córvido emblemático de Guanacaste y el Tempisque, inconfundible por su larga cresta rizada, cola extensa y plumaje azul cielo con blanco.',
+    references: REF_BIRDS,
+    fotoCredito: 'tprop12 · iNaturalist (Guanacaste, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/421319422',
+  },
+  {
+    num: 626,
+    scientificName: 'Saltator grandis',
+    commonName: 'Saltador grisáceo',
+    taxon: 'Aves',
+    orderFamily: 'Passeriformes · Thraupidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/775552796/medium.jpg',
+    altitudinalRange: '0–1 800 m s. n. m.',
+    habitat:
+      'Bordes de bosque, cafetales, charrales, cercas vivas, jardines y potreros arbolados (Bordes / Cafetales · CBLS).',
+    description:
+      'Paseriforme robusto de pico grueso negruzco (~20–21 cm), dorso gris pizarra uniforme, ceja blanca corta bien marcada, garganta blanca bordeada por bigoteras negras y vientre ante-canela (antes tratado como parte de Saltator coerulescens).',
+    ethologyBehavior:
+      'Diurno, activo en parejas o solitario en arbustos, cafetos y cercas vivas; consume frutos, brotes tiernos, flores, hojas jóvenes e insectos.',
+    reproductionNotes:
+      'Anida entre marzo y agosto construyendo una taza voluminosa de ramitas, hojas y zarcillos a baja o mediana altura, donde deposita 2 huevos azul-celeste con trazos negros en el polo ancho.',
+    safetyCurationNotes:
+      'Especie residente común en bordes y cafetales del CBLS y Valle Central (ambitoRegistro: "cbls" · corredor: Bordes / Cafetales). Diferenciar de Saltator maximus (dorso verde oliva brillante en lugar de gris) y de Saltator striatipectus (pecho estriado y menor tamaño).',
+    bioacousticsNotes:
+      'Canto claro, alegre y melodioso de frases ricas y variadas, muy audible al amanecer en cafetales y bordes de fincas.',
+    featuredNote:
+      'Saltador robusto de dorso gris, ceja blanca nítida y vientre canela, muy característico de bordes y cafetales de la Zona de los Santos.',
+    references: REF_BIRDS,
+    fotoCredito: 'gabiche99 · iNaturalist (Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/420701963',
+  },
+  {
+    num: 627,
+    scientificName: 'Volatinia jacarina',
+    commonName: 'Semillero negro',
+    taxon: 'Aves',
+    orderFamily: 'Passeriformes · Thraupidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/771267675/medium.jpg',
+    altitudinalRange: '0–1 600 m s. n. m.',
+    habitat:
+      'Zacatales, potreros, bordes de caminos, cafetales soleados, charrales y áreas agrícolas abiertas (Zacates / Bordes · CBLS).',
+    description:
+      'Semillero diminuto (~10–11 cm) de pico cónico fino. El macho adulto es completamente negro azulado brillante con una mancha blanca oculta en la axila del ala (visible al saltar), mientras que la hembra y los juveniles son pardos con pecho estriado.',
+    ethologyBehavior:
+      'Diurno y abundante en pastizales; el macho realiza un despliegue territorial inconfundible dando saltos verticales cortos desde tallos de zacate o cercas mientras agita las alas y emite un zumbido agudo.',
+    reproductionNotes:
+      'Se reproduce durante la época lluviosa; construye una pequeña taza delicada de raicillas y pastos finos escondida en macollas bajas de zacate, con puestas de 2 a 3 huevos blanco-verdosos moteados de pardo.',
+    safetyCurationNotes:
+      'Especie residente común en zacatales y bordes soleados (ambitoRegistro: "cbls" · corredor: Zacates / Bordes). El despliegue de salto vertical repetitivo del macho negro azulado permite identificarlo al instante en campo.',
+    bioacousticsNotes:
+      'Llamado muy agudo, seco y explosivo («bzzip!» o «tzee-uk») sincronizado exactamente con cada salto vertical del macho sobre su percha.',
+    featuredNote:
+      'Semillero diminuto de zacatales y bordes; macho negro azulado brillante inconfundible por sus saltos verticales rítmicos al cantar.',
+    references: REF_BIRDS,
+    fotoCredito: 'Merav Vonshak · iNaturalist (Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/418601697',
+  },
 ];
 
 export const NATIONAL_SPECIES_CBLS_CATALOG: SpeciesRecord[] =
