@@ -194,6 +194,7 @@ export const ImageLightbox = ({
   slides,
   activeSlideIndex,
   onActiveSlideIndexChange,
+  sexualDifferences,
   quoteTema = null,
   onDownload,
   downloadLabel = 'Descargar foto',
@@ -212,6 +213,7 @@ export const ImageLightbox = ({
   slides?: SpecimenSlide[];
   activeSlideIndex?: number;
   onActiveSlideIndexChange?: (index: number) => void;
+  sexualDifferences?: string;
   quoteTema?: TemaFraseCBLS | null;
   onDownload?: () => void;
   downloadLabel?: string;
@@ -686,6 +688,23 @@ export const ImageLightbox = ({
         </div>
       )}
 
+      {/* Physical Sexual Differences Block — directly below enlarged photograph */}
+      {sexualDifferences?.trim() && (
+        <div
+          className="shrink-0 px-3 pb-2 sm:px-6"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="max-h-28 overflow-y-auto rounded-lg border border-orange-400/35 bg-[#081711]/95 px-3.5 py-2.5 shadow-sm">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-orange-300">
+              Diferencias físicas (♂ / ♀)
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-emerald-50/95">
+              {sexualDifferences.trim()}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* CBLS Quote Banner — right above the bottom zoom controls bar */}
       <div
         className="shrink-0 px-3 pb-2 sm:px-6"
@@ -786,6 +805,7 @@ export const SpecimenImage = ({
   slides,
   activeSlideIndex,
   onActiveSlideIndexChange,
+  sexualDifferences,
   fit = 'contain',
   zoomable = true,
   showZoomHint = true,
@@ -805,6 +825,7 @@ export const SpecimenImage = ({
   slides?: SpecimenSlide[];
   activeSlideIndex?: number;
   onActiveSlideIndexChange?: (index: number) => void;
+  sexualDifferences?: string;
   fit?: 'contain' | 'cover';
   zoomable?: boolean;
   showZoomHint?: boolean;
@@ -1061,6 +1082,7 @@ export const SpecimenImage = ({
           slides={hasCarousel ? validSlides : undefined}
           activeSlideIndex={hasCarousel ? resolvedSlideIndex : undefined}
           onActiveSlideIndexChange={hasCarousel ? handleSelectSlide : undefined}
+          sexualDifferences={sexualDifferences}
           onDownload={onDownload}
           downloadLabel={downloadLabel}
           onClose={() => setLightboxOpen(false)}

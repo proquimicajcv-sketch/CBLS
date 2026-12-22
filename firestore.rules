@@ -108,6 +108,7 @@ service cloud.firestore {
           'fotoMachoCredito',
           'fotoHembraUrl',
           'fotoHembraCredito',
+          'diferenciasSexuales',
           'updatedAt',
           'synced',
           'creatorName'
@@ -148,6 +149,7 @@ service cloud.firestore {
         && (!('fotoMachoCredito' in data) || (data.fotoMachoCredito is string && data.fotoMachoCredito.size() <= 300))
         && (!('fotoHembraUrl' in data) || (data.fotoHembraUrl is string && data.fotoHembraUrl.size() <= 380000))
         && (!('fotoHembraCredito' in data) || (data.fotoHembraCredito is string && data.fotoHembraCredito.size() <= 300))
+        && (!('diferenciasSexuales' in data) || (data.diferenciasSexuales is string && data.diferenciasSexuales.size() <= 1500))
         && data.updatedAt is string && data.updatedAt.size() <= 64
         && data.synced is bool
         && (!('creatorName' in data) || (data.creatorName is string && data.creatorName.size() <= 120));

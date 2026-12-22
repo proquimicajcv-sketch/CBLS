@@ -423,6 +423,9 @@ export function toFirestoreSpeciesPayload(
   if (typeof raw.fotoHembraCredito === 'string' && raw.fotoHembraCredito.trim()) {
     payload.fotoHembraCredito = raw.fotoHembraCredito.trim().slice(0, 300);
   }
+  if (typeof raw.diferenciasSexuales === 'string' && raw.diferenciasSexuales.trim()) {
+    payload.diferenciasSexuales = raw.diferenciasSexuales.trim().slice(0, 1500);
+  }
   if (typeof raw.creatorName === 'string' && raw.creatorName.trim()) {
     payload.creatorName = raw.creatorName.trim().slice(0, 120);
   }

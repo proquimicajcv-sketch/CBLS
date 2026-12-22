@@ -239,6 +239,7 @@ function createEmptySpeciesDraft(
     fotoMachoCredito: '',
     fotoHembraUrl: '',
     fotoHembraCredito: '',
+    diferenciasSexuales: '',
     updatedAt: new Date().toISOString(),
     synced: false,
     creatorName: user?.observerName,
@@ -309,6 +310,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     fotoMachoCredito: sp.fotoMachoCredito || '',
     fotoHembraUrl: sp.fotoHembraUrl || '',
     fotoHembraCredito: sp.fotoHembraCredito || '',
+    diferenciasSexuales: sp.diferenciasSexuales || '',
     bioacoustics: {
       ...sp.bioacoustics,
       notes: isBlankOrDefaultBioNote(sp.bioacoustics.notes)
@@ -387,8 +389,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
 
   const activeDimorphismSlides = useMemo<SpecimenSlide[] | undefined>(() => {
     if (!activeSpecies?.dimorfismoSexual) return undefined;
-    const machoUrl = (activeSpecies.fotoMachoUrl || '').trim();
-    const hembraUrl = (activeSpecies.fotoHembraUrl || '').trim();
+    const fallbackUrl = (activeSpecies.photoUrl || '').trim();
+    const machoUrl = (activeSpecies.fotoMachoUrl || '').trim() || fallbackUrl;
+    const hembraUrl = (activeSpecies.fotoHembraUrl || '').trim() || fallbackUrl;
     if (!machoUrl || !hembraUrl) return undefined;
     return [
       {
@@ -921,6 +924,10 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       draft.fotoHembraCredito?.trim() ||
       (mode === 'edit' ? existingSpecies?.fotoHembraCredito?.trim() : '') ||
       undefined;
+    const preservedDiferenciasSexuales =
+      draft.diferenciasSexuales?.trim() ||
+      (mode === 'edit' ? existingSpecies?.diferenciasSexuales?.trim() : '') ||
+      undefined;
 
     const trimmedPhotoUrl =
       typeof draft.photoUrl === 'string' ? draft.photoUrl.trim() : '';
@@ -956,6 +963,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       fotoMachoCredito: preservedFotoMachoCredito,
       fotoHembraUrl: preservedFotoHembraUrl,
       fotoHembraCredito: preservedFotoHembraCredito,
+      diferenciasSexuales: preservedDiferenciasSexuales,
       isSample: true,
       latitude: undefined,
       longitude: undefined,
@@ -1612,6 +1620,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     slides={activeDimorphismSlides}
                     activeSlideIndex={activeDimorphismSlide}
                     onActiveSlideIndexChange={setActiveDimorphismSlide}
+                    sexualDifferences={
+                      activeSpecies.dimorfismoSexual
+                        ? activeSpecies.diferenciasSexuales
+                        : undefined
+                    }
                     className="h-full w-full"
                   />
                   <div className="pointer-events-none absolute bottom-3 left-3 z-[3] rounded bg-background/90 px-2.5 py-1 font-mono text-xs text-foreground">
@@ -1625,6 +1638,17 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                   license={activeSpecies.fotoLicencia}
                   sourceUrl={activeSpecies.fotoFuenteUrl}
                 />
+                {activeSpecies.dimorfismoSexual &&
+                  activeSpecies.diferenciasSexuales?.trim() && (
+                    <div className="border-t border-orange-500/30 bg-[#071610] px-4 py-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-orange-300">
+                        Diferencias físicas (♂ / ♀)
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-emerald-50/90">
+                        {activeSpecies.diferenciasSexuales.trim()}
+                      </p>
+                    </div>
+                  )}
               </div>
 
               <div className="flex flex-col justify-between space-y-4 p-5 md:col-span-6">
@@ -3176,6 +3200,26 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                           </Field>
                         </div>
                       </div>
+
+                      <Field
+                        label="Diferencias físicas (♂ / ♀)"
+                        hint="Describe los rasgos clave entre macho y hembra (plumaje, tamaño, astas, crestas, coloración...)"
+                        htmlFor="sp-diferencias-sexuales"
+                      >
+                        <textarea
+                          id="sp-diferencias-sexuales"
+                          rows={3}
+                          placeholder="Ej. ♂ Macho: plumaje verde esmeralda brillante y cola larga. ♀ Hembra: cabeza grisácea y cola corta sin plumas colgantes."
+                          value={draft.diferenciasSexuales || ''}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              diferenciasSexuales: e.target.value,
+                            }))
+                          }
+                          className={textareaClassName}
+                        />
+                      </Field>
 
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <Field

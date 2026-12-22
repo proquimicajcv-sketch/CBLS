@@ -94,6 +94,7 @@ import {
   verificarPinAutorizadoEspeciesCBLS,
 } from '../utils/brigadistas';
 import { MIGRATORY_STATUS_BY_SCIENTIFIC_NAME } from '../utils/migratoryBirdsCatalog';
+import { computeSexualDimorphismPatch } from '../utils/sexualDimorphismCatalog';
 import {
   AMBITO_REGISTRO_CBLS,
   esAvistamientoOficialCBLS,
@@ -509,6 +510,13 @@ function normalizeSpeciesPhotoRecord(sp: SpeciesRecord): SpeciesRecord {
     next = {
       ...next,
       ...creditPatch,
+    };
+  }
+  const dimorphismPatch = computeSexualDimorphismPatch(next);
+  if (Object.keys(dimorphismPatch).length > 0) {
+    next = {
+      ...next,
+      ...dimorphismPatch,
     };
   }
   return next;
@@ -1034,13 +1042,13 @@ export function useCblsStore() {
           }
         }
 
-        // 2. Backfill `estatusMigratorio` and `regionBiogeografica` on pre-existing species without altering prior fields
+        // 2. Backfill `estatusMigratorio`, `regionBiogeografica`, tracks, sounds, credits & sexual dimorphism on pre-existing species without altering prior fields
         const toBackfill: Array<{
           id: string;
-          patch: Record<string, string>;
+          patch: Record<string, string | boolean>;
         }> = [];
         for (const sp of rawCloudSpecies) {
-          const patch: Record<string, string> = {};
+          const patch: Record<string, string | boolean> = {};
           if (!sp.estatusMigratorio) {
             const sciKey = normalizeSpeciesNameKey(sp.scientificName);
             const expectedStatus = MIGRATORY_STATUS_BY_SCIENTIFIC_NAME[sciKey];
@@ -1062,6 +1070,10 @@ export function useCblsStore() {
           const creditPatch = computeSpeciesPhotoCreditPatch(sp);
           if (Object.keys(creditPatch).length > 0) {
             Object.assign(patch, creditPatch);
+          }
+          const dimorphismPatch = computeSexualDimorphismPatch(sp);
+          if (Object.keys(dimorphismPatch).length > 0) {
+            Object.assign(patch, dimorphismPatch);
           }
           if (Object.keys(patch).length > 0) {
             toBackfill.push({ id: sp.id, patch });
@@ -3430,6 +3442,10 @@ export function useCblsStore() {
         typeof restRecord.fotoHembraCredito === 'string'
           ? restRecord.fotoHembraCredito.trim()
           : '';
+      const incomingDiferenciasSexuales =
+        typeof restRecord.diferenciasSexuales === 'string'
+          ? restRecord.diferenciasSexuales.trim()
+          : '';
       const incomingHuellaUrl =
         typeof restRecord.huellaUrl === 'string' ? restRecord.huellaUrl.trim() : '';
       const incomingSonidoUrl =
@@ -3446,6 +3462,10 @@ export function useCblsStore() {
       const preservedFotoHembraCredito =
         incomingFotoHembraCredito ||
         existingSpecies?.fotoHembraCredito?.trim() ||
+        undefined;
+      const preservedDiferenciasSexuales =
+        incomingDiferenciasSexuales ||
+        existingSpecies?.diferenciasSexuales?.trim() ||
         undefined;
       const preservedPhotoUrl =
         incomingPhotoUrl || existingSpecies?.photoUrl?.trim() || '';
@@ -3470,6 +3490,7 @@ export function useCblsStore() {
           fotoMachoCredito: preservedFotoMachoCredito,
           fotoHembraUrl: preservedFotoHembraUrl,
           fotoHembraCredito: preservedFotoHembraCredito,
+          diferenciasSexuales: preservedDiferenciasSexuales,
           isSample: true,
           creatorName: restRecord.creatorName || actorAutorizado,
           updatedAt: nowIso,

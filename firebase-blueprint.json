@@ -71,6 +71,7 @@
         "fotoMachoCredito": { "type": "string", "maxLength": 300 },
         "fotoHembraUrl": { "type": "string", "maxLength": 380000 },
         "fotoHembraCredito": { "type": "string", "maxLength": 300 },
+        "diferenciasSexuales": { "type": "string", "maxLength": 1500 },
         "updatedAt": { "type": "string", "maxLength": 64 },
         "synced": { "type": "boolean" },
         "creatorName": { "type": "string", "maxLength": 120 }
