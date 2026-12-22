@@ -68,7 +68,13 @@ import {
   contarCreditosPendientesCBLS,
   PendingCreditsAdminModal,
 } from './PendingCreditsAdminModal';
-import { Button, inputClassName, SpecimenImage, Surface } from './ui';
+import {
+  Button,
+  inputClassName,
+  SpecimenImage,
+  type SpecimenSlide,
+  Surface,
+} from './ui';
 
 type CollectionSortMode = 'random' | 'scientific' | 'common';
 
@@ -838,6 +844,31 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
               ? getHoldridgeZoneInfo(stats.latestSighting.holdridgeZone)
               : null;
 
+            const fallbackPhotoUrl = (sp.photoUrl || '').trim();
+            const machoUrl = (sp.fotoMachoUrl || '').trim() || fallbackPhotoUrl;
+            const hembraUrl = (sp.fotoHembraUrl || '').trim() || fallbackPhotoUrl;
+            const dimorphismSlides: SpecimenSlide[] | undefined =
+              sp.dimorfismoSexual && machoUrl && hembraUrl
+                ? [
+                    {
+                      label: 'Macho',
+                      src: machoUrl,
+                      credit: sp.fotoMachoCredito?.trim() || sp.fotoCredito,
+                      license: sp.fotoLicencia,
+                      sourceUrl: sp.fotoFuenteUrl,
+                      alt: `${sp.commonName} (Macho)`,
+                    },
+                    {
+                      label: 'Hembra',
+                      src: hembraUrl,
+                      credit: sp.fotoHembraCredito?.trim() || sp.fotoCredito,
+                      license: sp.fotoLicencia,
+                      sourceUrl: sp.fotoFuenteUrl,
+                      alt: `${sp.commonName} (Hembra)`,
+                    },
+                  ]
+                : undefined;
+
             return (
               <Surface
                 key={sp.id}
@@ -855,6 +886,11 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                       photoCredit={sp.fotoCredito}
                       photoLicense={sp.fotoLicencia}
                       photoSourceUrl={sp.fotoFuenteUrl}
+                      slides={dimorphismSlides}
+                      slideBadgePosition="top-right"
+                      sexualDifferences={
+                        sp.dimorfismoSexual ? sp.diferenciasSexuales : undefined
+                      }
                       className="h-full w-full"
                     />
                     <span className="pointer-events-none absolute left-2.5 top-2.5 z-[3] rounded-full border border-primary/35 bg-[#04110B]/90 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">

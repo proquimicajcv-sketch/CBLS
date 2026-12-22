@@ -806,6 +806,7 @@ export const SpecimenImage = ({
   activeSlideIndex,
   onActiveSlideIndexChange,
   sexualDifferences,
+  slideBadgePosition = 'top-left',
   fit = 'contain',
   zoomable = true,
   showZoomHint = true,
@@ -826,6 +827,7 @@ export const SpecimenImage = ({
   activeSlideIndex?: number;
   onActiveSlideIndexChange?: (index: number) => void;
   sexualDifferences?: string;
+  slideBadgePosition?: 'top-left' | 'top-right';
   fit?: 'contain' | 'cover';
   zoomable?: boolean;
   showZoomHint?: boolean;
@@ -1021,7 +1023,11 @@ export const SpecimenImage = ({
 
         {hasCarousel && activeSlide && (
           <>
-            <div className="pointer-events-none absolute left-3 top-3 z-[3] inline-flex items-center gap-1.5 rounded-md border border-orange-400/45 bg-[#04110B]/88 px-2.5 py-1 text-xs font-semibold text-orange-200 shadow-sm backdrop-blur-sm">
+            <div
+              className={`pointer-events-none absolute top-2.5 z-[3] inline-flex items-center gap-1.5 rounded-md border border-orange-400/45 bg-[#04110B]/88 px-2.5 py-1 text-xs font-semibold text-orange-200 shadow-sm backdrop-blur-sm ${
+                slideBadgePosition === 'top-right' ? 'right-2.5' : 'left-3 top-3'
+              }`}
+            >
               <span>{activeSlide.label}</span>
               <span className="font-mono text-[10px] text-orange-300/80">
                 {resolvedSlideIndex + 1}/{validSlides.length}
