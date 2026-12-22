@@ -941,10 +941,10 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                           </div>
                           {stats.latestSighting.observer && (
                             <p className="flex items-center gap-1 font-sans text-[11px] text-primary">
-                              <User className="h-3 w-3 shrink-0" />
+                              <User className="h-3 w-3 shrink-0 text-orange-400" />
                               <span className="truncate">
                                 Avistado por:{' '}
-                                <strong className="font-semibold">
+                                <strong className="font-semibold text-orange-400">
                                   {stats.latestSighting.observer}
                                 </strong>
                               </span>

@@ -394,7 +394,11 @@ export const EditCoordinatesModal: React.FC<EditCoordinatesModalProps> = ({
             </h2>
             <p className="mt-0.5 truncate text-xs text-muted">
               <strong className="text-emerald-200">{labels.commonName}</strong> ·
-              Registrado por {sighting.observer} ({sighting.observedDate})
+              Registrado por{' '}
+              <strong className="font-semibold text-orange-400">
+                {sighting.observer}
+              </strong>{' '}
+              ({sighting.observedDate})
             </p>
           </div>
           <Button tone="ghost" onClick={onClose} aria-label="Cerrar editor de coordenadas">

@@ -692,7 +692,7 @@ export const CameraTrapBrigadePanel: React.FC<CameraTrapBrigadePanelProps> = ({
                           </p>
                           <p className="text-[11px] text-emerald-200/75">
                             {estacion ? `Estación ${estacion} · ` : ''}
-                            {rec.observer} · {rec.observedDate} {rec.observedTime}
+                            <strong className="font-semibold text-orange-400">{rec.observer}</strong> · {rec.observedDate} {rec.observedTime}
                           </p>
                           <p className="font-mono text-[11px] text-emerald-300/70">
                             {vis.shortCoordsLabel} · {rec.elevationM.toLocaleString('es-CR')} m s.n.m. · No suma aún a portada
@@ -858,7 +858,7 @@ export const CameraTrapBrigadePanel: React.FC<CameraTrapBrigadePanelProps> = ({
                           </p>
                           <p className="text-[11px] text-emerald-200/75">
                             {estacion ? `Estación ${estacion} · ` : ''}
-                            {rec.observer} · Validó: {rec.validadoPor || 'Curaduría CBLS'}
+                            <strong className="font-semibold text-orange-400">{rec.observer}</strong> · Validó: {rec.validadoPor || 'Curaduría CBLS'}
                           </p>
                           {rec.notaCurador && (
                             <p className="text-[11px] text-emerald-300/85">

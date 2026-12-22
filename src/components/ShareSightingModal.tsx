@@ -344,7 +344,7 @@ export const ShareSightingModal: React.FC<ShareSightingModalProps> = ({
                   <p className="text-[11px] text-emerald-300/80">
                     Registrado por
                   </p>
-                  <p className="truncate text-sm font-bold text-white">
+                  <p className="truncate text-sm font-bold text-orange-400">
                     {sighting.observer}
                   </p>
                   <p className="truncate text-xs text-emerald-200/85">

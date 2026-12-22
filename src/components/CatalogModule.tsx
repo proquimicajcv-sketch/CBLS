@@ -1314,9 +1314,12 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     </p>
                     {latestSpSighting?.observer && (
                       <p className="mt-0.5 flex items-center gap-1 text-[11px] text-primary">
-                        <User className="h-3 w-3 shrink-0" />
+                        <User className="h-3 w-3 shrink-0 text-orange-400" />
                         <span className="truncate">
-                          Avistado por: <strong className="font-semibold">{latestSpSighting.observer}</strong>
+                          Avistado por:{' '}
+                          <strong className="font-semibold text-orange-400">
+                            {latestSpSighting.observer}
+                          </strong>
                           {spSightingCount > 1 ? ` (+${spSightingCount - 1} reg.)` : ''}
                         </span>
                       </p>
@@ -1634,9 +1637,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     return (
                     <>
                       <div className="flex flex-wrap items-center gap-1.5 rounded-control border border-primary/30 bg-primary/10 px-2.5 py-2 text-xs">
-                        <User className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <User className="h-3.5 w-3.5 shrink-0 text-orange-400" />
                         <span className="text-foreground/80">Avistamiento registrado por:</span>
-                        <strong className="font-semibold text-primary">
+                        <strong className="font-semibold text-orange-400">
                           {latest.observer || 'Observador CBLS'}
                         </strong>
                         {latestIsAlly ? (
@@ -1816,8 +1819,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                         <div className="min-w-0 flex-1 space-y-1 text-xs">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="inline-flex items-center gap-1 font-semibold text-primary">
-                              <User className="h-3 w-3 shrink-0" />
-                              Registrado por: {si.observer || 'Observador CBLS'}
+                              <User className="h-3 w-3 shrink-0 text-orange-400" />
+                              <span>Registrado por:</span>
+                              <span className="text-orange-400">
+                                {si.observer || 'Observador CBLS'}
+                              </span>
                             </span>
                             {isAllyObs ? (
                               <span className="inline-flex items-center gap-1 rounded border border-teal-400/40 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-teal-200">

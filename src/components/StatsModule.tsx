@@ -1065,7 +1065,7 @@ export const StatsModule: React.FC<StatsModuleProps> = ({
                         {obs.individualCount} ind.
                       </td>
                       <td className="px-4 py-3 text-muted">{obs.locality}</td>
-                      <td className="px-4 py-3 text-foreground">{obs.observer}</td>
+                      <td className="px-4 py-3 font-semibold text-orange-400">{obs.observer}</td>
                       <td className="px-4 py-3 text-xs text-muted">
                         {hasFieldPhoto
                           ? 'Foto de campo'

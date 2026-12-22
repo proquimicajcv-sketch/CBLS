@@ -1410,7 +1410,8 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                         >
                           <div className="flex flex-wrap items-center gap-1.5 text-xs">
                             <span className="max-w-[210px] truncate font-semibold text-primary">
-                              {isAllyObs ? 'Aliado' : 'Brigadista'}: {obs.observer}
+                              {isAllyObs ? 'Aliado' : 'Brigadista'}:{' '}
+                              <span className="text-orange-400">{obs.observer}</span>
                             </span>
                             {isAllyObs && (
                               <span className="inline-flex items-center gap-1 rounded border border-teal-400/40 bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-teal-200">

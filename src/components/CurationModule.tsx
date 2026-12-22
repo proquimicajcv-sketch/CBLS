@@ -999,8 +999,8 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                     {/* Metadata */}
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-emerald-100/80">
                       <span className="inline-flex items-center gap-1">
-                        <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
-                        <strong className="text-white">{sighting.observer}</strong>
+                        <UserCheck className="h-3.5 w-3.5 text-orange-400" />
+                        <strong className="text-orange-400">{sighting.observer}</strong>
                         {sighting.brigadaUsuario && !isAliado && (
                           <span className="text-emerald-300/75">
                             ({formatBrigadaLabel(sighting.brigadaUsuario)})

@@ -680,7 +680,7 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
             <div style="font-size:11px;font-style:italic;color:#475569;margin-bottom:4px;">${escapeHtml(obsLabels.scientificName)}</div>
             <div style="font-size:11px;color:#92400e;font-weight:600;">${escapeHtml(vis.coordsLabel)}</div>
             <div style="font-size:11px;color:#334155;">${obs.elevationM} m s.n.m. · ${obs.individualCount} ind.</div>
-            <div style="font-size:11px;font-weight:600;color:#065f46;margin-top:2px;">Registró: ${escapeHtml(obs.observer)}</div>
+            <div style="font-size:11px;font-weight:600;color:#065f46;margin-top:2px;">Registró: <span style="color:#ea580c;font-weight:700;">${escapeHtml(obs.observer)}</span></div>
           </div>
         `;
 
@@ -741,7 +741,7 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
           <div style="font-family:monospace;font-size:11px;color:#1e293b;">${obs.latitude.toFixed(6)}, ${obs.longitude.toFixed(6)}</div>
           <div style="font-size:11px;color:#334155;">${obs.elevationM} m s.n.m. · ${obs.individualCount} ind.</div>
           <div style="font-size:11px;font-weight:600;color:#1e293b;margin-top:2px;">Método: ${escapeHtml(obs.observationMethod || 'En persona')}</div>
-          <div style="font-size:11px;font-weight:600;color:#065f46;">Registró: ${escapeHtml(obs.observer)}</div>
+          <div style="font-size:11px;font-weight:600;color:#065f46;">Registró: <span style="color:#ea580c;font-weight:700;">${escapeHtml(obs.observer)}</span></div>
         </div>
       `;
 
@@ -1252,7 +1252,8 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
               <div className="space-y-3 p-5">
                 <p className="text-xs text-muted">
                   <span className="font-semibold text-primary">
-                    Brigadista: {activeSighting.observer}
+                    Brigadista:{' '}
+                    <span className="text-orange-400">{activeSighting.observer}</span>
                   </span>
                   {' · '}
                   <span>
