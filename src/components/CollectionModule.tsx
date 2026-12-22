@@ -21,6 +21,10 @@ import {
   User,
   X,
 } from 'lucide-react';
+import dantaBackdrop from '../assets/images/danta_hero_backdrop_1795926062268.jpg';
+import pumaBackdrop from '../assets/images/puma_hero_backdrop_1794610659168.jpg';
+import quetzalBackdrop from '../assets/images/quetzal_hero_backdrop_1795926061504.jpg';
+import ranaBackdrop from '../assets/images/rana_hero_backdrop_1795926066775.jpg';
 import type {
   CurationStatus,
   EstatusMigratorioCBLS,
@@ -82,6 +86,73 @@ const TAXON_ICON_MAP: Record<
   Arácnidos: Hexagon,
   Crustáceos: Shell,
   Moluscos: Snail,
+};
+
+interface TaxonBackdropConfig {
+  image: string;
+  objectPosition: string;
+  scientificName: string;
+}
+
+const TODOS_BACKDROP: TaxonBackdropConfig = {
+  image: pumaBackdrop,
+  objectPosition: 'object-[center_32%]',
+  scientificName: 'Puma concolor',
+};
+
+const TAXON_BACKDROP_MAP: Record<TaxonGroup, TaxonBackdropConfig> = {
+  Aves: {
+    image: quetzalBackdrop,
+    objectPosition: 'object-[center_32%]',
+    scientificName: 'Pharomachrus mocinno',
+  },
+  Anfibios: {
+    image: ranaBackdrop,
+    objectPosition: 'object-[center_42%]',
+    scientificName: 'Agalychnis annae',
+  },
+  Reptiles: {
+    image: '/species/bothriechis-schlegelii.jpg',
+    objectPosition: 'object-center',
+    scientificName: 'Bothriechis schlegelii',
+  },
+  Mamíferos: {
+    image: dantaBackdrop,
+    objectPosition: 'object-[center_36%]',
+    scientificName: 'Tapirus bairdii',
+  },
+  Plantas: {
+    image: '/species/quercus-costaricensis.jpg',
+    objectPosition: 'object-center',
+    scientificName: 'Quercus costaricensis',
+  },
+  Hongos: {
+    image: '/species/amanita-garabitoana.jpg',
+    objectPosition: 'object-center',
+    scientificName: 'Amanita garabitoana',
+  },
+  Insectos: {
+    image: '/species/morpho-peleides.jpg',
+    objectPosition: 'object-center',
+    scientificName: 'Morpho peleides',
+  },
+  Arácnidos: {
+    image: '/species/sericopelma-dota.jpg',
+    objectPosition: 'object-center',
+    scientificName: 'Sericopelma dota',
+  },
+  Crustáceos: {
+    image:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/189730876/medium.jpg',
+    objectPosition: 'object-center',
+    scientificName: 'Potamocarcinus magnus',
+  },
+  Moluscos: {
+    image:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/27732782/medium.jpeg',
+    objectPosition: 'object-center',
+    scientificName: 'Drymaeus bugabensis',
+  },
 };
 
 const normalizeSortText = (value?: string | null): string =>
@@ -407,59 +478,87 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                 type="button"
                 onClick={() => setSelectedTaxon('Todos')}
                 aria-pressed={isAllActive}
-                className={`flex w-full flex-col justify-between p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-orange-400 ${
+                className={`group relative flex min-h-[124px] w-full flex-col justify-between overflow-hidden bg-[#040706] p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-orange-400 ${
                   isAllActive
-                    ? 'bg-orange-500/[0.08] text-foreground ring-1 ring-inset ring-orange-500/35'
-                    : 'hover:bg-foreground/5'
+                    ? 'text-foreground ring-1 ring-inset ring-orange-500/50'
+                    : 'hover:ring-1 hover:ring-inset hover:ring-emerald-400/25'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="pointer-events-none absolute inset-0 select-none overflow-hidden">
+                  <img
+                    src={TODOS_BACKDROP.image}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    className={`h-full w-full object-cover ${TODOS_BACKDROP.objectPosition} brightness-110 contrast-105 saturate-100 transition-all duration-300 ${
+                      isAllActive
+                        ? 'scale-[1.03] opacity-95'
+                        : 'opacity-80 group-hover:scale-[1.03] group-hover:opacity-95'
+                    }`}
+                  />
+                  <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(4,7,6,0.02)_0%,rgba(4,7,6,0.28)_74%,rgba(3,10,7,0.58)_100%)]" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#030F0A]/80 via-[#030F0A]/15 to-[#040807]/45" />
+                  {isAllActive && (
+                    <div className="absolute inset-0 bg-orange-500/[0.07]" />
+                  )}
+                </div>
+
+                <div className="relative z-10 flex items-center justify-between gap-2 [text-shadow:0_1px_4px_rgba(0,0,0,0.9)]">
                   <div className="flex min-w-0 items-center gap-2">
                     <span
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors ${
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md backdrop-blur-[2px] transition-colors ${
                         isAllActive
-                          ? 'bg-orange-500/15 text-orange-400'
-                          : 'bg-transparent text-muted'
+                          ? 'bg-orange-500/25 text-orange-400'
+                          : 'bg-black/45 text-emerald-100/90'
                       }`}
                     >
                       <LayoutGrid className="h-4 w-4 shrink-0" />
                     </span>
                     <span
                       className={`truncate text-sm font-semibold transition-colors ${
-                        isAllActive ? 'text-orange-400' : 'text-foreground'
+                        isAllActive ? 'text-orange-400' : 'text-white'
                       }`}
                     >
                       Todos
                     </span>
                   </div>
                   <span
-                    className={`font-mono text-xs ${
-                      isAllActive ? 'text-orange-300' : 'text-muted'
+                    className={`font-mono text-xs font-medium ${
+                      isAllActive ? 'text-orange-300' : 'text-emerald-100/95'
                     }`}
                   >
                     100%
                   </span>
                 </div>
 
-                <div className="mt-2 flex items-baseline gap-1.5">
-                  <span className="font-display text-2xl font-bold tabular-nums text-foreground">
+                <div className="relative z-10 mt-2 flex items-baseline gap-1.5 [text-shadow:0_1px_5px_rgba(0,0,0,0.95)]">
+                  <span className="font-display text-2xl font-bold tabular-nums text-white">
                     {scopedSpecies.length}
                   </span>
-                  <span className="text-xs text-muted">
+                  <span className="text-xs font-medium text-emerald-50/90">
                     {totalScopedIndividuals > 0
                       ? `esp. · ${totalScopedIndividuals} ind.`
                       : 'esp. en vista'}
                   </span>
                 </div>
 
-                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-background">
-                  <div
-                    className="h-full rounded-full transition-[width,background-color] duration-200"
-                    style={{
-                      width: scopedSpecies.length > 0 ? '100%' : '0%',
-                      backgroundColor: isAllActive ? '#fb923c' : '#34d399',
-                    }}
-                  />
+                <div className="relative z-10 mt-3 space-y-1.5">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/65">
+                    <div
+                      className="h-full rounded-full transition-[width,background-color] duration-200"
+                      style={{
+                        width: scopedSpecies.length > 0 ? '100%' : '0%',
+                        backgroundColor: isAllActive ? '#fb923c' : '#34d399',
+                      }}
+                    />
+                  </div>
+                  <p
+                    className={`truncate text-right text-[10px] font-medium italic tracking-wide [text-shadow:0_1px_4px_rgba(0,0,0,0.95)] ${
+                      isAllActive ? 'text-orange-200' : 'text-[#A7E8C3]'
+                    }`}
+                  >
+                    {TODOS_BACKDROP.scientificName}
+                  </p>
                 </div>
               </button>
             );
@@ -468,6 +567,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
           {taxonBreakdown.map(({ taxon, count, pct, individuals }) => {
             const isActive = selectedTaxon === taxon;
             const TaxonIcon = TAXON_ICON_MAP[taxon];
+            const backdrop = TAXON_BACKDROP_MAP[taxon];
             return (
               <button
                 key={taxon}
@@ -476,57 +576,85 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                   setSelectedTaxon((prev) => (prev === taxon ? 'Todos' : taxon))
                 }
                 aria-pressed={isActive}
-                className={`flex w-full flex-col justify-between p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-orange-400 ${
+                className={`group relative flex min-h-[124px] w-full flex-col justify-between overflow-hidden bg-[#040706] p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-orange-400 ${
                   isActive
-                    ? 'bg-orange-500/[0.08] text-foreground ring-1 ring-inset ring-orange-500/35'
-                    : 'hover:bg-foreground/5'
+                    ? 'text-foreground ring-1 ring-inset ring-orange-500/50'
+                    : 'hover:ring-1 hover:ring-inset hover:ring-emerald-400/25'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="pointer-events-none absolute inset-0 select-none overflow-hidden">
+                  <img
+                    src={backdrop.image}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    className={`h-full w-full object-cover ${backdrop.objectPosition} brightness-110 contrast-105 saturate-100 transition-all duration-300 ${
+                      isActive
+                        ? 'scale-[1.03] opacity-95'
+                        : 'opacity-80 group-hover:scale-[1.03] group-hover:opacity-95'
+                    }`}
+                  />
+                  <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(4,7,6,0.02)_0%,rgba(4,7,6,0.28)_74%,rgba(3,10,7,0.58)_100%)]" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#030F0A]/80 via-[#030F0A]/15 to-[#040807]/45" />
+                  {isActive && (
+                    <div className="absolute inset-0 bg-orange-500/[0.07]" />
+                  )}
+                </div>
+
+                <div className="relative z-10 flex items-center justify-between gap-2 [text-shadow:0_1px_4px_rgba(0,0,0,0.9)]">
                   <div className="flex min-w-0 items-center gap-2">
                     <span
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors ${
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md backdrop-blur-[2px] transition-colors ${
                         isActive
-                          ? 'bg-orange-500/15 text-orange-400'
-                          : 'bg-transparent text-muted'
+                          ? 'bg-orange-500/25 text-orange-400'
+                          : 'bg-black/45 text-emerald-100/90'
                       }`}
                     >
                       <TaxonIcon className="h-4 w-4 shrink-0" />
                     </span>
                     <span
                       className={`truncate text-sm font-semibold transition-colors ${
-                        isActive ? 'text-orange-400' : 'text-foreground'
+                        isActive ? 'text-orange-400' : 'text-white'
                       }`}
                     >
                       {taxon}
                     </span>
                   </div>
                   <span
-                    className={`font-mono text-xs ${
-                      isActive ? 'text-orange-300' : 'text-muted'
+                    className={`font-mono text-xs font-medium ${
+                      isActive ? 'text-orange-300' : 'text-emerald-100/95'
                     }`}
                   >
                     {pct}%
                   </span>
                 </div>
 
-                <div className="mt-2 flex items-baseline gap-1.5">
-                  <span className="font-display text-2xl font-bold tabular-nums text-foreground">
+                <div className="relative z-10 mt-2 flex items-baseline gap-1.5 [text-shadow:0_1px_5px_rgba(0,0,0,0.95)]">
+                  <span className="font-display text-2xl font-bold tabular-nums text-white">
                     {count}
                   </span>
-                  <span className="text-xs text-muted">
+                  <span className="text-xs font-medium text-emerald-50/90">
                     {individuals > 0 ? `esp. · ${individuals} ind.` : 'esp. de muestra'}
                   </span>
                 </div>
 
-                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-background">
-                  <div
-                    className="h-full rounded-full transition-[width,background-color] duration-200"
-                    style={{
-                      width: `${Math.max(count > 0 ? 8 : 0, pct)}%`,
-                      backgroundColor: isActive ? '#fb923c' : TAXON_COLOR_MAP[taxon],
-                    }}
-                  />
+                <div className="relative z-10 mt-3 space-y-1.5">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/65">
+                    <div
+                      className="h-full rounded-full transition-[width,background-color] duration-200"
+                      style={{
+                        width: `${Math.max(count > 0 ? 8 : 0, pct)}%`,
+                        backgroundColor: isActive ? '#fb923c' : TAXON_COLOR_MAP[taxon],
+                      }}
+                    />
+                  </div>
+                  <p
+                    className={`truncate text-right text-[10px] font-medium italic tracking-wide [text-shadow:0_1px_4px_rgba(0,0,0,0.95)] ${
+                      isActive ? 'text-orange-200' : 'text-[#A7E8C3]'
+                    }`}
+                  >
+                    {backdrop.scientificName}
+                  </p>
                 </div>
               </button>
             );
