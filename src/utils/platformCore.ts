@@ -451,10 +451,14 @@ function collectSpeciesImageUrls(listaEspecies: SpeciesRecord[] = []): string[] 
     const macroUrl = (especie.macroPhotoUrl || '').trim();
     const huellaUrl = (especie.huellaUrl || '').trim();
     const sonidoUrl = (especie.sonidoUrl || '').trim();
+    const machoUrl = (especie.fotoMachoUrl || '').trim();
+    const hembraUrl = (especie.fotoHembraUrl || '').trim();
     if (mainUrl && !mainUrl.startsWith('data:')) urlsSet.add(mainUrl);
     if (macroUrl && !macroUrl.startsWith('data:')) urlsSet.add(macroUrl);
     if (huellaUrl && !huellaUrl.startsWith('data:')) urlsSet.add(huellaUrl);
     if (sonidoUrl && !sonidoUrl.startsWith('data:')) urlsSet.add(sonidoUrl);
+    if (machoUrl && !machoUrl.startsWith('data:')) urlsSet.add(machoUrl);
+    if (hembraUrl && !hembraUrl.startsWith('data:')) urlsSet.add(hembraUrl);
   });
   return Array.from(urlsSet);
 }
@@ -636,14 +640,33 @@ const offlineBlobUrlMemoryCache = new Map<string, string>();
  * asegurar la misma fuente resuelta en Colección, Ficha y visor ampliado.
  */
 export function resolverFotoUrlEspecieCBLS(
-  speciesOrUrl?: Pick<SpeciesRecord, 'photoUrl'> | string | null,
+  speciesOrUrl?:
+    | Pick<
+        SpeciesRecord,
+        'photoUrl' | 'dimorfismoSexual' | 'fotoMachoUrl' | 'fotoHembraUrl'
+      >
+    | string
+    | null,
 ): string {
   if (!speciesOrUrl) return '';
-  const raw =
-    typeof speciesOrUrl === 'string'
-      ? speciesOrUrl
-      : speciesOrUrl.photoUrl || '';
-  return typeof raw === 'string' ? raw.trim() : '';
+  if (typeof speciesOrUrl === 'string') {
+    return speciesOrUrl.trim();
+  }
+  const primary =
+    typeof speciesOrUrl.photoUrl === 'string' ? speciesOrUrl.photoUrl.trim() : '';
+  if (primary) return primary;
+  if (speciesOrUrl.dimorfismoSexual) {
+    const macho =
+      typeof speciesOrUrl.fotoMachoUrl === 'string'
+        ? speciesOrUrl.fotoMachoUrl.trim()
+        : '';
+    const hembra =
+      typeof speciesOrUrl.fotoHembraUrl === 'string'
+        ? speciesOrUrl.fotoHembraUrl.trim()
+        : '';
+    return macho || hembra || '';
+  }
+  return '';
 }
 
 /**

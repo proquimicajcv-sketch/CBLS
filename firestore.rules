@@ -103,6 +103,11 @@ service cloud.firestore {
           'fotoCredito',
           'fotoLicencia',
           'fotoFuenteUrl',
+          'dimorfismoSexual',
+          'fotoMachoUrl',
+          'fotoMachoCredito',
+          'fotoHembraUrl',
+          'fotoHembraCredito',
           'updatedAt',
           'synced',
           'creatorName'
@@ -138,6 +143,11 @@ service cloud.firestore {
         && (!('fotoCredito' in data) || (data.fotoCredito is string && data.fotoCredito.size() <= 300))
         && (!('fotoLicencia' in data) || (data.fotoLicencia is string && data.fotoLicencia.size() <= 160))
         && (!('fotoFuenteUrl' in data) || (data.fotoFuenteUrl is string && data.fotoFuenteUrl.size() <= 2000))
+        && (!('dimorfismoSexual' in data) || data.dimorfismoSexual is bool)
+        && (!('fotoMachoUrl' in data) || (data.fotoMachoUrl is string && data.fotoMachoUrl.size() <= 380000))
+        && (!('fotoMachoCredito' in data) || (data.fotoMachoCredito is string && data.fotoMachoCredito.size() <= 300))
+        && (!('fotoHembraUrl' in data) || (data.fotoHembraUrl is string && data.fotoHembraUrl.size() <= 380000))
+        && (!('fotoHembraCredito' in data) || (data.fotoHembraCredito is string && data.fotoHembraCredito.size() <= 300))
         && data.updatedAt is string && data.updatedAt.size() <= 64
         && data.synced is bool
         && (!('creatorName' in data) || (data.creatorName is string && data.creatorName.size() <= 120));

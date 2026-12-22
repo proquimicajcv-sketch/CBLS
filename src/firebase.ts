@@ -408,6 +408,21 @@ export function toFirestoreSpeciesPayload(
   if (typeof raw.fotoFuenteUrl === 'string' && raw.fotoFuenteUrl.trim()) {
     payload.fotoFuenteUrl = raw.fotoFuenteUrl.trim().slice(0, 2000);
   }
+  if (typeof raw.dimorfismoSexual === 'boolean') {
+    payload.dimorfismoSexual = raw.dimorfismoSexual;
+  }
+  if (typeof raw.fotoMachoUrl === 'string' && raw.fotoMachoUrl.trim()) {
+    payload.fotoMachoUrl = raw.fotoMachoUrl.trim().slice(0, 380000);
+  }
+  if (typeof raw.fotoMachoCredito === 'string' && raw.fotoMachoCredito.trim()) {
+    payload.fotoMachoCredito = raw.fotoMachoCredito.trim().slice(0, 300);
+  }
+  if (typeof raw.fotoHembraUrl === 'string' && raw.fotoHembraUrl.trim()) {
+    payload.fotoHembraUrl = raw.fotoHembraUrl.trim().slice(0, 380000);
+  }
+  if (typeof raw.fotoHembraCredito === 'string' && raw.fotoHembraCredito.trim()) {
+    payload.fotoHembraCredito = raw.fotoHembraCredito.trim().slice(0, 300);
+  }
   if (typeof raw.creatorName === 'string' && raw.creatorName.trim()) {
     payload.creatorName = raw.creatorName.trim().slice(0, 120);
   }

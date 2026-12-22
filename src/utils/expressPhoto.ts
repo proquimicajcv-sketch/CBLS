@@ -27,6 +27,12 @@ export const UNIDENTIFIED_SPECIES_ID = 'por-identificar' as const;
  */
 export const MAX_FOTO_TEMPORAL_CHARS = 480_000;
 
+/**
+ * Límite seguro de caracteres Base64 por foto de dimorfismo sexual (macho/hembra)
+ * para garantizar que incluso ambas fotos juntas quepan con holgura en un documento Firestore (< 1 MB).
+ */
+export const MAX_FOTO_DIMORFISMO_CHARS = 320_000;
+
 function readBlobAsDataUrl(blob: Blob): Promise<string | null> {
   return new Promise((resolve) => {
     const reader = new FileReader();
@@ -80,13 +86,14 @@ export async function comprimirFotoTemporalCBLS(
   file: File | Blob | null | undefined,
   maxLado = 1280,
   calidad = 0.8,
+  maxChars = MAX_FOTO_TEMPORAL_CHARS,
 ): Promise<string | null> {
   if (!file) return null;
 
   const source = await loadBitmapOrImage(file);
   if (!source) {
     const raw = await readBlobAsDataUrl(file);
-    return raw && raw.length <= MAX_FOTO_TEMPORAL_CHARS ? raw : null;
+    return raw && raw.length <= maxChars ? raw : null;
   }
 
   try {
@@ -113,18 +120,21 @@ export async function comprimirFotoTemporalCBLS(
     let dataUrl = encodePass(maxLado, calidad);
     if (!dataUrl) return null;
 
-    // Salvaguarda progresiva para garantizar sincronización fluida en Firestore (< 480 KB)
-    if (dataUrl.length > MAX_FOTO_TEMPORAL_CHARS) {
+    // Salvaguarda progresiva para garantizar sincronización fluida en Firestore
+    if (dataUrl.length > maxChars) {
       dataUrl = encodePass(Math.min(maxLado, 960), Math.min(calidad, 0.7)) ?? dataUrl;
     }
-    if (dataUrl.length > MAX_FOTO_TEMPORAL_CHARS) {
+    if (dataUrl.length > maxChars) {
       dataUrl = encodePass(760, 0.62) ?? dataUrl;
     }
-    if (dataUrl.length > MAX_FOTO_TEMPORAL_CHARS) {
+    if (dataUrl.length > maxChars) {
       dataUrl = encodePass(600, 0.56) ?? dataUrl;
     }
+    if (dataUrl.length > maxChars) {
+      dataUrl = encodePass(480, 0.5) ?? dataUrl;
+    }
 
-    return dataUrl;
+    return dataUrl.length <= maxChars ? dataUrl : null;
   } finally {
     source.cleanup();
   }

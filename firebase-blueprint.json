@@ -66,6 +66,11 @@
         "fotoCredito": { "type": "string", "maxLength": 300 },
         "fotoLicencia": { "type": "string", "maxLength": 160 },
         "fotoFuenteUrl": { "type": "string", "maxLength": 2000 },
+        "dimorfismoSexual": { "type": "boolean" },
+        "fotoMachoUrl": { "type": "string", "maxLength": 380000 },
+        "fotoMachoCredito": { "type": "string", "maxLength": 300 },
+        "fotoHembraUrl": { "type": "string", "maxLength": 380000 },
+        "fotoHembraCredito": { "type": "string", "maxLength": 300 },
         "updatedAt": { "type": "string", "maxLength": 64 },
         "synced": { "type": "boolean" },
         "creatorName": { "type": "string", "maxLength": 120 }

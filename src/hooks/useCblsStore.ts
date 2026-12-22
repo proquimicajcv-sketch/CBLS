@@ -3414,13 +3414,62 @@ export function useCblsStore() {
 
       const incomingPhotoUrl =
         typeof restRecord.photoUrl === 'string' ? restRecord.photoUrl.trim() : '';
+      const incomingFotoMachoUrl =
+        typeof restRecord.fotoMachoUrl === 'string'
+          ? restRecord.fotoMachoUrl.trim()
+          : '';
+      const incomingFotoMachoCredito =
+        typeof restRecord.fotoMachoCredito === 'string'
+          ? restRecord.fotoMachoCredito.trim()
+          : '';
+      const incomingFotoHembraUrl =
+        typeof restRecord.fotoHembraUrl === 'string'
+          ? restRecord.fotoHembraUrl.trim()
+          : '';
+      const incomingFotoHembraCredito =
+        typeof restRecord.fotoHembraCredito === 'string'
+          ? restRecord.fotoHembraCredito.trim()
+          : '';
+      const incomingHuellaUrl =
+        typeof restRecord.huellaUrl === 'string' ? restRecord.huellaUrl.trim() : '';
+      const incomingSonidoUrl =
+        typeof restRecord.sonidoUrl === 'string' ? restRecord.sonidoUrl.trim() : '';
+
+      const preservedFotoMachoUrl =
+        incomingFotoMachoUrl || existingSpecies?.fotoMachoUrl?.trim() || undefined;
+      const preservedFotoMachoCredito =
+        incomingFotoMachoCredito ||
+        existingSpecies?.fotoMachoCredito?.trim() ||
+        undefined;
+      const preservedFotoHembraUrl =
+        incomingFotoHembraUrl || existingSpecies?.fotoHembraUrl?.trim() || undefined;
+      const preservedFotoHembraCredito =
+        incomingFotoHembraCredito ||
+        existingSpecies?.fotoHembraCredito?.trim() ||
+        undefined;
       const preservedPhotoUrl =
         incomingPhotoUrl || existingSpecies?.photoUrl?.trim() || '';
+      const preservedHuellaUrl =
+        restRecord.taxon === 'Mamíferos'
+          ? incomingHuellaUrl || existingSpecies?.huellaUrl?.trim() || undefined
+          : undefined;
+      const preservedSonidoUrl =
+        incomingSonidoUrl || existingSpecies?.sonidoUrl?.trim() || undefined;
 
       const cleanPayload = toFirestoreSpeciesPayload(
         {
           ...restRecord,
           photoUrl: preservedPhotoUrl,
+          huellaUrl: preservedHuellaUrl,
+          sonidoUrl: preservedSonidoUrl,
+          dimorfismoSexual:
+            typeof restRecord.dimorfismoSexual === 'boolean'
+              ? restRecord.dimorfismoSexual
+              : existingSpecies?.dimorfismoSexual ?? false,
+          fotoMachoUrl: preservedFotoMachoUrl,
+          fotoMachoCredito: preservedFotoMachoCredito,
+          fotoHembraUrl: preservedFotoHembraUrl,
+          fotoHembraCredito: preservedFotoHembraCredito,
           isSample: true,
           creatorName: restRecord.creatorName || actorAutorizado,
           updatedAt: nowIso,
@@ -3464,6 +3513,20 @@ export function useCblsStore() {
         localRecord.sonidoUrl !== (existingSpecies?.sonidoUrl || '').trim()
       ) {
         void refrescarFotoEspecieCacheCBLS(localRecord.sonidoUrl);
+      }
+      if (
+        localRecord.fotoMachoUrl &&
+        !localRecord.fotoMachoUrl.startsWith('data:') &&
+        localRecord.fotoMachoUrl !== (existingSpecies?.fotoMachoUrl || '').trim()
+      ) {
+        void refrescarFotoEspecieCacheCBLS(localRecord.fotoMachoUrl);
+      }
+      if (
+        localRecord.fotoHembraUrl &&
+        !localRecord.fotoHembraUrl.startsWith('data:') &&
+        localRecord.fotoHembraUrl !== (existingSpecies?.fotoHembraUrl || '').trim()
+      ) {
+        void refrescarFotoEspecieCacheCBLS(localRecord.fotoHembraUrl);
       }
 
       if (isOfflineNow) {

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   Minus,
   Plus,
@@ -169,6 +171,15 @@ export const StepperInput = ({
   );
 };
 
+export interface SpecimenSlide {
+  label: string;
+  src: string;
+  credit?: string;
+  license?: string;
+  sourceUrl?: string;
+  alt?: string;
+}
+
 export const ImageLightbox = ({
   open,
   src,
@@ -180,6 +191,9 @@ export const ImageLightbox = ({
   photoCredit,
   photoLicense,
   photoSourceUrl,
+  slides,
+  activeSlideIndex,
+  onActiveSlideIndexChange,
   quoteTema = null,
   onDownload,
   downloadLabel = 'Descargar foto',
@@ -195,15 +209,40 @@ export const ImageLightbox = ({
   photoCredit?: string;
   photoLicense?: string;
   photoSourceUrl?: string;
+  slides?: SpecimenSlide[];
+  activeSlideIndex?: number;
+  onActiveSlideIndexChange?: (index: number) => void;
   quoteTema?: TemaFraseCBLS | null;
   onDownload?: () => void;
   downloadLabel?: string;
   onClose: () => void;
 }) => {
-  const cleanSrc = (src || '').trim();
-  const cleanFallbackSrc =
-    (fallbackSrc || '').trim() ||
-    (cleanSrc && !cleanSrc.startsWith('blob:') ? cleanSrc : '');
+  const validSlides = Array.isArray(slides)
+    ? slides.filter((s) => Boolean(s?.src?.trim()))
+    : [];
+  const hasCarousel = validSlides.length >= 2;
+  const [internalSlideIndex, setInternalSlideIndex] = useState(0);
+  const rawSlideIndex = activeSlideIndex ?? internalSlideIndex;
+  const resolvedSlideIndex = hasCarousel
+    ? ((rawSlideIndex % validSlides.length) + validSlides.length) % validSlides.length
+    : 0;
+  const activeSlide = hasCarousel ? validSlides[resolvedSlideIndex] : null;
+
+  const cleanSrc = (activeSlide ? activeSlide.src : src || '').trim();
+  const cleanFallbackSrc = activeSlide
+    ? activeSlide.src.trim()
+    : (fallbackSrc || '').trim() ||
+      (cleanSrc && !cleanSrc.startsWith('blob:') ? cleanSrc : '');
+  const effectiveAlt = activeSlide?.alt || alt;
+  const effectivePhotoCredit = activeSlide
+    ? activeSlide.credit ?? photoCredit
+    : photoCredit;
+  const effectivePhotoLicense = activeSlide
+    ? activeSlide.license ?? photoLicense
+    : photoLicense;
+  const effectivePhotoSourceUrl = activeSlide
+    ? activeSlide.sourceUrl ?? photoSourceUrl
+    : photoSourceUrl;
 
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -216,6 +255,7 @@ export const ImageLightbox = ({
   );
 
   const dragStartRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const movedRef = useRef(false);
   const pinchStartRef = useRef<{ distance: number; zoom: number } | null>(null);
   const lastTapRef = useRef<number>(0);
@@ -239,12 +279,43 @@ export const ImageLightbox = ({
     }
   };
 
+  const selectSlide = (nextIdx: number) => {
+    if (!hasCarousel) return;
+    const normalized =
+      ((nextIdx % validSlides.length) + validSlides.length) % validSlides.length;
+    setInternalSlideIndex(normalized);
+    onActiveSlideIndexChange?.(normalized);
+    resetView();
+    setImgError(false);
+    setRetryCount(0);
+  };
+
+  const goToPrevSlide = () => selectSlide(resolvedSlideIndex - 1);
+  const goToNextSlide = () => selectSlide(resolvedSlideIndex + 1);
+
   useEffect(() => {
     if (!open) return;
     resetView();
     setImgError(false);
     setRetryCount(0);
     setDisplaySrc(cleanSrc || cleanFallbackSrc);
+
+    let active = true;
+    if (cleanSrc && !cleanSrc.startsWith('blob:') && !cleanSrc.startsWith('data:')) {
+      void obtenerFotoEspecieOfflineCBLS(cleanSrc).then((offlineUrl) => {
+        if (active && offlineUrl && offlineUrl !== cleanSrc) {
+          setDisplaySrc(offlineUrl);
+          setImgError(false);
+        }
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [open, cleanSrc, cleanFallbackSrc]);
+
+  useEffect(() => {
+    if (!open) return;
     setQuoteText(obtenerFraseCBLS(quoteTema));
 
     const previousOverflow = document.body.style.overflow;
@@ -255,6 +326,14 @@ export const ImageLightbox = ({
         e.preventDefault();
         e.stopImmediatePropagation();
         onClose();
+      } else if (hasCarousel && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        selectSlide(resolvedSlideIndex - 1);
+      } else if (hasCarousel && e.key === 'ArrowRight') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        selectSlide(resolvedSlideIndex + 1);
       } else if (e.key === '+' || e.key === '=') {
         e.preventDefault();
         setZoom((z) => clampZoom(z + 0.5));
@@ -276,7 +355,7 @@ export const ImageLightbox = ({
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [open, onClose, quoteTema, cleanSrc, cleanFallbackSrc]);
+  }, [open, onClose, quoteTema, hasCarousel, resolvedSlideIndex, validSlides.length]);
 
   const handleRetryImage = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -336,6 +415,7 @@ export const ImageLightbox = ({
         zoom,
       };
       dragStartRef.current = null;
+      swipeStartRef.current = null;
       setIsDragging(false);
       return;
     }
@@ -343,12 +423,14 @@ export const ImageLightbox = ({
       const now = Date.now();
       if (now - lastTapRef.current < 280) {
         lastTapRef.current = 0;
+        swipeStartRef.current = null;
         applyZoom(zoom > 1.1 ? 1 : 2.25);
         return;
       }
       lastTapRef.current = now;
 
       if (zoom > 1) {
+        swipeStartRef.current = null;
         movedRef.current = false;
         setIsDragging(true);
         dragStartRef.current = {
@@ -356,6 +438,12 @@ export const ImageLightbox = ({
           y: e.touches[0].clientY,
           ox: offset.x,
           oy: offset.y,
+        };
+      } else if (hasCarousel) {
+        movedRef.current = false;
+        swipeStartRef.current = {
+          x: e.touches[0].clientX,
+          y: e.touches[0].clientY,
         };
       }
     }
@@ -381,9 +469,27 @@ export const ImageLightbox = ({
     }
   };
 
-  const handleTouchEnd = () => {
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (
+      hasCarousel &&
+      zoom <= 1 &&
+      swipeStartRef.current &&
+      e.changedTouches.length > 0
+    ) {
+      const dx = e.changedTouches[0].clientX - swipeStartRef.current.x;
+      const dy = e.changedTouches[0].clientY - swipeStartRef.current.y;
+      if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+        movedRef.current = true;
+        if (dx < 0) {
+          goToNextSlide();
+        } else {
+          goToPrevSlide();
+        }
+      }
+    }
     pinchStartRef.current = null;
     dragStartRef.current = null;
+    swipeStartRef.current = null;
     setIsDragging(false);
   };
 
@@ -414,9 +520,19 @@ export const ImageLightbox = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-white sm:text-base">
-            {headingTitle}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="truncate text-sm font-semibold text-white sm:text-base">
+              {headingTitle}
+            </p>
+            {hasCarousel && activeSlide && (
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-orange-400/45 bg-orange-500/15 px-2 py-0.5 text-[11px] font-semibold text-orange-200">
+                <span>{activeSlide.label}</span>
+                <span className="font-mono text-[10px] text-orange-300/80">
+                  {resolvedSlideIndex + 1}/{validSlides.length}
+                </span>
+              </span>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
             {scientificName && (
               <span className="truncate italic text-primary/90">{scientificName}</span>
@@ -471,6 +587,35 @@ export const ImageLightbox = ({
           movedRef.current = false;
         }}
       >
+        {hasCarousel && (
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                goToPrevSlide();
+              }}
+              aria-label="Vista anterior"
+              title="Anterior (←)"
+              className="absolute left-3 top-1/2 z-[10] inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-[#04110B]/85 text-white shadow-lg backdrop-blur-sm transition-colors hover:border-orange-400/70 hover:bg-[#081d14] hover:text-orange-300 focus-visible:outline-2 focus-visible:outline-primary sm:left-5"
+            >
+              <ChevronLeft className="h-6 w-6" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                goToNextSlide();
+              }}
+              aria-label="Vista siguiente"
+              title="Siguiente (→)"
+              className="absolute right-3 top-1/2 z-[10] inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-[#04110B]/85 text-white shadow-lg backdrop-blur-sm transition-colors hover:border-orange-400/70 hover:bg-[#081d14] hover:text-orange-300 focus-visible:outline-2 focus-visible:outline-primary sm:right-5"
+            >
+              <ChevronRight className="h-6 w-6" />
+            </button>
+          </>
+        )}
+
         {!displaySrc || imgError ? (
           <div
             className="flex max-w-md flex-col items-center justify-center rounded-xl border border-emerald-800/60 bg-[#05120d]/95 p-6 text-center shadow-2xl"
@@ -500,7 +645,7 @@ export const ImageLightbox = ({
           <img
             key={`${displaySrc}-${retryCount}`}
             src={displaySrc}
-            alt={alt}
+            alt={effectiveAlt}
             referrerPolicy="no-referrer"
             draggable={false}
             onError={() => {
@@ -526,15 +671,15 @@ export const ImageLightbox = ({
       </div>
 
       {/* Photo Credit Strip — discreetly below enlarged photograph when present */}
-      {photoCredit?.trim() && (
+      {effectivePhotoCredit?.trim() && (
         <div
           className="shrink-0 px-3 pb-2 sm:px-6"
           onClick={(e) => e.stopPropagation()}
         >
           <PhotoCreditStrip
-            credit={photoCredit}
-            license={photoLicense}
-            sourceUrl={photoSourceUrl}
+            credit={effectivePhotoCredit}
+            license={effectivePhotoLicense}
+            sourceUrl={effectivePhotoSourceUrl}
             tone="orange"
             className="rounded-lg border border-orange-500/35"
           />
@@ -570,10 +715,14 @@ export const ImageLightbox = ({
         onClick={(e) => e.stopPropagation()}
       >
         <p className="hidden text-xs text-muted md:block">
-          Doble clic o rueda del ratón para acercar · Arrastra para explorar detalles
+          {hasCarousel
+            ? 'Usa ← / → o las flechas para alternar vistas · Doble clic o rueda para acercar'
+            : 'Doble clic o rueda del ratón para acercar · Arrastra para explorar detalles'}
         </p>
         <p className="text-[11px] text-muted md:hidden">
-          Pellizca o toca dos veces para acercar
+          {hasCarousel
+            ? 'Desliza o usa las flechas · Pellizca para acercar'
+            : 'Pellizca o toca dos veces para acercar'}
         </p>
 
         <div className="ml-auto flex items-center gap-2">
@@ -634,6 +783,9 @@ export const SpecimenImage = ({
   photoCredit,
   photoLicense,
   photoSourceUrl,
+  slides,
+  activeSlideIndex,
+  onActiveSlideIndexChange,
   fit = 'contain',
   zoomable = true,
   showZoomHint = true,
@@ -650,6 +802,9 @@ export const SpecimenImage = ({
   photoCredit?: string;
   photoLicense?: string;
   photoSourceUrl?: string;
+  slides?: SpecimenSlide[];
+  activeSlideIndex?: number;
+  onActiveSlideIndexChange?: (index: number) => void;
   fit?: 'contain' | 'cover';
   zoomable?: boolean;
   showZoomHint?: boolean;
@@ -657,10 +812,42 @@ export const SpecimenImage = ({
   downloadLabel?: string;
   className?: string;
 }) => {
-  const cleanSrc = (src || '').trim();
+  const validSlides = Array.isArray(slides)
+    ? slides.filter((s) => Boolean(s?.src?.trim()))
+    : [];
+  const hasCarousel = validSlides.length >= 2;
+  const [internalSlideIndex, setInternalSlideIndex] = useState(0);
+  const rawSlideIndex = activeSlideIndex ?? internalSlideIndex;
+  const resolvedSlideIndex = hasCarousel
+    ? ((rawSlideIndex % validSlides.length) + validSlides.length) % validSlides.length
+    : 0;
+  const activeSlide = hasCarousel ? validSlides[resolvedSlideIndex] : null;
+
+  const cleanSrc = (activeSlide ? activeSlide.src : src || '').trim();
+  const effectiveAlt = activeSlide?.alt || alt;
+  const effectiveCredit = activeSlide
+    ? activeSlide.credit ?? photoCredit
+    : photoCredit;
+  const effectiveLicense = activeSlide
+    ? activeSlide.license ?? photoLicense
+    : photoLicense;
+  const effectiveSourceUrl = activeSlide
+    ? activeSlide.sourceUrl ?? photoSourceUrl
+    : photoSourceUrl;
+
   const [failed, setFailed] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [resolvedSrc, setResolvedSrc] = useState<string>(cleanSrc);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipedRef = useRef(false);
+
+  const handleSelectSlide = (nextIdx: number) => {
+    if (!hasCarousel) return;
+    const normalized =
+      ((nextIdx % validSlides.length) + validSlides.length) % validSlides.length;
+    setInternalSlideIndex(normalized);
+    onActiveSlideIndexChange?.(normalized);
+  };
 
   useEffect(() => {
     setFailed(false);
@@ -682,13 +869,13 @@ export const SpecimenImage = ({
     return (
       <div
         role="img"
-        aria-label={alt}
+        aria-label={effectiveAlt}
         className={`flex flex-col items-center justify-center bg-gradient-to-br from-surface-elevated via-surface to-background p-4 text-center ${className}`}
       >
         <ImageOff className="mb-2 h-8 w-8 text-muted/60" />
         <span className="font-mono text-xs text-secondary">Imagen por URL</span>
         <span className="mt-0.5 max-w-[90%] truncate text-xs italic text-muted">
-          {scientificName || alt}
+          {scientificName || effectiveAlt}
         </span>
       </div>
     );
@@ -696,6 +883,10 @@ export const SpecimenImage = ({
 
   const handleOpenLightbox = (e: React.MouseEvent | React.KeyboardEvent) => {
     if (!zoomable) return;
+    if (swipedRef.current) {
+      swipedRef.current = false;
+      return;
+    }
     e.stopPropagation();
     setFailed(false);
     setLightboxOpen(true);
@@ -707,17 +898,57 @@ export const SpecimenImage = ({
         role={zoomable ? 'button' : undefined}
         tabIndex={zoomable ? 0 : undefined}
         aria-label={
-          zoomable ? `Ver imagen completa de ${title || alt} con detalle` : undefined
+          zoomable
+            ? `Ver imagen completa de ${title || effectiveAlt} con detalle`
+            : undefined
         }
         title={zoomable ? 'Tocar para ver imagen completa y con detalle' : undefined}
         onClick={zoomable ? handleOpenLightbox : undefined}
-        onKeyDown={
-          zoomable
+        onKeyDown={(e) => {
+          if (hasCarousel && e.key === 'ArrowLeft') {
+            e.preventDefault();
+            e.stopPropagation();
+            handleSelectSlide(resolvedSlideIndex - 1);
+            return;
+          }
+          if (hasCarousel && e.key === 'ArrowRight') {
+            e.preventDefault();
+            e.stopPropagation();
+            handleSelectSlide(resolvedSlideIndex + 1);
+            return;
+          }
+          if (zoomable && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            handleOpenLightbox(e);
+          }
+        }}
+        onTouchStart={
+          hasCarousel
             ? (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  handleOpenLightbox(e);
+                if (e.touches.length === 1) {
+                  swipedRef.current = false;
+                  swipeStartRef.current = {
+                    x: e.touches[0].clientX,
+                    y: e.touches[0].clientY,
+                  };
                 }
+              }
+            : undefined
+        }
+        onTouchEnd={
+          hasCarousel
+            ? (e) => {
+                if (swipeStartRef.current && e.changedTouches.length > 0) {
+                  const dx = e.changedTouches[0].clientX - swipeStartRef.current.x;
+                  const dy = e.changedTouches[0].clientY - swipeStartRef.current.y;
+                  if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+                    swipedRef.current = true;
+                    handleSelectSlide(
+                      dx < 0 ? resolvedSlideIndex + 1 : resolvedSlideIndex - 1,
+                    );
+                  }
+                }
+                swipeStartRef.current = null;
               }
             : undefined
         }
@@ -748,7 +979,7 @@ export const SpecimenImage = ({
 
         <img
           src={resolvedSrc}
-          alt={alt}
+          alt={effectiveAlt}
           referrerPolicy="no-referrer"
           onError={() => {
             if (cleanSrc && resolvedSrc !== cleanSrc) {
@@ -767,6 +998,43 @@ export const SpecimenImage = ({
           }`}
         />
 
+        {hasCarousel && activeSlide && (
+          <>
+            <div className="pointer-events-none absolute left-3 top-3 z-[3] inline-flex items-center gap-1.5 rounded-md border border-orange-400/45 bg-[#04110B]/88 px-2.5 py-1 text-xs font-semibold text-orange-200 shadow-sm backdrop-blur-sm">
+              <span>{activeSlide.label}</span>
+              <span className="font-mono text-[10px] text-orange-300/80">
+                {resolvedSlideIndex + 1}/{validSlides.length}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleSelectSlide(resolvedSlideIndex - 1);
+              }}
+              aria-label="Vista anterior"
+              title="Anterior"
+              className="absolute left-2.5 top-1/2 z-[4] inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-[#04110B]/85 text-white shadow-md backdrop-blur-sm transition-colors hover:border-orange-400/75 hover:bg-[#081d14] hover:text-orange-300 focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleSelectSlide(resolvedSlideIndex + 1);
+              }}
+              aria-label="Vista siguiente"
+              title="Siguiente"
+              className="absolute right-2.5 top-1/2 z-[4] inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-[#04110B]/85 text-white shadow-md backdrop-blur-sm transition-colors hover:border-orange-400/75 hover:bg-[#081d14] hover:text-orange-300 focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </>
+        )}
+
         {zoomable && showZoomHint && (
           <span
             aria-hidden="true"
@@ -783,13 +1051,16 @@ export const SpecimenImage = ({
           open={lightboxOpen}
           src={resolvedSrc || cleanSrc}
           fallbackSrc={cleanSrc}
-          alt={alt}
-          title={title || alt}
+          alt={effectiveAlt}
+          title={title || effectiveAlt}
           scientificName={scientificName}
           subtitle={subtitle}
-          photoCredit={photoCredit}
-          photoLicense={photoLicense}
-          photoSourceUrl={photoSourceUrl}
+          photoCredit={effectiveCredit}
+          photoLicense={effectiveLicense}
+          photoSourceUrl={effectiveSourceUrl}
+          slides={hasCarousel ? validSlides : undefined}
+          activeSlideIndex={hasCarousel ? resolvedSlideIndex : undefined}
+          onActiveSlideIndexChange={hasCarousel ? handleSelectSlide : undefined}
           onDownload={onDownload}
           downloadLabel={downloadLabel}
           onClose={() => setLightboxOpen(false)}

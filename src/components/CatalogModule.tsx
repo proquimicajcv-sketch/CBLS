@@ -22,6 +22,7 @@ import {
   Sprout,
   Square,
   Trash2,
+  Upload,
   User,
   Volume2,
   X,
@@ -87,8 +88,10 @@ import {
   ROLES_CBLS,
 } from '../utils/brigadistas';
 import {
+  comprimirFotoTemporalCBLS,
   descargarFotoTemporalCBLS,
   esAvistamientoPorCompletarCBLS,
+  MAX_FOTO_DIMORFISMO_CHARS,
   obtenerEtiquetaBorradorCBLS,
   puedeDescargarFotoTemporalCBLS,
 } from '../utils/expressPhoto';
@@ -136,6 +139,7 @@ import {
   Field,
   inputClassName,
   SpecimenImage,
+  type SpecimenSlide,
   StepperInput,
   Surface,
   textareaClassName,
@@ -230,6 +234,11 @@ function createEmptySpeciesDraft(
       interIntraRelations: '',
       confirmedReferences: '',
     },
+    dimorfismoSexual: false,
+    fotoMachoUrl: '',
+    fotoMachoCredito: '',
+    fotoHembraUrl: '',
+    fotoHembraCredito: '',
     updatedAt: new Date().toISOString(),
     synced: false,
     creatorName: user?.observerName,
@@ -295,6 +304,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
 
   const prepareDraftForEdit = useCallback((sp: SpeciesRecord): SpeciesRecord => ({
     ...sp,
+    dimorfismoSexual: Boolean(sp.dimorfismoSexual),
+    fotoMachoUrl: sp.fotoMachoUrl || '',
+    fotoMachoCredito: sp.fotoMachoCredito || '',
+    fotoHembraUrl: sp.fotoHembraUrl || '',
+    fotoHembraCredito: sp.fotoHembraCredito || '',
     bioacoustics: {
       ...sp.bioacoustics,
       notes: isBlankOrDefaultBioNote(sp.bioacoustics.notes)
@@ -359,6 +373,86 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     return communityMode ? 'sencillo' : 'cientifico';
   });
   const [easySummaryOpen, setEasySummaryOpen] = useState<boolean>(false);
+  const [activeDimorphismSlide, setActiveDimorphismSlide] = useState<number>(0);
+  const [uploadingDimorphismSex, setUploadingDimorphismSex] = useState<
+    'macho' | 'hembra' | null
+  >(null);
+  const [dimorphismUploadError, setDimorphismUploadError] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    setActiveDimorphismSlide(0);
+  }, [activeSpecies?.id]);
+
+  const activeDimorphismSlides = useMemo<SpecimenSlide[] | undefined>(() => {
+    if (!activeSpecies?.dimorfismoSexual) return undefined;
+    const machoUrl = (activeSpecies.fotoMachoUrl || '').trim();
+    const hembraUrl = (activeSpecies.fotoHembraUrl || '').trim();
+    if (!machoUrl || !hembraUrl) return undefined;
+    return [
+      {
+        label: 'Macho',
+        src: machoUrl,
+        credit:
+          activeSpecies.fotoMachoCredito?.trim() || activeSpecies.fotoCredito,
+        license: activeSpecies.fotoLicencia,
+        sourceUrl: activeSpecies.fotoFuenteUrl,
+        alt: `${activeSpecies.commonName} (Macho) — ${activeSpecies.photoTag}`,
+      },
+      {
+        label: 'Hembra',
+        src: hembraUrl,
+        credit:
+          activeSpecies.fotoHembraCredito?.trim() || activeSpecies.fotoCredito,
+        license: activeSpecies.fotoLicencia,
+        sourceUrl: activeSpecies.fotoFuenteUrl,
+        alt: `${activeSpecies.commonName} (Hembra) — ${activeSpecies.photoTag}`,
+      },
+    ];
+  }, [activeSpecies]);
+
+  const activeDimorphismSlideItem = activeDimorphismSlides
+    ? activeDimorphismSlides[
+        ((activeDimorphismSlide % activeDimorphismSlides.length) +
+          activeDimorphismSlides.length) %
+          activeDimorphismSlides.length
+      ]
+    : null;
+
+  const handleDimorphismFileUpload = useCallback(
+    async (sex: 'macho' | 'hembra', file?: File | null) => {
+      if (!file) return;
+      setDimorphismUploadError(null);
+      setUploadingDimorphismSex(sex);
+      try {
+        const compressed = await comprimirFotoTemporalCBLS(
+          file,
+          1024,
+          0.78,
+          MAX_FOTO_DIMORFISMO_CHARS,
+        );
+        if (!compressed) {
+          setDimorphismUploadError(
+            `No se pudo optimizar la foto de ${sex === 'macho' ? 'Macho' : 'Hembra'}. Usa una imagen JPG/PNG/WebP válida.`,
+          );
+          return;
+        }
+        setDraft((prev) =>
+          sex === 'macho'
+            ? { ...prev, fotoMachoUrl: compressed }
+            : { ...prev, fotoHembraUrl: compressed },
+        );
+      } catch {
+        setDimorphismUploadError(
+          'Ocurrió un problema al procesar la imagen local.',
+        );
+      } finally {
+        setUploadingDimorphismSex(null);
+      }
+    },
+    [],
+  );
 
   const handleChangeReadingMode = useCallback(
     (next: 'sencillo' | 'cientifico') => {
@@ -810,15 +904,58 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   const buildCleanSpeciesRecord = (): SpeciesRecord => {
     const existingSpecies =
       mode === 'edit' ? species.find((s) => s.id === draft.id) : undefined;
+    const isDimorphic = Boolean(draft.dimorfismoSexual);
+    const preservedFotoMachoUrl =
+      draft.fotoMachoUrl?.trim() ||
+      (mode === 'edit' ? existingSpecies?.fotoMachoUrl?.trim() : '') ||
+      undefined;
+    const preservedFotoMachoCredito =
+      draft.fotoMachoCredito?.trim() ||
+      (mode === 'edit' ? existingSpecies?.fotoMachoCredito?.trim() : '') ||
+      undefined;
+    const preservedFotoHembraUrl =
+      draft.fotoHembraUrl?.trim() ||
+      (mode === 'edit' ? existingSpecies?.fotoHembraUrl?.trim() : '') ||
+      undefined;
+    const preservedFotoHembraCredito =
+      draft.fotoHembraCredito?.trim() ||
+      (mode === 'edit' ? existingSpecies?.fotoHembraCredito?.trim() : '') ||
+      undefined;
+
     const trimmedPhotoUrl =
       typeof draft.photoUrl === 'string' ? draft.photoUrl.trim() : '';
+    const existingPrimaryPhotoUrl =
+      mode === 'edit' ? (existingSpecies?.photoUrl || '').trim() : '';
+    const dimorphicUrlFallback =
+      isDimorphic && preservedFotoMachoUrl && !preservedFotoMachoUrl.startsWith('data:')
+        ? preservedFotoMachoUrl
+        : isDimorphic &&
+            preservedFotoHembraUrl &&
+            !preservedFotoHembraUrl.startsWith('data:')
+          ? preservedFotoHembraUrl
+          : '';
     const preservedPhotoUrl =
-      trimmedPhotoUrl ||
-      (mode === 'edit' ? resolverFotoUrlEspecieCBLS(existingSpecies) : '');
+      trimmedPhotoUrl || existingPrimaryPhotoUrl || dimorphicUrlFallback;
+
+    const preservedHuellaUrl =
+      draft.taxon === 'Mamíferos'
+        ? draft.huellaUrl?.trim() ||
+          (mode === 'edit' ? existingSpecies?.huellaUrl?.trim() : '') ||
+          undefined
+        : undefined;
+    const preservedSonidoUrl =
+      draft.sonidoUrl?.trim() ||
+      (mode === 'edit' ? existingSpecies?.sonidoUrl?.trim() : '') ||
+      undefined;
 
     return {
       ...draft,
       photoUrl: preservedPhotoUrl,
+      dimorfismoSexual: isDimorphic,
+      fotoMachoUrl: preservedFotoMachoUrl,
+      fotoMachoCredito: preservedFotoMachoCredito,
+      fotoHembraUrl: preservedFotoHembraUrl,
+      fotoHembraCredito: preservedFotoHembraCredito,
       isSample: true,
       latitude: undefined,
       longitude: undefined,
@@ -830,44 +967,46 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       botanicalGroup: draft.botanicalGroup?.trim() || undefined,
       macroPhotoUrl: draft.macroPhotoUrl?.trim() || undefined,
       initialAbundanceNote: draft.initialAbundanceNote?.trim() || undefined,
-    estatusMigratorio:
-      draft.taxon === 'Plantas' || draft.taxon === 'Hongos'
-        ? undefined
-        : normalizarEstatusMigratorioCBLS(draft.estatusMigratorio),
-    regionBiogeografica: normalizarRegionBiogeograficaCBLS(
-      draft.regionBiogeografica,
-    ),
-    bioacoustics: {
-      ...draft.bioacoustics,
-      hasCall:
+      estatusMigratorio:
         draft.taxon === 'Plantas' || draft.taxon === 'Hongos'
-          ? false
-          : draft.bioacoustics.hasCall,
-      notes: isBlankOrDefaultBioNote(draft.bioacoustics.notes)
-        ? ''
-        : draft.bioacoustics.notes.trim(),
-    },
-    huellaUrl:
-      draft.taxon === 'Mamíferos' ? draft.huellaUrl?.trim() || undefined : undefined,
-    huellaDescripcion:
-      draft.taxon === 'Mamíferos'
-        ? draft.huellaDescripcion?.trim() || undefined
-        : undefined,
-    huellaTamano:
-      draft.taxon === 'Mamíferos'
-        ? draft.huellaTamano?.trim() || undefined
-        : undefined,
-    huellaNotas:
-      draft.taxon === 'Mamíferos'
-        ? draft.huellaNotas?.trim() || undefined
-        : undefined,
-    sonidoUrl: draft.sonidoUrl?.trim() || undefined,
-    sonidoDescripcion: draft.sonidoDescripcion?.trim() || undefined,
-    sonidoCredito: draft.sonidoCredito?.trim() || undefined,
-    fotoCredito: draft.fotoCredito?.trim() || undefined,
-    fotoLicencia: draft.fotoLicencia?.trim() || undefined,
-    fotoFuenteUrl: draft.fotoFuenteUrl?.trim() || undefined,
-    creatorName: draft.creatorName || currentUser?.observerName || 'Administrador',
+          ? undefined
+          : normalizarEstatusMigratorioCBLS(draft.estatusMigratorio),
+      regionBiogeografica: normalizarRegionBiogeograficaCBLS(
+        draft.regionBiogeografica,
+      ),
+      bioacoustics: {
+        ...draft.bioacoustics,
+        hasCall:
+          draft.taxon === 'Plantas' || draft.taxon === 'Hongos'
+            ? false
+            : draft.bioacoustics.hasCall,
+        notes: isBlankOrDefaultBioNote(draft.bioacoustics.notes)
+          ? ''
+          : draft.bioacoustics.notes.trim(),
+      },
+      huellaUrl: preservedHuellaUrl,
+      huellaDescripcion:
+        draft.taxon === 'Mamíferos'
+          ? draft.huellaDescripcion?.trim() || undefined
+          : undefined,
+      huellaTamano:
+        draft.taxon === 'Mamíferos'
+          ? draft.huellaTamano?.trim() || undefined
+          : undefined,
+      huellaNotas:
+        draft.taxon === 'Mamíferos'
+          ? draft.huellaNotas?.trim() || undefined
+          : undefined,
+      sonidoUrl: preservedSonidoUrl,
+      sonidoDescripcion: draft.sonidoDescripcion?.trim() || undefined,
+      sonidoCredito: draft.sonidoCredito?.trim() || undefined,
+      fotoCredito:
+        draft.fotoCredito?.trim() ||
+        (mode === 'edit' ? existingSpecies?.fotoCredito?.trim() : '') ||
+        undefined,
+      fotoLicencia: draft.fotoLicencia?.trim() || undefined,
+      fotoFuenteUrl: draft.fotoFuenteUrl?.trim() || undefined,
+      creatorName: draft.creatorName || currentUser?.observerName || 'Administrador',
     };
   };
 
@@ -1465,9 +1604,14 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     scientificName={activeSpecies.scientificName}
                     title={activeSpecies.commonName}
                     subtitle={`${activeSpecies.catalogCode} · ${activeSchema.isPlant ? 'Diagnóstico' : 'Toma'}: ${activeSpecies.photoTag}`}
-                    photoCredit={activeSpecies.fotoCredito}
+                    photoCredit={
+                      activeDimorphismSlideItem?.credit ?? activeSpecies.fotoCredito
+                    }
                     photoLicense={activeSpecies.fotoLicencia}
                     photoSourceUrl={activeSpecies.fotoFuenteUrl}
+                    slides={activeDimorphismSlides}
+                    activeSlideIndex={activeDimorphismSlide}
+                    onActiveSlideIndexChange={setActiveDimorphismSlide}
                     className="h-full w-full"
                   />
                   <div className="pointer-events-none absolute bottom-3 left-3 z-[3] rounded bg-background/90 px-2.5 py-1 font-mono text-xs text-foreground">
@@ -1475,7 +1619,9 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                   </div>
                 </div>
                 <PhotoCreditStrip
-                  credit={activeSpecies.fotoCredito}
+                  credit={
+                    activeDimorphismSlideItem?.credit ?? activeSpecies.fotoCredito
+                  }
                   license={activeSpecies.fotoLicencia}
                   sourceUrl={activeSpecies.fotoFuenteUrl}
                 />
@@ -2695,92 +2841,389 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     </select>
                   </Field>
 
-                  <Field
-                    label="URL de Fotografía Principal"
-                    hint="Enlace https://... o ruta local"
-                    htmlFor="sp-photo-url"
-                  >
-                    <input
-                      id="sp-photo-url"
-                      type="text"
-                      inputMode="url"
-                      placeholder={
-                        draftSchema.isPlant
-                          ? 'https://ejemplo.com/quercus_costaricensis.jpg'
-                          : 'https://ejemplo.com/quetzal.jpg'
-                      }
-                      value={draft.photoUrl}
-                      onChange={(e) =>
-                        setDraft((p) => ({ ...p, photoUrl: e.target.value }))
-                      }
-                      className={inputClassName}
-                    />
-                  </Field>
-
                   {isAdmin && (
+                    <div className="rounded-lg border border-border bg-surface-elevated/50 px-3.5 py-3 sm:col-span-2">
+                      <label
+                        htmlFor="sp-dimorfismo-sexual"
+                        className="flex cursor-pointer items-start gap-2.5 select-none"
+                      >
+                        <input
+                          id="sp-dimorfismo-sexual"
+                          type="checkbox"
+                          checked={Boolean(draft.dimorfismoSexual)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setDimorphismUploadError(null);
+                            setDraft((p) => ({
+                              ...p,
+                              dimorfismoSexual: checked,
+                            }));
+                          }}
+                          className="mt-0.5 h-4 w-4 shrink-0 rounded border-border bg-background accent-orange-500"
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-foreground">
+                            Dimorfismo sexual marcado
+                          </span>
+                          <span className="mt-0.5 block text-xs text-muted">
+                            {draft.dimorfismoSexual
+                              ? 'Activo: carga fotografías separadas para Macho y Hembra con navegación Anterior / Siguiente en la ficha y visor ampliado.'
+                              : 'Desactivado: usa únicamente la fotografía principal de la especie.'}
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                  )}
+
+                  {!(isAdmin && draft.dimorfismoSexual) ? (
                     <>
                       <Field
-                        label="Crédito fotográfico (fotoCredito)"
-                        hint="Autor, fotógrafo o repositorio de origen"
-                        htmlFor="sp-foto-credito"
+                        label="URL de Fotografía Principal"
+                        hint="Enlace https://... o ruta local"
+                        htmlFor="sp-photo-url"
                       >
                         <input
-                          id="sp-foto-credito"
-                          type="text"
-                          placeholder="Ej. Cornell Lab / Macaulay Library · ML321114171 o Brigada CBLS"
-                          value={draft.fotoCredito || ''}
-                          onChange={(e) =>
-                            setDraft((p) => ({
-                              ...p,
-                              fotoCredito: e.target.value,
-                            }))
-                          }
-                          className={inputClassName}
-                        />
-                      </Field>
-
-                      <Field
-                        label="Licencia / nota de uso (fotoLicencia)"
-                        hint="Opcional · ej. CC BY-NC-SA, Archivo propio"
-                        htmlFor="sp-foto-licencia"
-                      >
-                        <input
-                          id="sp-foto-licencia"
-                          type="text"
-                          placeholder="Ej. CC BY-NC-SA o Archivo propio"
-                          value={draft.fotoLicencia || ''}
-                          onChange={(e) =>
-                            setDraft((p) => ({
-                              ...p,
-                              fotoLicencia: e.target.value,
-                            }))
-                          }
-                          className={inputClassName}
-                        />
-                      </Field>
-
-                      <Field
-                        label="URL de fuente / autor (fotoFuenteUrl)"
-                        hint="Opcional · enlace de referencia para consulta con conexión"
-                        htmlFor="sp-foto-fuente-url"
-                        className="sm:col-span-2"
-                      >
-                        <input
-                          id="sp-foto-fuente-url"
+                          id="sp-photo-url"
                           type="text"
                           inputMode="url"
-                          placeholder="https://..."
-                          value={draft.fotoFuenteUrl || ''}
+                          placeholder={
+                            draftSchema.isPlant
+                              ? 'https://ejemplo.com/quercus_costaricensis.jpg'
+                              : 'https://ejemplo.com/quetzal.jpg'
+                          }
+                          value={draft.photoUrl}
                           onChange={(e) =>
-                            setDraft((p) => ({
-                              ...p,
-                              fotoFuenteUrl: e.target.value,
-                            }))
+                            setDraft((p) => ({ ...p, photoUrl: e.target.value }))
                           }
                           className={inputClassName}
                         />
                       </Field>
+
+                      {isAdmin && (
+                        <>
+                          <Field
+                            label="Crédito fotográfico (fotoCredito)"
+                            hint="Autor, fotógrafo o repositorio de origen"
+                            htmlFor="sp-foto-credito"
+                          >
+                            <input
+                              id="sp-foto-credito"
+                              type="text"
+                              placeholder="Ej. Cornell Lab / Macaulay Library · ML321114171 o Brigada CBLS"
+                              value={draft.fotoCredito || ''}
+                              onChange={(e) =>
+                                setDraft((p) => ({
+                                  ...p,
+                                  fotoCredito: e.target.value,
+                                }))
+                              }
+                              className={inputClassName}
+                            />
+                          </Field>
+
+                          <Field
+                            label="Licencia / nota de uso (fotoLicencia)"
+                            hint="Opcional · ej. CC BY-NC-SA, Archivo propio"
+                            htmlFor="sp-foto-licencia"
+                          >
+                            <input
+                              id="sp-foto-licencia"
+                              type="text"
+                              placeholder="Ej. CC BY-NC-SA o Archivo propio"
+                              value={draft.fotoLicencia || ''}
+                              onChange={(e) =>
+                                setDraft((p) => ({
+                                  ...p,
+                                  fotoLicencia: e.target.value,
+                                }))
+                              }
+                              className={inputClassName}
+                            />
+                          </Field>
+
+                          <Field
+                            label="URL de fuente / autor (fotoFuenteUrl)"
+                            hint="Opcional · enlace de referencia para consulta con conexión"
+                            htmlFor="sp-foto-fuente-url"
+                            className="sm:col-span-2"
+                          >
+                            <input
+                              id="sp-foto-fuente-url"
+                              type="text"
+                              inputMode="url"
+                              placeholder="https://..."
+                              value={draft.fotoFuenteUrl || ''}
+                              onChange={(e) =>
+                                setDraft((p) => ({
+                                  ...p,
+                                  fotoFuenteUrl: e.target.value,
+                                }))
+                              }
+                              className={inputClassName}
+                            />
+                          </Field>
+                        </>
+                      )}
                     </>
+                  ) : (
+                    <div className="space-y-3 sm:col-span-2">
+                      {dimorphismUploadError && (
+                        <p className="rounded-md border border-coral/50 bg-coral/10 px-3 py-2 text-xs text-coral">
+                          {dimorphismUploadError}
+                        </p>
+                      )}
+
+                      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                        {/* Slot 1: Macho */}
+                        <div className="space-y-3 rounded-lg border border-orange-500/35 bg-background/70 p-3.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-orange-300">
+                              <Camera className="h-3.5 w-3.5" />
+                              Fotografía — Macho
+                            </span>
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-control border border-orange-400/45 bg-orange-500/15 px-2.5 py-1 text-[11px] font-semibold text-orange-200 transition-colors hover:border-orange-300 hover:bg-orange-500/25">
+                              <Upload className="h-3.5 w-3.5" />
+                              <span>
+                                {uploadingDimorphismSex === 'macho'
+                                  ? 'Optimizando...'
+                                  : 'Subir archivo'}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={uploadingDimorphismSex !== null}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  void handleDimorphismFileUpload('macho', file);
+                                  e.target.value = '';
+                                }}
+                                className="sr-only"
+                              />
+                            </label>
+                          </div>
+
+                          <Field
+                            label="URL o ruta local (Macho)"
+                            hint="Acepta https://..., ruta local o archivo optimizado offline"
+                            htmlFor="sp-foto-macho-url"
+                          >
+                            {draft.fotoMachoUrl?.startsWith('data:') ? (
+                              <div className="flex items-center justify-between gap-2 rounded-control border border-emerald-500/40 bg-emerald-950/35 px-3 py-2 text-xs text-emerald-200">
+                                <span className="truncate">
+                                  Imagen offline optimizada lista
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDraft((p) => ({
+                                      ...p,
+                                      fotoMachoUrl: '',
+                                    }))
+                                  }
+                                  className="shrink-0 text-[11px] font-semibold text-orange-300 underline hover:text-orange-200"
+                                >
+                                  Cambiar a URL
+                                </button>
+                              </div>
+                            ) : (
+                              <input
+                                id="sp-foto-macho-url"
+                                type="text"
+                                inputMode="url"
+                                placeholder="https://ejemplo.com/especie_macho.jpg"
+                                value={draft.fotoMachoUrl || ''}
+                                onChange={(e) =>
+                                  setDraft((p) => ({
+                                    ...p,
+                                    fotoMachoUrl: e.target.value,
+                                  }))
+                                }
+                                className={inputClassName}
+                              />
+                            )}
+                          </Field>
+
+                          {draft.fotoMachoUrl?.trim() && (
+                            <div className="overflow-hidden rounded-md border border-border bg-[#040D09]">
+                              <img
+                                src={draft.fotoMachoUrl.trim()}
+                                alt="Vista previa Macho"
+                                referrerPolicy="no-referrer"
+                                className="h-32 w-full object-contain"
+                              />
+                            </div>
+                          )}
+
+                          <Field
+                            label="Crédito fotográfico — Macho"
+                            hint="Autor, fotógrafo o repositorio (opcional)"
+                            htmlFor="sp-foto-macho-credito"
+                          >
+                            <input
+                              id="sp-foto-macho-credito"
+                              type="text"
+                              placeholder="Ej. Foto: Brigada CBLS / Macaulay Library"
+                              value={draft.fotoMachoCredito || ''}
+                              onChange={(e) =>
+                                setDraft((p) => ({
+                                  ...p,
+                                  fotoMachoCredito: e.target.value,
+                                }))
+                              }
+                              className={inputClassName}
+                            />
+                          </Field>
+                        </div>
+
+                        {/* Slot 2: Hembra */}
+                        <div className="space-y-3 rounded-lg border border-orange-500/35 bg-background/70 p-3.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-orange-300">
+                              <Camera className="h-3.5 w-3.5" />
+                              Fotografía — Hembra
+                            </span>
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-control border border-orange-400/45 bg-orange-500/15 px-2.5 py-1 text-[11px] font-semibold text-orange-200 transition-colors hover:border-orange-300 hover:bg-orange-500/25">
+                              <Upload className="h-3.5 w-3.5" />
+                              <span>
+                                {uploadingDimorphismSex === 'hembra'
+                                  ? 'Optimizando...'
+                                  : 'Subir archivo'}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                disabled={uploadingDimorphismSex !== null}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  void handleDimorphismFileUpload('hembra', file);
+                                  e.target.value = '';
+                                }}
+                                className="sr-only"
+                              />
+                            </label>
+                          </div>
+
+                          <Field
+                            label="URL o ruta local (Hembra)"
+                            hint="Acepta https://..., ruta local o archivo optimizado offline"
+                            htmlFor="sp-foto-hembra-url"
+                          >
+                            {draft.fotoHembraUrl?.startsWith('data:') ? (
+                              <div className="flex items-center justify-between gap-2 rounded-control border border-emerald-500/40 bg-emerald-950/35 px-3 py-2 text-xs text-emerald-200">
+                                <span className="truncate">
+                                  Imagen offline optimizada lista
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDraft((p) => ({
+                                      ...p,
+                                      fotoHembraUrl: '',
+                                    }))
+                                  }
+                                  className="shrink-0 text-[11px] font-semibold text-orange-300 underline hover:text-orange-200"
+                                >
+                                  Cambiar a URL
+                                </button>
+                              </div>
+                            ) : (
+                              <input
+                                id="sp-foto-hembra-url"
+                                type="text"
+                                inputMode="url"
+                                placeholder="https://ejemplo.com/especie_hembra.jpg"
+                                value={draft.fotoHembraUrl || ''}
+                                onChange={(e) =>
+                                  setDraft((p) => ({
+                                    ...p,
+                                    fotoHembraUrl: e.target.value,
+                                  }))
+                                }
+                                className={inputClassName}
+                              />
+                            )}
+                          </Field>
+
+                          {draft.fotoHembraUrl?.trim() && (
+                            <div className="overflow-hidden rounded-md border border-border bg-[#040D09]">
+                              <img
+                                src={draft.fotoHembraUrl.trim()}
+                                alt="Vista previa Hembra"
+                                referrerPolicy="no-referrer"
+                                className="h-32 w-full object-contain"
+                              />
+                            </div>
+                          )}
+
+                          <Field
+                            label="Crédito fotográfico — Hembra"
+                            hint="Autor, fotógrafo o repositorio (opcional)"
+                            htmlFor="sp-foto-hembra-credito"
+                          >
+                            <input
+                              id="sp-foto-hembra-credito"
+                              type="text"
+                              placeholder="Ej. Foto: Brigada CBLS / Macaulay Library"
+                              value={draft.fotoHembraCredito || ''}
+                              onChange={(e) =>
+                                setDraft((p) => ({
+                                  ...p,
+                                  fotoHembraCredito: e.target.value,
+                                }))
+                              }
+                              className={inputClassName}
+                            />
+                          </Field>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <Field
+                          label="Licencia / nota de uso (fotoLicencia)"
+                          hint="Opcional · ej. CC BY-NC-SA, Archivo propio"
+                          htmlFor="sp-foto-licencia-dim"
+                        >
+                          <input
+                            id="sp-foto-licencia-dim"
+                            type="text"
+                            placeholder="Ej. CC BY-NC-SA o Archivo propio"
+                            value={draft.fotoLicencia || ''}
+                            onChange={(e) =>
+                              setDraft((p) => ({
+                                ...p,
+                                fotoLicencia: e.target.value,
+                              }))
+                            }
+                            className={inputClassName}
+                          />
+                        </Field>
+
+                        <Field
+                          label="URL de fuente / autor (fotoFuenteUrl)"
+                          hint="Opcional · enlace de referencia"
+                          htmlFor="sp-foto-fuente-url-dim"
+                        >
+                          <input
+                            id="sp-foto-fuente-url-dim"
+                            type="text"
+                            inputMode="url"
+                            placeholder="https://..."
+                            value={draft.fotoFuenteUrl || ''}
+                            onChange={(e) =>
+                              setDraft((p) => ({
+                                ...p,
+                                fotoFuenteUrl: e.target.value,
+                              }))
+                            }
+                            className={inputClassName}
+                          />
+                        </Field>
+                      </div>
+
+                      <p className="text-[11px] text-muted">
+                        La fotografía principal previa ({draft.photoUrl ? 'conservada como respaldo' : 'respaldo automático'}) no se sobrescribe al guardar sin llenar algún campo.
+                      </p>
+                    </div>
                   )}
 
                   {draftSchema.isPlant ? (

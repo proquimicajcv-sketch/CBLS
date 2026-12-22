@@ -114,7 +114,7 @@ const TAXON_BACKDROP_MAP: Record<TaxonGroup, TaxonBackdropConfig> = {
   Reptiles: {
     image: '/species/bothriechis-schlegelii.jpg',
     objectPosition: 'object-center',
-    scientificName: 'Bothriechis schlegelii',
+    scientificName: 'Bothriechis nubestris',
   },
   Mamíferos: {
     image: dantaBackdrop,
