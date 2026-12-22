@@ -83,7 +83,12 @@ export function estimarZonaVidaPorAltitudCBLS(altitudMetros: number): string {
  */
 export function estaDentroDelCBLSPorCoords(lat: number, lng: number): boolean {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
-  return lat >= 9.42 && lat <= 9.77 && lng >= -84.22 && lng <= -83.68;
+  const inBoundingBox =
+    lat >= 9.42 && lat <= 9.77 && lng >= -84.22 && lng <= -83.68;
+  if (!inBoundingBox) return false;
+  // Excluir vertiente Caribe noreste (Parque Nacional Tapantí, Orosi, Río Macho, Paraíso de Cartago)
+  if (lat >= 9.695 && lng >= -83.88) return false;
+  return true;
 }
 
 /**
@@ -259,7 +264,9 @@ export function setPuntoMapaActualCBLS(
     partial.canton !== undefined
       ? partial.canton
       : nextLat !== null && nextLng !== null
-        ? inferirCantonPorCoordsCBLS(nextLat, nextLng)
+        ? estaDentroDelCBLSPorCoords(nextLat, nextLng)
+          ? inferirCantonPorCoordsCBLS(nextLat, nextLng)
+          : null
         : puntoMapaActual.canton;
 
   const nextLocalidad =

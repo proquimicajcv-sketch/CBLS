@@ -108,6 +108,8 @@ import {
   PhotoSpeciesSuggestBox,
   type PhotoSpeciesCandidate,
 } from './PhotoSpeciesSuggestBox';
+import { CurationReturnBanner } from './CurationReturnBanner';
+import { esAvistamientoDevueltoOPendienteSp } from '../utils/curationReasons';
 
 interface SightingModalProps {
   open: boolean;
@@ -1518,6 +1520,11 @@ export const SightingModal: React.FC<SightingModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5 p-5">
+          {isEditing &&
+            editingSighting &&
+            esAvistamientoDevueltoOPendienteSp(editingSighting) && (
+              <CurationReturnBanner sighting={editingSighting} />
+            )}
           {isEditingLocalDraft && (
             <div
               role="status"

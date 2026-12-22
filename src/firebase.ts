@@ -561,6 +561,56 @@ export function toFirestoreSightingPayload(raw: SightingEntry): SightingEntry {
   ) {
     payload.estadoValidacion = raw.estadoValidacion;
   }
+  if (
+    raw.estadoCuraduria === 'verificado' ||
+    raw.estadoCuraduria === 'pendiente_sp' ||
+    raw.estadoCuraduria === 'devuelto'
+  ) {
+    payload.estadoCuraduria = raw.estadoCuraduria;
+  }
+  const VALID_CURATION_CODES = [
+    'foto_borrosa',
+    'sin_angulos',
+    'sin_contexto',
+    'complejo_sp',
+    'audio_incompleto',
+    'bioseguridad_revision',
+    'otro',
+  ];
+  if (
+    typeof raw.motivoCuraduriaCodigo === 'string' &&
+    VALID_CURATION_CODES.includes(raw.motivoCuraduriaCodigo)
+  ) {
+    payload.motivoCuraduriaCodigo = raw.motivoCuraduriaCodigo;
+  }
+  if (Array.isArray(raw.motivosCuraduriaCodigos)) {
+    const cleanCodes = Array.from(
+      new Set(
+        (raw.motivosCuraduriaCodigos as unknown[]).filter(
+          (code): code is NonNullable<SightingEntry['motivoCuraduriaCodigo']> =>
+            typeof code === 'string' && VALID_CURATION_CODES.includes(code),
+        ),
+      ),
+    ).slice(0, 7);
+    if (cleanCodes.length > 0) {
+      payload.motivosCuraduriaCodigos = cleanCodes;
+      if (!payload.motivoCuraduriaCodigo) {
+        payload.motivoCuraduriaCodigo = cleanCodes[0];
+      }
+    }
+  }
+  if (
+    typeof raw.motivoCuraduriaDetalle === 'string' &&
+    raw.motivoCuraduriaDetalle.trim()
+  ) {
+    payload.motivoCuraduriaDetalle = raw.motivoCuraduriaDetalle.trim().slice(0, 600);
+  }
+  if (
+    typeof raw.sugerenciaRecaptura === 'string' &&
+    raw.sugerenciaRecaptura.trim()
+  ) {
+    payload.sugerenciaRecaptura = raw.sugerenciaRecaptura.trim().slice(0, 600);
+  }
   if (typeof raw.validadoPor === 'string' && raw.validadoPor.trim()) {
     payload.validadoPor = raw.validadoPor.trim().slice(0, 120);
   }

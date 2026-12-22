@@ -10,6 +10,10 @@ import {
   obtenerPermisosUsuarioCBLS,
   ROLES_CBLS,
 } from './brigadistas';
+import {
+  esAvistamientoDevueltoOPendienteSp,
+  resolverEstadoCuraduriaCBLS,
+} from './curationReasons';
 
 // =========================================================================
 // CAPTURA EXPRESS, FOTO TEMPORAL COMPRIMIDA Y DESCARGA POR ROL — CBLS
@@ -296,6 +300,7 @@ export function esAvistamientoPorCompletarCBLS(
 ): boolean {
   if (!avistamiento) return false;
   if (esAvistamientoBorradorPendiente(avistamiento)) return true;
+  if (esAvistamientoDevueltoOPendienteSp(avistamiento)) return true;
   if (avistamiento.synced === false) return true;
   if (esAvistamientoPorIdentificar(avistamiento, species)) return true;
   if (esAvistamientoExpressIncompletoCBLS(avistamiento, species)) return true;
@@ -314,6 +319,13 @@ export function obtenerEtiquetaBorradorCBLS(
     return avistamiento.modoCaptura === 'express'
       ? 'Borrador local · Express (sin enviar)'
       : 'Borrador local · Sin enviar';
+  }
+  const estadoCuraduria = resolverEstadoCuraduriaCBLS(avistamiento);
+  if (estadoCuraduria === 'devuelto') {
+    return 'Devuelto por curaduría';
+  }
+  if (estadoCuraduria === 'pendiente_sp') {
+    return 'Curaduría · Pendiente sp.';
   }
   if (esAvistamientoPorIdentificar(avistamiento, species)) {
     return avistamiento.modoCaptura === 'express'

@@ -169,6 +169,11 @@ service cloud.firestore {
           'brigadaUsuario',
           'rolObservador',
           'estadoValidacion',
+          'estadoCuraduria',
+          'motivoCuraduriaCodigo',
+          'motivosCuraduriaCodigos',
+          'motivoCuraduriaDetalle',
+          'sugerenciaRecaptura',
           'validadoPor',
           'rolValidador',
           'especialidadCurador',
@@ -234,6 +239,11 @@ service cloud.firestore {
         && (!('preSugeridaPorIA' in data) || data.preSugeridaPorIA is bool)
         && (!('confianzaSugerenciaIA' in data) || data.confianzaSugerenciaIA in ['Alta', 'Media', 'Baja'])
         && (!('estadoValidacion' in data) || data.estadoValidacion in ['pendiente_revision', 'verificado'])
+        && (!('estadoCuraduria' in data) || data.estadoCuraduria in ['verificado', 'pendiente_sp', 'devuelto'])
+        && (!('motivoCuraduriaCodigo' in data) || data.motivoCuraduriaCodigo in ['foto_borrosa', 'sin_angulos', 'sin_contexto', 'complejo_sp', 'audio_incompleto', 'bioseguridad_revision', 'otro'])
+        && (!('motivosCuraduriaCodigos' in data) || (data.motivosCuraduriaCodigos is list && data.motivosCuraduriaCodigos.size() <= 7))
+        && (!('motivoCuraduriaDetalle' in data) || (data.motivoCuraduriaDetalle is string && data.motivoCuraduriaDetalle.size() <= 600))
+        && (!('sugerenciaRecaptura' in data) || (data.sugerenciaRecaptura is string && data.sugerenciaRecaptura.size() <= 600))
         && (!('validadoPor' in data) || (data.validadoPor is string && data.validadoPor.size() <= 120))
         && (!('rolValidador' in data) || (data.rolValidador is string && data.rolValidador.size() <= 64))
         && (!('fechaValidacion' in data) || (data.fechaValidacion is string && data.fechaValidacion.size() <= 64))

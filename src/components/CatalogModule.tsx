@@ -59,6 +59,8 @@ import {
   getTipoEvidenciaBadgeClass,
   normalizarTipoEvidenciaCBLS,
 } from '../utils/evidencia';
+import { esAvistamientoDevueltoOPendienteSp } from '../utils/curationReasons';
+import { CurationReturnBanner } from './CurationReturnBanner';
 import {
   FAUNA_ACTIVITY_CYCLES,
   FAUNA_PHOTO_TAGS,
@@ -1899,6 +1901,14 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                               Dictamen del curador: {si.notaCurador}
                             </p>
                           )}
+                          {esAvistamientoDevueltoOPendienteSp(si) && (
+                            <CurationReturnBanner
+                              sighting={si}
+                              canComplete={canEditSighting}
+                              onCompleteDraft={onEditSighting}
+                              className="mt-2"
+                            />
+                          )}
                           {si.id !== speciesSightings[0]?.id && (
                             <LocalSightingMediaPreview
                               sighting={si}
@@ -1939,7 +1949,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                               }`}
                             >
                               <Edit3 className="h-3.5 w-3.5" />
-                              {isDraftEntry ? 'Completar' : 'Editar'}
+                              {esAvistamientoDevueltoOPendienteSp(si)
+                                ? 'Completar borrador'
+                                : isDraftEntry
+                                  ? 'Completar'
+                                  : 'Editar'}
                             </button>
                           )}
                           {canDeleteSightings && (

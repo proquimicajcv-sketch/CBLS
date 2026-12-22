@@ -109,6 +109,102 @@ export function esCantonCBLS(canton?: SightingCanton | string | null): boolean {
   );
 }
 
+const ZONAS_EXTERNAS_KEYWORDS_CBLS = [
+  'tapanti',
+  'oropendola',
+  'orosi',
+  'rio macho',
+  'paraiso',
+  'cartago',
+  'turrialba',
+  'monteverde',
+  'corcovado',
+  'peninsula de osa',
+  'manuel antonio',
+  'tortuguero',
+  'sarapiqui',
+  'braulio carrillo',
+  'volcan poas',
+  'volcan irazu',
+  'volcan arenal',
+  'cahuita',
+  'carara',
+  'guanacaste',
+  'santa rosa',
+  'palo verde',
+  'tenorio',
+  'rincon de la vieja',
+  'marino ballena',
+  'piedras blancas',
+  'fuera del cbls',
+  'zona externa',
+] as const;
+
+export type MotivoUbicacionExternaCBLS =
+  | 'ambito_externo'
+  | 'coords_fuera_cbls'
+  | 'zona_externa_texto'
+  | null;
+
+/**
+ * Evalúa si un registro o ubicación editada está fuera del Corredor Biológico Los Santos (CBLS),
+ * ya sea por ámbito explícito (`ambitoRegistro === 'externo'` / `enCbls === false`),
+ * por coordenadas fuera de la envolvente del CBLS, o por referencia explícita a una
+ * zona/área protegida externa (ej. Parque Nacional Tapantí / Sendero Oropéndolas).
+ */
+export function esUbicacionExternaCBLS(params: {
+  ambitoRegistro?: AmbitoRegistroCBLS | null;
+  enCbls?: boolean;
+  latitude?: number | null;
+  longitude?: number | null;
+  locality?: string | null;
+  sitioExterno?: string | null;
+  corredorNombre?: string | null;
+}): {
+  esExterno: boolean;
+  motivo: MotivoUbicacionExternaCBLS;
+} {
+  if (
+    params.ambitoRegistro === AMBITO_REGISTRO_CBLS.EXTERNO ||
+    params.enCbls === false
+  ) {
+    return { esExterno: true, motivo: 'ambito_externo' };
+  }
+
+  const corridorNorm = normalizarTextoAmbitoCBLS(params.corredorNombre || '');
+  const hasExternalCorridor =
+    Boolean(corridorNorm) &&
+    !corridorNorm.includes('los santos') &&
+    !corridorNorm.includes('cbls');
+  if (hasExternalCorridor) {
+    return { esExterno: true, motivo: 'ambito_externo' };
+  }
+
+  const textoTerritorial = normalizarTextoAmbitoCBLS(
+    [params.locality, params.sitioExterno, params.corredorNombre]
+      .filter(Boolean)
+      .join(' '),
+  );
+  if (
+    textoTerritorial &&
+    ZONAS_EXTERNAS_KEYWORDS_CBLS.some((kw) => textoTerritorial.includes(kw))
+  ) {
+    return { esExterno: true, motivo: 'zona_externa_texto' };
+  }
+
+  if (
+    typeof params.latitude === 'number' &&
+    Number.isFinite(params.latitude) &&
+    typeof params.longitude === 'number' &&
+    Number.isFinite(params.longitude) &&
+    !estaDentroDelCBLSPorCoords(params.latitude, params.longitude)
+  ) {
+    return { esExterno: true, motivo: 'coords_fuera_cbls' };
+  }
+
+  return { esExterno: false, motivo: null };
+}
+
 /**
  * Determina de forma estricta y retrocompatible si un registro pertenece al
  * ámbito del Corredor Biológico Los Santos ("cbls") o a otro sitio/gira ("externo").

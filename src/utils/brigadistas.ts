@@ -1211,6 +1211,11 @@ export function validarAvistamientoCBLS(
         ? estatusMigratorio
         : avistamiento.estatusMigratorio || 'por_confirmar',
     estadoValidacion: ESTADOS_VALIDACION_CBLS.VERIFICADO,
+    estadoCuraduria: 'verificado',
+    motivoCuraduriaCodigo: undefined,
+    motivosCuraduriaCodigos: undefined,
+    motivoCuraduriaDetalle: undefined,
+    sugerenciaRecaptura: undefined,
     validadoPor: nombreValidador.trim().slice(0, 120),
     rolValidador: permisos.etiqueta,
     especialidadCurador:

@@ -12,6 +12,7 @@ import {
   Microscope,
   Mountain,
   RefreshCw,
+  RotateCcw,
   Search,
   Shield,
   Sparkles,
@@ -22,13 +23,16 @@ import {
 } from 'lucide-react';
 import type {
   BrigadistaProfile,
+  EstadoCuraduriaAvistamiento,
   EstatusMigratorioCBLS,
+  MotivoCuraduriaCodigoCBLS,
   SightingEntry,
   SpeciesRecord,
   UserSession,
 } from '../types/cbls';
 import {
   ALIADO_COMUNITARIO_LABEL,
+  esAdministradorCatalogoCBLS,
   esAvistamientoBorradorPendiente,
   esAvistamientoVerificado,
   formatBrigadaLabel,
@@ -37,6 +41,15 @@ import {
   resolveRolForObserver,
   ROLES_CBLS,
 } from '../utils/brigadistas';
+import {
+  esAvistamientoDevueltoOPendienteSp,
+  generarSugerenciaRecapturaCBLS,
+  MOTIVOS_CURADURIA_CBLS,
+  normalizarMotivosCuraduriaCodigos,
+  obtenerEtiquetaEstadoCuraduriaCBLS,
+  resolverEstadoCuraduriaCBLS,
+} from '../utils/curationReasons';
+import { CurationReturnBanner } from './CurationReturnBanner';
 import {
   descargarFotoTemporalCBLS,
   esAvistamientoPorIdentificar,
@@ -78,6 +91,7 @@ import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 type CurationQueueFilter =
   | 'pendientes'
   | 'dudosos'
+  | 'devueltos'
   | 'camara_trampa'
   | 'verificados';
 
@@ -95,6 +109,15 @@ interface CurationModuleProps {
       radioProteccionKm?: number;
       estatusMigratorio?: EstatusMigratorioCBLS;
       destacarEnMapa?: boolean;
+    },
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onReturnSighting?: (
+    sightingId: string,
+    input: {
+      estadoCuraduria: Exclude<EstadoCuraduriaAvistamiento, 'verificado'>;
+      motivosCodigos: MotivoCuraduriaCodigoCBLS[];
+      motivoDetalle?: string;
+      sugerenciaRecaptura?: string;
     },
   ) => Promise<{ ok: boolean; error?: string }>;
   onToggleMapHighlight?: (
@@ -205,6 +228,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
   brigadistas,
   currentUser,
   onValidateSighting,
+  onReturnSighting,
   onToggleMapHighlight,
   onOpenSpeciesDetail,
   onEditCoordinates,
@@ -212,6 +236,10 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
 }) => {
   const permisos = useMemo(
     () => obtenerPermisosUsuarioCBLS(currentUser),
+    [currentUser],
+  );
+  const isAdminCbls = useMemo(
+    () => esAdministradorCatalogoCBLS(currentUser),
     [currentUser],
   );
   const canDownloadFieldPhoto = useMemo(
@@ -236,6 +264,21 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
     useState<FiltroTipoEvidenciaCBLS>('todos');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [returnPanelId, setReturnPanelId] = useState<string | null>(null);
+  const [returnStatusBySighting, setReturnStatusBySighting] = useState<
+    Record<string, Exclude<EstadoCuraduriaAvistamiento, 'verificado'>>
+  >({});
+  const [returnReasonsBySighting, setReturnReasonsBySighting] = useState<
+    Record<string, MotivoCuraduriaCodigoCBLS[]>
+  >({});
+  const [returnDetailBySighting, setReturnDetailBySighting] = useState<
+    Record<string, string>
+  >({});
+  const [returnSuggestionBySighting, setReturnSuggestionBySighting] = useState<
+    Record<string, string>
+  >({});
+  const [returnSuggestionManualBySighting, setReturnSuggestionManualBySighting] =
+    useState<Record<string, boolean>>({});
   const [selectedSpeciesBySighting, setSelectedSpeciesBySighting] = useState<
     Record<string, string>
   >({});
@@ -364,6 +407,9 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
         !esAvistamientoVerificado(s) &&
         isPriorityUncertain(s, speciesMap.get(s.speciesId)),
     ).length;
+    const returnedCount = curationEligibleSightings.filter((s) =>
+      esAvistamientoDevueltoOPendienteSp(s),
+    ).length;
     const cameraTrapRecords = curationEligibleSightings.filter((s) =>
       esRegistroCamaraTrampaCBLS(s),
     );
@@ -377,6 +423,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
       verified,
       pending,
       uncertainPending,
+      returnedCount,
       cameraTrapTotal,
       cameraTrapPending,
       pctVerified,
@@ -397,6 +444,12 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
         ) {
           return false;
         }
+        if (
+          queueFilter === 'devueltos' &&
+          !esAvistamientoDevueltoOPendienteSp(s)
+        ) {
+          return false;
+        }
         if (queueFilter === 'camara_trampa' && !esRegistroCamaraTrampaCBLS(s)) {
           return false;
         }
@@ -414,6 +467,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
           (s.locality || '').toLowerCase().includes(q) ||
           (s.notes || '').toLowerCase().includes(q) ||
           (s.notaCurador || '').toLowerCase().includes(q) ||
+          (s.motivoCuraduriaDetalle || '').toLowerCase().includes(q) ||
           estacion.toLowerCase().includes(q)
         );
       })
@@ -468,6 +522,7 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
       speciesMap.get(sighting.speciesId),
     );
     setExpandedId(sighting.id);
+    setReturnPanelId(null);
     setSpeciesPickerQuery('');
     setSelectedSpeciesBySighting((prev) => ({
       ...prev,
@@ -496,6 +551,119 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
           sighting.estatusMigratorio ?? existingSp?.estatusMigratorio,
         ),
     }));
+  };
+
+  const handleOpenReturnPanel = (sighting: SightingEntry) => {
+    if (!isAdminCbls || !onReturnSighting) return;
+    if (returnPanelId === sighting.id) {
+      setReturnPanelId(null);
+      return;
+    }
+    setExpandedId(null);
+    setReturnPanelId(sighting.id);
+    const existingEstado = resolverEstadoCuraduriaCBLS(sighting);
+    const initialEstado: Exclude<EstadoCuraduriaAvistamiento, 'verificado'> =
+      existingEstado === 'pendiente_sp' ? 'pendiente_sp' : 'devuelto';
+    const existingCodes = normalizarMotivosCuraduriaCodigos(
+      sighting.motivoCuraduriaCodigo,
+      sighting.motivosCuraduriaCodigos,
+    );
+    setReturnStatusBySighting((prev) => ({
+      ...prev,
+      [sighting.id]: prev[sighting.id] ?? initialEstado,
+    }));
+    setReturnReasonsBySighting((prev) => ({
+      ...prev,
+      [sighting.id]: prev[sighting.id] ?? existingCodes,
+    }));
+    setReturnDetailBySighting((prev) => ({
+      ...prev,
+      [sighting.id]: prev[sighting.id] ?? sighting.motivoCuraduriaDetalle ?? '',
+    }));
+    setReturnSuggestionBySighting((prev) => ({
+      ...prev,
+      [sighting.id]:
+        prev[sighting.id] ??
+        sighting.sugerenciaRecaptura ??
+        generarSugerenciaRecapturaCBLS(existingCodes),
+    }));
+    setReturnSuggestionManualBySighting((prev) => ({
+      ...prev,
+      [sighting.id]: Boolean(sighting.sugerenciaRecaptura?.trim()),
+    }));
+  };
+
+  const handleToggleReturnReason = (
+    sightingId: string,
+    code: MotivoCuraduriaCodigoCBLS,
+  ) => {
+    setReturnReasonsBySighting((prev) => {
+      const current = prev[sightingId] ?? [];
+      const next = current.includes(code)
+        ? current.filter((c) => c !== code)
+        : [...current, code];
+      if (!returnSuggestionManualBySighting[sightingId]) {
+        setReturnSuggestionBySighting((sPrev) => ({
+          ...sPrev,
+          [sightingId]: generarSugerenciaRecapturaCBLS(next),
+        }));
+      }
+      return { ...prev, [sightingId]: next };
+    });
+  };
+
+  const handleSelectReturnStatus = (
+    sightingId: string,
+    nextEstado: Exclude<EstadoCuraduriaAvistamiento, 'verificado'>,
+  ) => {
+    setReturnStatusBySighting((prev) => ({ ...prev, [sightingId]: nextEstado }));
+    if (nextEstado === 'pendiente_sp') {
+      const existing = returnReasonsBySighting[sightingId] ?? [];
+      if (existing.length === 0) {
+        const seeded: MotivoCuraduriaCodigoCBLS[] = ['complejo_sp'];
+        setReturnReasonsBySighting((prev) => ({ ...prev, [sightingId]: seeded }));
+        if (!returnSuggestionManualBySighting[sightingId]) {
+          setReturnSuggestionBySighting((prev) => ({
+            ...prev,
+            [sightingId]: generarSugerenciaRecapturaCBLS(seeded),
+          }));
+        }
+      }
+    }
+  };
+
+  const handleSubmitReturnAction = async (sighting: SightingEntry) => {
+    if (!isAdminCbls || !onReturnSighting) return;
+    const estadoCuraduria = returnStatusBySighting[sighting.id] ?? 'devuelto';
+    const motivosCodigos = returnReasonsBySighting[sighting.id] ?? [];
+    if (motivosCodigos.length === 0) {
+      setFeedback({
+        tone: 'err',
+        text: 'Selecciona al menos un motivo de curaduría antes de guardar.',
+      });
+      return;
+    }
+    setSavingId(sighting.id);
+    setFeedback(null);
+    const res = await onReturnSighting(sighting.id, {
+      estadoCuraduria,
+      motivosCodigos,
+      motivoDetalle: returnDetailBySighting[sighting.id] ?? '',
+      sugerenciaRecaptura: returnSuggestionBySighting[sighting.id] ?? '',
+    });
+    setSavingId(null);
+    if (!res.ok) {
+      setFeedback({
+        tone: 'err',
+        text: res.error || 'No se pudo registrar la devolución curatorial.',
+      });
+      return;
+    }
+    setReturnPanelId(null);
+    setFeedback({
+      tone: 'ok',
+      text: `✓ Registro marcado como "${obtenerEtiquetaEstadoCuraduriaCBLS(estadoCuraduria)}". El autor verá el motivo y podrá completar su borrador.`,
+    });
   };
 
   const handleValidateAction = async (
@@ -711,6 +879,21 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
             <button
               type="button"
               role="tab"
+              aria-selected={queueFilter === 'devueltos'}
+              onClick={() => setQueueFilter('devueltos')}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                queueFilter === 'devueltos'
+                  ? 'border-orange-400 bg-orange-500/20 text-orange-100'
+                  : 'border-emerald-900/80 bg-[#0b1f18] text-emerald-200/80 hover:border-orange-400/50'
+              }`}
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-orange-400" />
+              Devueltos / Pend. sp. ({stats.returnedCount})
+            </button>
+
+            <button
+              type="button"
+              role="tab"
               aria-selected={queueFilter === 'camara_trampa'}
               onClick={() => setQueueFilter('camara_trampa')}
               className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
@@ -806,9 +989,11 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
               ? '¡Bandeja al día!'
               : queueFilter === 'dudosos'
                 ? 'No hay avistamientos dudosos pendientes'
-                : queueFilter === 'camara_trampa'
-                  ? 'Sin registros de cámara trampa con este filtro'
-                  : 'Aún no hay avistamientos verificados con este filtro'}
+                : queueFilter === 'devueltos'
+                  ? 'No hay registros devueltos ni pendientes sp.'
+                  : queueFilter === 'camara_trampa'
+                    ? 'Sin registros de cámara trampa con este filtro'
+                    : 'Aún no hay avistamientos verificados con este filtro'}
           </h3>
           <p className="mt-1 text-xs text-emerald-200/75">
             {queueFilter === 'pendientes'
@@ -828,6 +1013,8 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
             const verified = esAvistamientoVerificado(sighting);
             const uncertain = isPriorityUncertain(sighting, sp);
             const isExpanded = expandedId === sighting.id;
+            const isReturnExpanded = returnPanelId === sighting.id;
+            const estadoCuraduria = resolverEstadoCuraduriaCBLS(sighting);
             const chosenSpeciesId =
               selectedSpeciesBySighting[sighting.id] ||
               (isPorIdentificar ? '' : sighting.speciesId);
@@ -884,6 +1071,16 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/60 bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-100">
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
                           Verificado · Curador: {sighting.validadoPor || 'Curador CBLS'}
+                        </span>
+                      ) : estadoCuraduria === 'devuelto' ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-orange-400/70 bg-orange-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-orange-100">
+                          <RotateCcw className="h-3 w-3 text-orange-300" />
+                          Devuelto para corregir
+                        </span>
+                      ) : estadoCuraduria === 'pendiente_sp' ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-100">
+                          <Microscope className="h-3 w-3 text-amber-300" />
+                          Pendiente sp.
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-800/80 bg-[#071711] px-2.5 py-0.5 text-[11px] font-medium text-emerald-200/80">
@@ -1040,6 +1237,10 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                         {sighting.notaCurador}
                       </p>
                     )}
+
+                    {!verified && esAvistamientoDevueltoOPendienteSp(sighting) && (
+                      <CurationReturnBanner sighting={sighting} compact />
+                    )}
                   </div>
 
                   {/* Quick Actions */}
@@ -1072,6 +1273,21 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                           ? 'Revisar / Editar nota'
                           : 'Corregir / Agregar nota'}
                     </Button>
+                    {isAdminCbls && onReturnSighting && (
+                      <Button
+                        tone="quiet"
+                        disabled={busy}
+                        onClick={() => handleOpenReturnPanel(sighting)}
+                        className={`min-h-9 border text-xs ${
+                          isReturnExpanded
+                            ? 'border-orange-400 bg-orange-500/25 font-semibold text-orange-100'
+                            : 'border-orange-400/50 bg-orange-950/35 text-orange-200 hover:border-orange-400 hover:bg-orange-500/20'
+                        }`}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5 text-orange-300" />
+                        {isReturnExpanded ? 'Cerrar devolución' : 'Devolver / Pend. sp.'}
+                      </Button>
+                    )}
                     {onEditCoordinates &&
                       puedeEditarCoordenadasAvistamientoCBLS(
                         currentUser,
@@ -1406,6 +1622,216 @@ export const CurationModule: React.FC<CurationModuleProps> = ({
                     </div>
                   </div>
                 )}
+
+                {/* Expanded ADMIN-Only Return / Pendiente sp. Panel */}
+                {isAdminCbls && onReturnSighting && isReturnExpanded && (() => {
+                  const chosenStatus =
+                    returnStatusBySighting[sighting.id] ?? 'devuelto';
+                  const chosenCodes = returnReasonsBySighting[sighting.id] ?? [];
+                  const detailVal = returnDetailBySighting[sighting.id] ?? '';
+                  const suggestionVal =
+                    returnSuggestionBySighting[sighting.id] ?? '';
+                  const autoSuggestion =
+                    generarSugerenciaRecapturaCBLS(chosenCodes);
+
+                  return (
+                    <div className="space-y-4 border-t border-orange-400/40 bg-[#081510] p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-orange-300">
+                            <RotateCcw className="h-3.5 w-3.5 text-orange-400" />
+                            Motivos de curaduría / devolución (Exclusivo ADMIN)
+                          </h4>
+                          <p className="mt-0.5 text-[11px] text-emerald-200/80">
+                            Selecciona el estado y uno o varios motivos con 1 clic. El autor recibirá el mensaje y podrá usar «Completar borrador» sin perder sus datos.
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSelectReturnStatus(sighting.id, 'devuelto')
+                            }
+                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                              chosenStatus === 'devuelto'
+                                ? 'border-orange-400 bg-orange-500/25 text-orange-100'
+                                : 'border-emerald-900 bg-[#05100c] text-emerald-200/80 hover:border-orange-400/50'
+                            }`}
+                          >
+                            Devuelto
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSelectReturnStatus(
+                                sighting.id,
+                                'pendiente_sp',
+                              )
+                            }
+                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                              chosenStatus === 'pendiente_sp'
+                                ? 'border-amber-400 bg-amber-500/25 text-amber-100'
+                                : 'border-emerald-900 bg-[#05100c] text-emerald-200/80 hover:border-amber-400/50'
+                            }`}
+                          >
+                            Pendiente sp.
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 1-click multi-select reasons */}
+                      <div className="space-y-1.5">
+                        <span className="block text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                          Motivos ({chosenCodes.length} seleccionado{chosenCodes.length === 1 ? '' : 's'})
+                        </span>
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {MOTIVOS_CURADURIA_CBLS.map((motivo) => {
+                            const selected = chosenCodes.includes(motivo.codigo);
+                            return (
+                              <button
+                                key={motivo.codigo}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() =>
+                                  handleToggleReturnReason(
+                                    sighting.id,
+                                    motivo.codigo,
+                                  )
+                                }
+                                className={`flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2 text-left transition ${
+                                  selected
+                                    ? 'border-orange-400 bg-orange-500/20 text-white'
+                                    : 'border-emerald-900/80 bg-[#05100c] text-emerald-100/85 hover:border-orange-400/45'
+                                }`}
+                              >
+                                <span className="flex w-full items-center justify-between gap-2 text-xs font-semibold">
+                                  <span
+                                    className={
+                                      selected ? 'text-orange-200' : 'text-emerald-100'
+                                    }
+                                  >
+                                    {motivo.etiquetaCorta}
+                                  </span>
+                                  <span className="font-mono text-[10px] opacity-70">
+                                    {motivo.codigo}
+                                  </span>
+                                </span>
+                                <span className="text-[11px] leading-snug text-emerald-200/80">
+                                  {motivo.descripcion}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor={`motivo-detalle-${sighting.id}`}
+                            className="block text-[11px] font-semibold uppercase tracking-wider text-emerald-300"
+                          >
+                            Nota opcional del curador
+                          </label>
+                          <textarea
+                            id={`motivo-detalle-${sighting.id}`}
+                            rows={3}
+                            maxLength={600}
+                            value={detailVal}
+                            onChange={(e) =>
+                              setReturnDetailBySighting((prev) => ({
+                                ...prev,
+                                [sighting.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Ej. Se observa reflejo sobre el dorso; favor agregar sector exacto o toma lateral si existe."
+                            className={`${inputClassName} min-h-[78px] resize-y text-xs`}
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label
+                              htmlFor={`sugerencia-recaptura-${sighting.id}`}
+                              className="block text-[11px] font-semibold uppercase tracking-wider text-amber-300"
+                            >
+                              Sugerencia de re-captura (editable)
+                            </label>
+                            {returnSuggestionManualBySighting[sighting.id] &&
+                              autoSuggestion && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReturnSuggestionManualBySighting(
+                                      (prev) => ({
+                                        ...prev,
+                                        [sighting.id]: false,
+                                      }),
+                                    );
+                                    setReturnSuggestionBySighting((prev) => ({
+                                      ...prev,
+                                      [sighting.id]: autoSuggestion,
+                                    }));
+                                  }}
+                                  className="text-[10px] font-medium text-amber-300 hover:underline"
+                                >
+                                  Restablecer automática
+                                </button>
+                              )}
+                          </div>
+                          <textarea
+                            id={`sugerencia-recaptura-${sighting.id}`}
+                            rows={3}
+                            maxLength={600}
+                            value={suggestionVal}
+                            onChange={(e) => {
+                              setReturnSuggestionManualBySighting((prev) => ({
+                                ...prev,
+                                [sighting.id]: true,
+                              }));
+                              setReturnSuggestionBySighting((prev) => ({
+                                ...prev,
+                                [sighting.id]: e.target.value,
+                              }));
+                            }}
+                            placeholder="Se autocompleta al elegir uno o varios motivos..."
+                            className={`${inputClassName} min-h-[78px] resize-y text-xs`}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/70 pt-3">
+                        <p className="text-[11px] text-emerald-300/75">
+                          Este registro permanecerá no verificado y no sumará a conteos oficiales, medallas ni rangos hasta ser confirmado.
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            tone="quiet"
+                            disabled={busy}
+                            onClick={() => setReturnPanelId(null)}
+                            className="min-h-9 text-xs"
+                          >
+                            Cancelar
+                          </Button>
+                          <Button
+                            tone="quiet"
+                            disabled={busy || chosenCodes.length === 0}
+                            onClick={() => void handleSubmitReturnAction(sighting)}
+                            className="min-h-9 border border-orange-400/75 bg-orange-500/25 text-xs font-semibold text-orange-100 hover:bg-orange-500/35 disabled:opacity-50"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5 text-orange-300" />
+                            {busy
+                              ? 'Guardando...'
+                              : chosenStatus === 'pendiente_sp'
+                                ? 'Guardar como Pendiente sp.'
+                                : 'Guardar como Devuelto'}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </Surface>
             );
           })}

@@ -12,6 +12,7 @@ import {
   ROLES_CBLS,
 } from './brigadistas';
 import { esAvistamientoExpressIncompletoCBLS } from './expressPhoto';
+import { esAvistamientoDevueltoOPendienteSp } from './curationReasons';
 
 export const DEFAULT_PROTECTION_RADIUS_KM = 1;
 
@@ -66,6 +67,7 @@ export function esAvistamientoEditablePorAutorCBLS(
   if (!sighting) return false;
   if (esAvistamientoBorradorPendiente(sighting)) return true;
   if (esAvistamientoVerificado(sighting)) return false;
+  if (esAvistamientoDevueltoOPendienteSp(sighting)) return true;
   if (sighting.synced === false) return true;
   if (esAvistamientoExpressIncompletoCBLS(sighting)) return true;
   return false;

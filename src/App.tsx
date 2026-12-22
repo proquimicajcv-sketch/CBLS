@@ -1408,6 +1408,7 @@ export default function App() {
                 brigadistas={store.brigadistas}
                 currentUser={store.userSession}
                 onValidateSighting={handleValidateSightingWithRankCheck}
+                onReturnSighting={store.returnSightingForCuration}
                 onToggleMapHighlight={(sighting, highlight) =>
                   store.toggleSightingMapHighlight(sighting.id, highlight)
                 }

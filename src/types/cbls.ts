@@ -249,6 +249,20 @@ export type TipoEvidenciaAvistamiento =
 
 export type ConfianzaSugerenciaIA = 'Alta' | 'Media' | 'Baja';
 
+export type EstadoCuraduriaAvistamiento =
+  | 'verificado'
+  | 'pendiente_sp'
+  | 'devuelto';
+
+export type MotivoCuraduriaCodigoCBLS =
+  | 'foto_borrosa'
+  | 'sin_angulos'
+  | 'sin_contexto'
+  | 'complejo_sp'
+  | 'audio_incompleto'
+  | 'bioseguridad_revision'
+  | 'otro';
+
 export interface SightingEntry {
   id: string;
   occurrenceId: string;
@@ -267,6 +281,11 @@ export interface SightingEntry {
   brigadaUsuario?: BrigadaAsignacion;
   rolObservador?: RolBrigadista;
   estadoValidacion?: EstadoValidacionAvistamiento;
+  estadoCuraduria?: EstadoCuraduriaAvistamiento;
+  motivoCuraduriaCodigo?: MotivoCuraduriaCodigoCBLS;
+  motivosCuraduriaCodigos?: MotivoCuraduriaCodigoCBLS[];
+  motivoCuraduriaDetalle?: string;
+  sugerenciaRecaptura?: string;
   validadoPor?: string;
   rolValidador?: string;
   especialidadCurador?: string;
@@ -407,6 +426,7 @@ export type ChangeLogAction =
   | 'Editó coordenadas'
   | 'Protegió ubicación'
   | 'Validó avistamiento'
+  | 'Devolvió avistamiento'
   | 'Eliminó avistamiento'
   | 'Sincronizó lote'
   | 'Importó respaldo'

@@ -222,6 +222,37 @@
         "destacadoEnMapa": { "type": "boolean" },
         "destacadoEnMapaPor": { "type": "string", "maxLength": 120 },
         "fechaDestacadoEnMapa": { "type": "string", "maxLength": 64 },
+        "estadoCuraduria": { "type": "string", "enum": ["verificado", "pendiente_sp", "devuelto"] },
+        "motivoCuraduriaCodigo": {
+          "type": "string",
+          "enum": [
+            "foto_borrosa",
+            "sin_angulos",
+            "sin_contexto",
+            "complejo_sp",
+            "audio_incompleto",
+            "bioseguridad_revision",
+            "otro"
+          ]
+        },
+        "motivosCuraduriaCodigos": {
+          "type": "array",
+          "maxItems": 7,
+          "items": {
+            "type": "string",
+            "enum": [
+              "foto_borrosa",
+              "sin_angulos",
+              "sin_contexto",
+              "complejo_sp",
+              "audio_incompleto",
+              "bioseguridad_revision",
+              "otro"
+            ]
+          }
+        },
+        "motivoCuraduriaDetalle": { "type": "string", "maxLength": 600 },
+        "sugerenciaRecaptura": { "type": "string", "maxLength": 600 },
         "synced": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 64 }
       },

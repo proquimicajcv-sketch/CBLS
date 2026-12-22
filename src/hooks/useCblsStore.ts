@@ -33,14 +33,17 @@ import {
 } from '../firebase';
 import type {
   AlertaEmergenciaCBLS,
+  AmbitoRegistroCBLS,
   BrigadaCanton,
   BrigadistaProfile,
   ChangeLogAction,
   ChangeLogEntry,
   EstadoAprobacionBrigadista,
+  EstadoCuraduriaAvistamiento,
   EstatusMigratorioCBLS,
   HoldridgeZoneId,
   LocalMediaCapture,
+  MotivoCuraduriaCodigoCBLS,
   NotificacionInternaCBLS,
   OfflineOutboxItem,
   SightingCanton,
@@ -51,6 +54,12 @@ import type {
   TipoNotificacionCBLS,
   UserSession,
 } from '../types/cbls';
+import {
+  generarSugerenciaRecapturaCBLS,
+  MOTIVOS_CURADURIA_MAP,
+  normalizarMotivosCuraduriaCodigos,
+  obtenerEtiquetaEstadoCuraduriaCBLS,
+} from '../utils/curationReasons';
 import {
   actualizarAprobacionUsuarioCBLS,
   actualizarRolUsuarioCBLS,
@@ -88,6 +97,7 @@ import { MIGRATORY_STATUS_BY_SCIENTIFIC_NAME } from '../utils/migratoryBirdsCata
 import {
   AMBITO_REGISTRO_CBLS,
   esAvistamientoOficialCBLS,
+  esUbicacionExternaCBLS,
   evaluarAlertaRangoGeograficoCBLS,
   REGION_CBLS_DEFAULT,
   resolverAmbitoRegistroCBLS,
@@ -4298,6 +4308,37 @@ export function useCblsStore() {
               : undefined),
         tipoEvidencia: nextTipoEvidencia,
         estadoValidacion: resolvedEstadoValidacion,
+        estadoCuraduria: keepAsLocalDraft
+          ? existing.estadoCuraduria
+          : revertedVerifiedToReview
+            ? undefined
+            : !wasVerified && existing.estadoCuraduria === 'devuelto'
+              ? undefined
+              : existing.estadoCuraduria,
+        motivoCuraduriaCodigo: keepAsLocalDraft
+          ? existing.motivoCuraduriaCodigo
+          : revertedVerifiedToReview ||
+              (!wasVerified && existing.estadoCuraduria === 'devuelto')
+            ? undefined
+            : existing.motivoCuraduriaCodigo,
+        motivosCuraduriaCodigos: keepAsLocalDraft
+          ? existing.motivosCuraduriaCodigos
+          : revertedVerifiedToReview ||
+              (!wasVerified && existing.estadoCuraduria === 'devuelto')
+            ? undefined
+            : existing.motivosCuraduriaCodigos,
+        motivoCuraduriaDetalle: keepAsLocalDraft
+          ? existing.motivoCuraduriaDetalle
+          : revertedVerifiedToReview ||
+              (!wasVerified && existing.estadoCuraduria === 'devuelto')
+            ? undefined
+            : existing.motivoCuraduriaDetalle,
+        sugerenciaRecaptura: keepAsLocalDraft
+          ? existing.sugerenciaRecaptura
+          : revertedVerifiedToReview ||
+              (!wasVerified && existing.estadoCuraduria === 'devuelto')
+            ? undefined
+            : existing.sugerenciaRecaptura,
         validadoPor: revertedVerifiedToReview ? undefined : existing.validadoPor,
         rolValidador: revertedVerifiedToReview ? undefined : existing.rolValidador,
         especialidadCurador: revertedVerifiedToReview
@@ -5265,6 +5306,197 @@ export function useCblsStore() {
     ],
   );
 
+  // ADMIN-only curatorial return ("devuelto" or "pendiente_sp") with actionable reasons
+  const returnSightingForCuration = useCallback(
+    async (
+      sightingId: string,
+      input: {
+        estadoCuraduria: Exclude<EstadoCuraduriaAvistamiento, 'verificado'>;
+        motivosCodigos: MotivoCuraduriaCodigoCBLS[];
+        motivoDetalle?: string;
+        sugerenciaRecaptura?: string;
+      },
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const session = userSessionRef.current;
+      if (!esAdministradorCatalogoCBLS(session)) {
+        return {
+          ok: false,
+          error:
+            'Solo el Administrador (Prof. Jorge Carvajal Vanegas) puede devolver registros o marcarlos como Pendiente sp.',
+        };
+      }
+
+      const existing = sightings.find((s) => s.id === sightingId);
+      if (!existing) {
+        return { ok: false, error: 'No se encontró el avistamiento a revisar.' };
+      }
+
+      const cleanCodes = normalizarMotivosCuraduriaCodigos(
+        input.motivosCodigos[0],
+        input.motivosCodigos,
+      );
+      if (cleanCodes.length === 0) {
+        return {
+          ok: false,
+          error: 'Selecciona al menos un motivo de curaduría antes de guardar.',
+        };
+      }
+
+      const targetEstado: Exclude<EstadoCuraduriaAvistamiento, 'verificado'> =
+        input.estadoCuraduria === 'pendiente_sp' ? 'pendiente_sp' : 'devuelto';
+      const cleanDetail = String(input.motivoDetalle || '').trim().slice(0, 600);
+      const cleanSuggestion = (
+        String(input.sugerenciaRecaptura || '').trim() ||
+        generarSugerenciaRecapturaCBLS(cleanCodes)
+      ).slice(0, 600);
+      const actorName = session?.observerName || 'Jorge C';
+      const nowIso = new Date().toISOString();
+
+      const updatedRaw: SightingEntry = {
+        ...existing,
+        // Never mark returned or pendiente_sp sightings as verified — preserves official CBLS count integrity
+        estadoValidacion: ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION,
+        estadoCuraduria: targetEstado,
+        motivoCuraduriaCodigo: cleanCodes[0],
+        motivosCuraduriaCodigos: cleanCodes,
+        motivoCuraduriaDetalle: cleanDetail || undefined,
+        sugerenciaRecaptura: cleanSuggestion || undefined,
+        requiereCuraduria: true,
+        idCertainty:
+          targetEstado === 'pendiente_sp'
+            ? 'Solo género / familia'
+            : 'Requiere revisión curatorial',
+        validadoPor: actorName.trim().slice(0, 120),
+        rolValidador: 'Administrador',
+        fechaValidacion: nowIso,
+      };
+
+      const payload = toFirestoreSightingPayload(updatedRaw);
+      const sp = species.find((s) => s.id === payload.speciesId);
+      const isOfflineNow = effectiveOffline || !navigator.onLine;
+      const localEntry: SightingEntry = {
+        ...existing,
+        ...payload,
+        estadoValidacion: ESTADOS_VALIDACION_CBLS.PENDIENTE_REVISION,
+        estadoCuraduria: targetEstado,
+        motivoCuraduriaCodigo: cleanCodes[0],
+        motivosCuraduriaCodigos: cleanCodes,
+        motivoCuraduriaDetalle: cleanDetail || undefined,
+        sugerenciaRecaptura: cleanSuggestion || undefined,
+        synced: !isOfflineNow,
+      };
+
+      await idbSaveSighting(localEntry).catch(() => undefined);
+      setSightings((prev) => {
+        const next = prev.map((item) => (item.id === sightingId ? localEntry : item));
+        latestDataRef.current = { ...latestDataRef.current, sightings: next };
+        return next;
+      });
+      setLastSavedIso(nowIso);
+      setStorageError(null);
+
+      const estadoLabel = obtenerEtiquetaEstadoCuraduriaCBLS(targetEstado);
+      const reasonsSummary = cleanCodes
+        .map((c) => MOTIVOS_CURADURIA_MAP[c].etiquetaCorta)
+        .join(', ');
+      const detailParts = [
+        `Estado: ${estadoLabel}`,
+        `Motivos: ${reasonsSummary}`,
+        cleanDetail ? `Nota: ${cleanDetail}` : '',
+      ].filter(Boolean);
+
+      const notifyAuthorOfReturn = () => {
+        const obsKey = normalizeBrigadistaKey(existing.observer);
+        const obsProfile = brigadistasRef.current.find(
+          (u) =>
+            normalizeBrigadistaKey(u.nombre) === obsKey &&
+            u.estadoAprobacion === ESTADOS_APROBACION_CBLS.APROBADO,
+        );
+        if (!obsProfile) return;
+        const commonLabel = sp?.commonName || payload.nombreComun || 'observación';
+        const notifText =
+          `Tu registro de ${commonLabel} fue marcado como "${estadoLabel}" por ${actorName}. ` +
+          `Motivo: ${reasonsSummary}.` +
+          (cleanDetail ? ` Nota: ${cleanDetail}` : '') +
+          (cleanSuggestion ? ` Sugerencia: ${cleanSuggestion}` : '') +
+          ' Ábrelo en "Mis registros / Borradores" y pulsa "Completar borrador".';
+        const updatedObs: BrigadistaProfile = {
+          ...obsProfile,
+          notificaciones: agregarNotificacionCBLS(
+            obsProfile.notificaciones,
+            notifText,
+            'validacion',
+          ),
+          actualizadoEn: nowIso,
+        };
+        void persistBrigadistaProfile(updatedObs);
+      };
+
+      if (isOfflineNow) {
+        await enqueueOutbox({
+          id: `outbox-si-ret-${localEntry.id}`,
+          kind: 'sighting_update',
+          entityId: localEntry.id,
+          payload: localEntry,
+          createdAt: nowIso,
+          retries: 0,
+        });
+        await appendCloudChangeLog(
+          'Devolvió avistamiento',
+          sp ? `${sp.commonName} (${sp.catalogCode})` : 'Avistamiento CBLS',
+          detailParts.join(' · '),
+          actorName,
+        );
+        notifyAuthorOfReturn();
+        setStatusMessage(
+          `Dictamen "${estadoLabel}" guardado offline (${sp?.commonName || 'avistamiento'}). Se sincronizará al volver la señal.`,
+        );
+        return { ok: true };
+      }
+
+      try {
+        await setDoc(doc(db, 'sightings', payload.id), payload);
+        await idbRemoveOutboxItem(`outbox-si-ret-${localEntry.id}`).catch(() => undefined);
+        const remainingOutbox = await idbGetAllOutboxItems().catch(() => outboxRef.current);
+        outboxRef.current = remainingOutbox;
+        setOutboxItems(remainingOutbox);
+        await appendCloudChangeLog(
+          'Devolvió avistamiento',
+          sp ? `${sp.commonName} (${sp.catalogCode})` : 'Avistamiento CBLS',
+          detailParts.join(' · '),
+          actorName,
+        );
+        notifyAuthorOfReturn();
+        setStatusMessage(
+          `Registro marcado como "${estadoLabel}" (${sp?.commonName || 'avistamiento'}). El autor verá el motivo y podrá completar su borrador.`,
+        );
+        return { ok: true };
+      } catch (err) {
+        const formatted = formatFirebaseSyncError(err);
+        await enqueueOutbox({
+          id: `outbox-si-ret-${localEntry.id}`,
+          kind: 'sighting_update',
+          entityId: localEntry.id,
+          payload: localEntry,
+          createdAt: nowIso,
+          retries: 0,
+        });
+        notifyAuthorOfReturn();
+        setStatusMessage(
+          `Dictamen "${estadoLabel}" guardado localmente y encolado para reintento (${formatted.code}).`,
+        );
+        return { ok: true };
+      }
+    },
+    [
+      sightings,
+      species,
+      effectiveOffline,
+      enqueueOutbox,
+      appendCloudChangeLog,
+    ],
+  );
+
   // Edit coordinates (and optional ~1 km location protection for Admin/ErikS/Curators)
   const updateSightingCoordinates = useCallback(
     async (
@@ -5275,7 +5507,9 @@ export function useCblsStore() {
         elevationM: number;
         holdridgeZone?: HoldridgeZoneId;
         locality?: string;
-        canton?: SightingCanton;
+        canton?: SightingCanton | null;
+        ambitoRegistro?: AmbitoRegistroCBLS;
+        sitioExterno?: string | null;
         ocultarUbicacion?: boolean;
         radioProteccionKm?: number;
       },
@@ -5325,7 +5559,42 @@ export function useCblsStore() {
         typeof input.locality === 'string' && input.locality.trim()
           ? input.locality.trim().slice(0, 240)
           : existing.locality;
-      const resolvedCanton = input.canton ?? existing.canton;
+      const existingAmbito = resolverAmbitoRegistroCBLS(existing);
+      const existingWasExternal =
+        existingAmbito === AMBITO_REGISTRO_CBLS.EXTERNO;
+      const detectedExternal = esUbicacionExternaCBLS({
+        ambitoRegistro: existingWasExternal
+          ? AMBITO_REGISTRO_CBLS.EXTERNO
+          : input.ambitoRegistro ?? existingAmbito,
+        enCbls: existingWasExternal ? false : existing.enCbls,
+        latitude: cleanLat,
+        longitude: cleanLng,
+        locality: resolvedLocality,
+        sitioExterno:
+          input.sitioExterno !== undefined
+            ? input.sitioExterno
+            : existing.sitioExterno,
+        corredorNombre: existing.corredorNombre,
+      }).esExterno;
+      const nextIsExternal =
+        existingWasExternal ||
+        input.ambitoRegistro === AMBITO_REGISTRO_CBLS.EXTERNO ||
+        input.canton === null ||
+        detectedExternal;
+      // NUNCA reasignar ambitoRegistro de "externo" a "cbls" al editar coordenadas o altitud
+      const resolvedAmbito: AmbitoRegistroCBLS = nextIsExternal
+        ? AMBITO_REGISTRO_CBLS.EXTERNO
+        : existingAmbito;
+      const resolvedEnCbls = resolvedAmbito === AMBITO_REGISTRO_CBLS.CBLS;
+      // Si está fuera del CBLS, jamás guardar ni conservar un cantón de Los Santos (ej. "Dota")
+      const resolvedCanton: SightingCanton | undefined = nextIsExternal
+        ? undefined
+        : (input.canton ?? existing.canton);
+      const resolvedSitioExterno: string | undefined = nextIsExternal
+        ? input.sitioExterno !== undefined
+          ? input.sitioExterno?.trim().slice(0, 240) || undefined
+          : existing.sitioExterno
+        : existing.sitioExterno;
       const actorName = session?.observerName || 'Brigadista CBLS';
       const nowIso = new Date().toISOString();
 
@@ -5369,6 +5638,9 @@ export function useCblsStore() {
         holdridgeZone: resolvedZone,
         locality: resolvedLocality,
         canton: resolvedCanton,
+        ambitoRegistro: resolvedAmbito,
+        enCbls: resolvedEnCbls,
+        sitioExterno: resolvedSitioExterno,
         coordenadasEditadasPor: coordsChanged
           ? actorName.slice(0, 120)
           : existing.coordenadasEditadasPor,
@@ -5511,13 +5783,17 @@ export function useCblsStore() {
       if (!existing) {
         return { ok: false, error: 'No se encontró el avistamiento.' };
       }
+      const existingIsExternal =
+        resolverAmbitoRegistroCBLS(existing) === AMBITO_REGISTRO_CBLS.EXTERNO;
       return updateSightingCoordinates(sightingId, {
         latitude: existing.latitude,
         longitude: existing.longitude,
         elevationM: existing.elevationM,
         holdridgeZone: existing.holdridgeZone,
         locality: existing.locality,
-        canton: existing.canton,
+        canton: existingIsExternal ? null : existing.canton,
+        ambitoRegistro: resolverAmbitoRegistroCBLS(existing),
+        sitioExterno: existing.sitioExterno,
         ocultarUbicacion: ocultar,
         radioProteccionKm,
       });
@@ -5895,6 +6171,7 @@ export function useCblsStore() {
     updateBrigadistaProfile,
     deleteBrigadista,
     validateSighting,
+    returnSightingForCuration,
     updateSightingCoordinates,
     toggleSightingLocationPrivacy,
     toggleSightingMapHighlight,

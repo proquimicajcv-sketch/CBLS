@@ -62,6 +62,8 @@ import {
   obtenerEtiquetaBorradorCBLS,
   obtenerNombreAvistamientoCBLS,
 } from '../utils/expressPhoto';
+import { esAvistamientoDevueltoOPendienteSp } from '../utils/curationReasons';
+import { CurationReturnBanner } from './CurationReturnBanner';
 import {
   coincideFiltroTipoEvidenciaCBLS,
   esEvidenciaIndirectaCBLS,
@@ -1398,11 +1400,14 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                     const canAdminDeleteObs =
                       !isCommunityMode &&
                       puedeEliminarAvistamientosCBLS(currentUser);
+                    const isReturnedOrPendingSp =
+                      esAvistamientoDevueltoOPendienteSp(obs);
                     return (
                       <div
                         key={obs.id}
-                        className="flex w-full items-start justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-foreground/5"
+                        className="flex w-full flex-col gap-2.5 px-5 py-3.5 transition-colors hover:bg-foreground/5"
                       >
+                        <div className="flex w-full items-start justify-between gap-3">
                         <button
                           type="button"
                           onClick={() => sp && onOpenSpeciesDetail(sp.id)}
@@ -1651,11 +1656,13 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                                 }`}
                               >
                                 <Edit3 className="h-3 w-3" />
-                                {isLocalDraft
-                                  ? 'Revisar y enviar'
-                                  : isDraftEntry
-                                    ? 'Completar'
-                                    : 'Editar'}
+                                {isReturnedOrPendingSp
+                                  ? 'Completar borrador'
+                                  : isLocalDraft
+                                    ? 'Revisar y enviar'
+                                    : isDraftEntry
+                                      ? 'Completar'
+                                      : 'Editar'}
                               </button>
                             )}
                             {(canDiscardOwnDraft || canAdminDeleteObs) && (
@@ -1675,6 +1682,14 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                             )}
                           </div>
                         </div>
+                        </div>
+                        {isReturnedOrPendingSp && (
+                          <CurationReturnBanner
+                            sighting={obs}
+                            canComplete={canEditSighting}
+                            onCompleteDraft={onEditSighting}
+                          />
+                        )}
                       </div>
                     );
                   })}

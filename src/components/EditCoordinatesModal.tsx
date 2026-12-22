@@ -2,9 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
+  AlertTriangle,
   Compass,
   Crosshair,
   EyeOff,
+  Globe2,
   MapPin,
   Minus,
   Plus,
@@ -12,12 +14,18 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AmbitoRegistroCBLS,
   HoldridgeZoneId,
   SightingCanton,
   SightingEntry,
   SpeciesRecord,
   UserSession,
 } from '../types/cbls';
+import {
+  AMBITO_REGISTRO_CBLS,
+  esUbicacionExternaCBLS,
+  resolverAmbitoRegistroCBLS,
+} from '../utils/biogeographicRegion';
 import {
   estimateCblsElevationFromCoords,
   HOLDRIDGE_ZONES,
@@ -51,7 +59,9 @@ interface EditCoordinatesModalProps {
       elevationM: number;
       holdridgeZone: HoldridgeZoneId;
       locality: string;
-      canton?: SightingCanton;
+      canton?: SightingCanton | null;
+      ambitoRegistro?: AmbitoRegistroCBLS;
+      sitioExterno?: string | null;
       ocultarUbicacion?: boolean;
       radioProteccionKm?: number;
     },
@@ -89,7 +99,8 @@ export const EditCoordinatesModal: React.FC<EditCoordinatesModalProps> = ({
   const [lngInput, setLngInput] = useState<string>('');
   const [elevationInput, setElevationInput] = useState<string>('');
   const [holdridgeZone, setHoldridgeZone] = useState<HoldridgeZoneId>('bp-MB');
-  const [canton, setCanton] = useState<SightingCanton>('Tarrazú');
+  const [canton, setCanton] = useState<SightingCanton | ''>('');
+  const [sitioExterno, setSitioExterno] = useState<string>('');
   const [locality, setLocality] = useState<string>('');
   const [ocultarUbicacion, setOcultarUbicacion] = useState<boolean>(false);
   const [fetchingElev, setFetchingElev] = useState<boolean>(false);
@@ -111,11 +122,25 @@ export const EditCoordinatesModal: React.FC<EditCoordinatesModalProps> = ({
     const cleanAlt = normalizarAltitudCBLS(sighting.elevationM);
     setElevationInput(cleanAlt !== null ? String(cleanAlt) : '');
     setHoldridgeZone(sighting.holdridgeZone || 'bp-MB');
+    const initialLocality = sighting.locality || '';
+    const initialSitioExterno = sighting.sitioExterno || '';
+    const initialExternal = esUbicacionExternaCBLS({
+      ambitoRegistro: resolverAmbitoRegistroCBLS(sighting),
+      enCbls: sighting.enCbls,
+      latitude: sighting.latitude,
+      longitude: sighting.longitude,
+      locality: initialLocality,
+      sitioExterno: initialSitioExterno,
+      corredorNombre: sighting.corredorNombre,
+    }).esExterno;
     setCanton(
-      sighting.canton ||
-        inferirCantonPorCoordsCBLS(sighting.latitude, sighting.longitude),
+      initialExternal
+        ? ''
+        : sighting.canton ||
+            inferirCantonPorCoordsCBLS(sighting.latitude, sighting.longitude),
     );
-    setLocality(sighting.locality || '');
+    setSitioExterno(initialSitioExterno);
+    setLocality(initialLocality);
     setOcultarUbicacion(sighting.ubicacionOculta === true);
     setGpsStatus(null);
     setErrorMsg(null);
@@ -142,14 +167,31 @@ export const EditCoordinatesModal: React.FC<EditCoordinatesModalProps> = ({
     const cleanLng = Number(rawLng.toFixed(6));
     setLatInput(cleanLat.toFixed(6));
     setLngInput(cleanLng.toFixed(6));
-    setCanton(inferirCantonPorCoordsCBLS(cleanLat, cleanLng));
+    const isExternalAtNewPoint = sighting
+      ? esUbicacionExternaCBLS({
+          ambitoRegistro: resolverAmbitoRegistroCBLS(sighting),
+          enCbls: sighting.enCbls,
+          latitude: cleanLat,
+          longitude: cleanLng,
+          locality,
+          sitioExterno,
+          corredorNombre: sighting.corredorNombre,
+        }).esExterno
+      : false;
+    setCanton(
+      isExternalAtNewPoint ? '' : inferirCantonPorCoordsCBLS(cleanLat, cleanLng),
+    );
     setErrorMsg(null);
 
     const parsedGpsAlt = normalizarAltitudCBLS(gpsAlt);
     if (parsedGpsAlt !== null) {
       setElevationInput(String(parsedGpsAlt));
       setHoldridgeZone(estimarHoldridgeIdPorAltitudCBLS(parsedGpsAlt));
-      setGpsStatus(`${sourceNote} · ${parsedGpsAlt} m s.n.m.`);
+      setGpsStatus(
+        `${sourceNote} · ${parsedGpsAlt} m s.n.m.${
+          isExternalAtNewPoint ? ' · Zona externa (fuera del CBLS)' : ''
+        }`,
+      );
       return;
     }
 
@@ -279,6 +321,26 @@ export const EditCoordinatesModal: React.FC<EditCoordinatesModalProps> = ({
   const puntoMapa = getPuntoMapaActualCBLS();
   const hasMapPoint = puntoMapa.lat !== null && puntoMapa.lng !== null;
 
+  const parsedLatForScope = Number(latInput);
+  const parsedLngForScope = Number(lngInput);
+  const ambitoOriginal = resolverAmbitoRegistroCBLS(sighting);
+  const evaluacionExterna = esUbicacionExternaCBLS({
+    ambitoRegistro: ambitoOriginal,
+    enCbls: sighting.enCbls,
+    latitude: Number.isFinite(parsedLatForScope)
+      ? parsedLatForScope
+      : sighting.latitude,
+    longitude: Number.isFinite(parsedLngForScope)
+      ? parsedLngForScope
+      : sighting.longitude,
+    locality,
+    sitioExterno,
+    corredorNombre: sighting.corredorNombre,
+  });
+  const mostrarSelectorCantonCBLS = !evaluacionExterna.esExterno;
+  const movedFromCblsToExternal =
+    ambitoOriginal === AMBITO_REGISTRO_CBLS.CBLS && evaluacionExterna.esExterno;
+
   const handleUseGps = () => {
     if (!('geolocation' in navigator)) {
       setGpsStatus('GPS no disponible en este navegador.');
@@ -346,13 +408,35 @@ export const EditCoordinatesModal: React.FC<EditCoordinatesModalProps> = ({
 
     setSaving(true);
     setErrorMsg(null);
+    const cleanLat = Number(lat.toFixed(6));
+    const cleanLng = Number(lng.toFixed(6));
+    const cleanLocality = locality.trim() || sighting.locality;
+    const cleanSitioExterno = sitioExterno.trim();
+    const isExternalOnSave = esUbicacionExternaCBLS({
+      ambitoRegistro: ambitoOriginal,
+      enCbls: sighting.enCbls,
+      latitude: cleanLat,
+      longitude: cleanLng,
+      locality: cleanLocality,
+      sitioExterno: cleanSitioExterno,
+      corredorNombre: sighting.corredorNombre,
+    }).esExterno;
+
     const res = await onSave(sighting.id, {
-      latitude: Number(lat.toFixed(6)),
-      longitude: Number(lng.toFixed(6)),
+      latitude: cleanLat,
+      longitude: cleanLng,
       elevationM: cleanAlt,
       holdridgeZone,
-      locality: locality.trim() || sighting.locality,
-      canton,
+      locality: cleanLocality,
+      canton: isExternalOnSave
+        ? null
+        : canton || inferirCantonPorCoordsCBLS(cleanLat, cleanLng),
+      ambitoRegistro: isExternalOnSave
+        ? AMBITO_REGISTRO_CBLS.EXTERNO
+        : ambitoOriginal,
+      ...(isExternalOnSave
+        ? { sitioExterno: cleanSitioExterno || null }
+        : {}),
       ...(canManagePrivacy
         ? {
             ocultarUbicacion,
@@ -531,6 +615,31 @@ export const EditCoordinatesModal: React.FC<EditCoordinatesModalProps> = ({
             </Field>
           </div>
 
+          {evaluacionExterna.esExterno && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-400/50 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-100"
+            >
+              {movedFromCblsToExternal ? (
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              ) : (
+                <Globe2 className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              )}
+              <div className="space-y-0.5 leading-snug">
+                <p className="font-semibold text-amber-200">
+                  {movedFromCblsToExternal
+                    ? 'Ubicación detectada fuera del CBLS (zona externa)'
+                    : 'Registro fuera del CBLS (ámbito externo)'}
+                </p>
+                <p className="text-[11px] text-amber-100/85">
+                  {movedFromCblsToExternal
+                    ? 'El punto o localidad corresponde a una zona fuera de Los Santos (ej. Tapantí / zona externa). Se ocultó el selector de cantón del CBLS y al guardar se respetará el ámbito externo sin asignar cantón de Los Santos.'
+                    : 'No se aplica ni se guarda ningún cantón de Los Santos (Tarrazú, Dota o León Cortés Castro). El registro conservará su ámbito externo al guardar las coordenadas.'}
+                </p>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
             <Field label="Zona de Vida Holdridge" htmlFor="edit-coord-zone">
               <select
@@ -549,20 +658,44 @@ export const EditCoordinatesModal: React.FC<EditCoordinatesModalProps> = ({
               </select>
             </Field>
 
-            <Field label="Cantón" htmlFor="edit-coord-canton">
-              <select
-                id="edit-coord-canton"
-                value={canton}
-                onChange={(e) => setCanton(e.target.value as SightingCanton)}
-                className={inputClassName}
+            {mostrarSelectorCantonCBLS ? (
+              <Field label="Cantón (CBLS)" htmlFor="edit-coord-canton">
+                <select
+                  id="edit-coord-canton"
+                  value={canton || inferirCantonPorCoordsCBLS(
+                    Number.isFinite(parsedLatForScope)
+                      ? parsedLatForScope
+                      : sighting.latitude,
+                    Number.isFinite(parsedLngForScope)
+                      ? parsedLngForScope
+                      : sighting.longitude,
+                  )}
+                  onChange={(e) => setCanton(e.target.value as SightingCanton)}
+                  className={inputClassName}
+                >
+                  {CANTON_OPTIONS.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : (
+              <Field
+                label="Sector / Área protegida externa (opcional)"
+                htmlFor="edit-coord-external-sector"
               >
-                {CANTON_OPTIONS.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </Field>
+                <input
+                  id="edit-coord-external-sector"
+                  type="text"
+                  maxLength={240}
+                  value={sitioExterno}
+                  onChange={(e) => setSitioExterno(e.target.value)}
+                  placeholder="Fuera del CBLS (ej. PN Tapantí)"
+                  className={inputClassName}
+                />
+              </Field>
+            )}
 
             <Field label="Localidad / Sector" htmlFor="edit-coord-locality">
               <input
@@ -571,7 +704,11 @@ export const EditCoordinatesModal: React.FC<EditCoordinatesModalProps> = ({
                 maxLength={240}
                 value={locality}
                 onChange={(e) => setLocality(e.target.value)}
-                placeholder="Ej. San Gerardo de Dota"
+                placeholder={
+                  mostrarSelectorCantonCBLS
+                    ? 'Ej. San Gerardo de Dota'
+                    : 'Ej. Parque Nacional Tapantí · Sendero Oropéndolas'
+                }
                 className={inputClassName}
               />
             </Field>
