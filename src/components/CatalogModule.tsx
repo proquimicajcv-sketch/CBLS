@@ -382,6 +382,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   const [dimorphismUploadError, setDimorphismUploadError] = useState<
     string | null
   >(null);
+  const [isSavingSpecies, setIsSavingSpecies] = useState<boolean>(false);
 
   useEffect(() => {
     setActiveDimorphismSlide(0);
@@ -1030,25 +1031,31 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       setModalOpen(true);
     } else if (pendingAdminAction === 'save') {
       const clean = buildCleanSpeciesRecord();
-      Promise.resolve(onSaveSpecies(clean, pin)).then((ok) => {
-        if (ok !== false) {
-          onSelectSpecies(clean.id);
-          if (shouldReturnToCollection) {
-            handleCloseModal();
-            onSaveComplete?.(clean, vistaOrigenEdicion ?? 'coleccion');
-          } else {
-            setMode('view');
-            setModalOpen(true);
-            onSaveComplete?.(clean, vistaOrigenEdicion ?? 'fichas');
+      setIsSavingSpecies(true);
+      Promise.resolve(onSaveSpecies(clean, pin))
+        .then((ok) => {
+          if (ok !== false) {
+            onSelectSpecies(clean.id);
+            if (shouldReturnToCollection) {
+              handleCloseModal();
+              onSaveComplete?.(clean, vistaOrigenEdicion ?? 'coleccion');
+            } else {
+              setMode('view');
+              setModalOpen(true);
+              onSaveComplete?.(clean, vistaOrigenEdicion ?? 'fichas');
+            }
           }
-        }
-      });
+        })
+        .finally(() => {
+          setIsSavingSpecies(false);
+        });
     }
     setPendingAdminAction(null);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingSpecies) return;
     if (!draft.scientificName.trim() || !draft.commonName.trim()) return;
     if (!currentUser) {
       showCatalogAccessBlockedNotice();
@@ -1063,21 +1070,26 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     }
 
     const clean = buildCleanSpeciesRecord();
-    Promise.resolve(onSaveSpecies(clean, verifiedAdminPin ?? undefined)).then((ok) => {
-      if (ok !== false) {
-        setCatalogAccessNotice(null);
-        onSelectSpecies(clean.id);
-        if (shouldReturnToCollection) {
-          handleCloseModal();
-          onSaveComplete?.(clean, vistaOrigenEdicion ?? 'coleccion');
+    setIsSavingSpecies(true);
+    Promise.resolve(onSaveSpecies(clean, verifiedAdminPin ?? undefined))
+      .then((ok) => {
+        if (ok !== false) {
+          setCatalogAccessNotice(null);
+          onSelectSpecies(clean.id);
+          if (shouldReturnToCollection) {
+            handleCloseModal();
+            onSaveComplete?.(clean, vistaOrigenEdicion ?? 'coleccion');
+          } else {
+            setMode('view');
+            onSaveComplete?.(clean, vistaOrigenEdicion ?? 'fichas');
+          }
         } else {
-          setMode('view');
-          onSaveComplete?.(clean, vistaOrigenEdicion ?? 'fichas');
+          showCatalogAccessBlockedNotice();
         }
-      } else {
-        showCatalogAccessBlockedNotice();
-      }
-    });
+      })
+      .finally(() => {
+        setIsSavingSpecies(false);
+      });
   };
 
   return (
@@ -3299,7 +3311,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     >
                       <input
                         id="sp-audio-url"
-                        type="url"
+                        type="text"
+                        inputMode="url"
                         placeholder={draftSchema.macroOrExtraUrlPlaceholder}
                         value={draft.bioacoustics.audioUrl || ''}
                         onChange={(e) =>
@@ -3321,7 +3334,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                   >
                     <input
                       id="sp-video-url"
-                      type="url"
+                      type="text"
+                      inputMode="url"
                       placeholder="https://ejemplo.com/registro_campo.mp4"
                       value={draft.videoUrl || ''}
                       onChange={(e) =>
@@ -3846,8 +3860,14 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                 >
                   Cancelar
                 </Button>
-                <Button tone="primary" type="submit">
-                  Guardar ficha en catálogo CBLS
+                <Button
+                  tone="primary"
+                  type="submit"
+                  disabled={isSavingSpecies || uploadingDimorphismSex !== null}
+                >
+                  {isSavingSpecies
+                    ? 'Guardando ficha...'
+                    : 'Guardar ficha en catálogo CBLS'}
                 </Button>
               </div>
             </form>

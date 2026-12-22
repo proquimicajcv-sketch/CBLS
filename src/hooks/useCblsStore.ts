@@ -3559,7 +3559,7 @@ export function useCblsStore() {
           createdAt: nowIso,
           retries: 0,
         });
-        await appendCloudChangeLog(
+        void appendCloudChangeLog(
           exists ? 'Editó especie' : 'Creó especie',
           `${localRecord.commonName} (${localRecord.catalogCode})`,
           'Guardado offline en IndexedDB',
@@ -3571,41 +3571,60 @@ export function useCblsStore() {
         return true;
       }
 
-      try {
-        await setDoc(doc(db, 'species', cleanPayload.id), cleanPayload);
-        localStorage.setItem(CLOUD_MIGRATED_KEY, '1');
-        setStorageError(null);
+      setStorageError(null);
+      setStatusMessage(
+        `Cambios guardados en la ficha: ${cleanPayload.commonName}. Sincronizando en segundo plano…`,
+      );
 
-        await appendCloudChangeLog(
-          exists ? 'Editó especie' : 'Creó especie',
-          `${cleanPayload.commonName} (${cleanPayload.catalogCode})`,
-          'Especie de muestra en colección',
-        );
+      // Sincronización no bloqueante con Firestore (con tiempo límite y respaldo automático en cola offline)
+      // para evitar que el botón "Guardar" quede congelado cuando la red o la cuota de Firebase demoran.
+      void (async () => {
+        try {
+          await Promise.race([
+            setDoc(doc(db, 'species', cleanPayload.id), cleanPayload),
+            new Promise<never>((_resolve, reject) => {
+              setTimeout(() => reject(new Error('species-sync-timeout')), 5000);
+            }),
+          ]);
+          localStorage.setItem(CLOUD_MIGRATED_KEY, '1');
+          setStorageError(null);
 
-        setStatusMessage(
-          `Especie de muestra guardada y sincronizada en tiempo real con todos los dispositivos: ${cleanPayload.commonName}`,
-        );
-        return true;
-      } catch (err) {
-        console.warn('Guardando especie en cola offline tras fallo de red:', err);
-        await enqueueOutbox({
-          id: `outbox-sp-${localRecord.id}`,
-          kind: 'species_upsert',
-          entityId: localRecord.id,
-          payload: { ...localRecord, synced: false },
-          createdAt: nowIso,
-          retries: 0,
-        });
-        await appendCloudChangeLog(
-          exists ? 'Editó especie' : 'Creó especie',
-          `${localRecord.commonName} (${localRecord.catalogCode})`,
-          'En cola de sincronización local',
-        );
-        setStatusMessage(
-          `Sin enlace estable: ${localRecord.commonName} quedó resguardada localmente y se subirá automáticamente al reconectar.`,
-        );
-        return true;
-      }
+          await appendCloudChangeLog(
+            exists ? 'Editó especie' : 'Creó especie',
+            `${cleanPayload.commonName} (${cleanPayload.catalogCode})`,
+            'Especie de muestra en colección',
+          );
+
+          setStatusMessage(
+            `Especie de muestra guardada y sincronizada en tiempo real con todos los dispositivos: ${cleanPayload.commonName}`,
+          );
+        } catch (err) {
+          console.warn('Guardando especie en cola offline tras fallo o demora de red:', err);
+          const pendingRecord: SpeciesRecord = { ...localRecord, synced: false };
+          await idbSaveSpecies(pendingRecord).catch(() => undefined);
+          setSpecies((prev) =>
+            prev.map((s) => (s.id === pendingRecord.id ? pendingRecord : s)),
+          );
+          await enqueueOutbox({
+            id: `outbox-sp-${localRecord.id}`,
+            kind: 'species_upsert',
+            entityId: localRecord.id,
+            payload: pendingRecord,
+            createdAt: nowIso,
+            retries: 0,
+          });
+          await appendCloudChangeLog(
+            exists ? 'Editó especie' : 'Creó especie',
+            `${localRecord.commonName} (${localRecord.catalogCode})`,
+            'En cola de sincronización local',
+          );
+          setStatusMessage(
+            `Sin enlace estable con Firebase: ${localRecord.commonName} quedó guardada localmente y se subirá automáticamente al reconectar.`,
+          );
+        }
+      })();
+
+      return true;
     },
     [species, userSession, effectiveOffline, enqueueOutbox, appendCloudChangeLog],
   );
