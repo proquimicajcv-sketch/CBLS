@@ -3616,6 +3616,34 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
     fotoLicencia: 'CC BY-NC',
     fotoFuenteUrl: 'https://www.inaturalist.org/observations/48524339',
   },
+  {
+    num: 662,
+    scientificName: 'Spartocera gigantea',
+    commonName: 'Chinche gigante de bosque / Chinche coreido gigante',
+    taxon: 'Insectos',
+    orderFamily: 'Hemiptera · Coreidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://i.pinimg.com/736x/88/09/e6/8809e61fc87b26dd9e53f9fd4d3cc700.jpg',
+    altitudinalRange: '0–2 000 m s. n. m.',
+    habitat:
+      'Bordes de bosque húmedo, claros soleados, vegetación secundaria, matorrales y cafetales con sombra (Bordes / CBLS).',
+    description:
+      'Chinche coreido neotropical robusto y aplanado de gran tamaño (18–26 mm), con cuerpo ancho en tono castaño oscuro, pardo rojizo o anaranjado ocre, pronoto trapezoidal prominente, escutelo triangular, márgenes abdominales (conexivo) expandidos y antenas largas oscuras de cuatro segmentos.',
+    ethologyBehavior:
+      'Predominantemente diurna y fitófaga; se posa sobre tallos, brotes y hojas de plantas arbustivas y solanáceas silvestres para succionar savia con su aparato bucal picador-chupador.',
+    reproductionNotes:
+      'La hembra deposita grupos ordenados de huevos operculados sobre tallos y hojas hospederas; las ninfas atraviesan cinco estadios gregarios antes de mudar a adultos alados.',
+    safetyCurationNotes:
+      'TOTALMENTE INOFENSIVA PARA HUMANOS (ambitoRegistro: "cbls" · Bordes / CBLS). Es fitófaga (NO es chinche besucona/vector de Chagas; se distingue por su cuerpo ancho y cabeza pequeña). Al sentirse amenazada libera secreciones defensivas de olor fuerte desde sus glándulas metatorácicas; fotografiar a distancia segura sin manipular.',
+    bioacousticsNotes: 'Sin vocalización; vuelo corto con zumbido grave.',
+    featuredNote:
+      'Llamativo chinche gigante fitófago de bordes de bosque húmedo; totalmente inofensivo y fácil de reconocer por su cuerpo ancho y pronoto robusto.',
+    references: REF_INSECT,
+  },
 ];
 
 export const NATIONAL_SPECIES_CBLS_CATALOG: SpeciesRecord[] =
