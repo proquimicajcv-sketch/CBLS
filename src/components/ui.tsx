@@ -195,6 +195,7 @@ export const ImageLightbox = ({
   activeSlideIndex,
   onActiveSlideIndexChange,
   sexualDifferences,
+  sexualDifferencesTitle = 'Diferencias físicas (♂ / ♀)',
   quoteTema = null,
   onDownload,
   downloadLabel = 'Descargar foto',
@@ -214,6 +215,7 @@ export const ImageLightbox = ({
   activeSlideIndex?: number;
   onActiveSlideIndexChange?: (index: number) => void;
   sexualDifferences?: string;
+  sexualDifferencesTitle?: string;
   quoteTema?: TemaFraseCBLS | null;
   onDownload?: () => void;
   downloadLabel?: string;
@@ -694,9 +696,9 @@ export const ImageLightbox = ({
           className="shrink-0 px-3 pb-2 sm:px-6"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="max-h-28 overflow-y-auto rounded-lg border border-orange-400/35 bg-[#081711]/95 px-3.5 py-2.5 shadow-sm">
+          <div className="max-h-32 overflow-y-auto rounded-lg border border-orange-400/35 bg-[#081711]/95 px-3.5 py-2.5 shadow-sm">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-orange-300">
-              Diferencias físicas (♂ / ♀)
+              {sexualDifferencesTitle}
             </p>
             <p className="mt-1 text-xs leading-relaxed text-emerald-50/95">
               {sexualDifferences.trim()}
@@ -806,6 +808,7 @@ export const SpecimenImage = ({
   activeSlideIndex,
   onActiveSlideIndexChange,
   sexualDifferences,
+  sexualDifferencesTitle,
   slideBadgePosition = 'top-left',
   fit = 'contain',
   zoomable = true,
@@ -827,6 +830,7 @@ export const SpecimenImage = ({
   activeSlideIndex?: number;
   onActiveSlideIndexChange?: (index: number) => void;
   sexualDifferences?: string;
+  sexualDifferencesTitle?: string;
   slideBadgePosition?: 'top-left' | 'top-right';
   fit?: 'contain' | 'cover';
   zoomable?: boolean;
@@ -1089,6 +1093,7 @@ export const SpecimenImage = ({
           activeSlideIndex={hasCarousel ? resolvedSlideIndex : undefined}
           onActiveSlideIndexChange={hasCarousel ? handleSelectSlide : undefined}
           sexualDifferences={sexualDifferences}
+          sexualDifferencesTitle={sexualDifferencesTitle}
           onDownload={onDownload}
           downloadLabel={downloadLabel}
           onClose={() => setLightboxOpen(false)}

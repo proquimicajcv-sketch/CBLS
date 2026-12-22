@@ -94,7 +94,10 @@ import {
   verificarPinAutorizadoEspeciesCBLS,
 } from '../utils/brigadistas';
 import { MIGRATORY_STATUS_BY_SCIENTIFIC_NAME } from '../utils/migratoryBirdsCatalog';
-import { computeSexualDimorphismPatch } from '../utils/sexualDimorphismCatalog';
+import {
+  computeMelanismPatch,
+  computeSexualDimorphismPatch,
+} from '../utils/sexualDimorphismCatalog';
 import {
   AMBITO_REGISTRO_CBLS,
   esAvistamientoOficialCBLS,
@@ -519,6 +522,13 @@ function normalizeSpeciesPhotoRecord(sp: SpeciesRecord): SpeciesRecord {
       ...dimorphismPatch,
     };
   }
+  const melanismPatch = computeMelanismPatch(next);
+  if (Object.keys(melanismPatch).length > 0) {
+    next = {
+      ...next,
+      ...melanismPatch,
+    };
+  }
   return next;
 }
 
@@ -568,7 +578,13 @@ function mergePendingSpecies(
     if (item.kind === 'species_upsert') {
       const sp = item.payload as SpeciesRecord;
       if (sp && sp.id && !deletedIds.has(sp.id)) {
-        byId.set(sp.id, { ...sp, synced: false });
+        const existingCloud = byId.get(sp.id);
+        const cloudUpdatedAt = existingCloud?.updatedAt || '';
+        const pendingUpdatedAt = sp.updatedAt || item.createdAt || '';
+        // If another device already pushed a strictly newer version to Firestore, never revert it with a stale outbox item
+        if (!existingCloud || pendingUpdatedAt >= cloudUpdatedAt) {
+          byId.set(sp.id, { ...sp, synced: false });
+        }
       }
     }
   }
@@ -799,6 +815,8 @@ export function useCblsStore() {
 
   const offlineAutonomousRef = useRef(offlineAutonomousMode);
   offlineAutonomousRef.current = offlineAutonomousMode;
+  const cloudConnectedRef = useRef(cloudConnected);
+  cloudConnectedRef.current = cloudConnected;
 
   const syncInFlightRef = useRef<Promise<SyncDiagnosticSummary> | null>(null);
   const lastServerCatalogSyncRef = useRef<number>(0);
@@ -1017,7 +1035,13 @@ export function useCblsStore() {
   // so Admin deletions propagate permanently across all participants' devices and never resurrect.
   const runCloudCatalogMaintenance = useCallback(
     async (rawCloudSpecies: SpeciesRecord[]) => {
-      if (catalogMaintenanceRanRef.current || !navigator.onLine || offlineAutonomousRef.current) {
+      // Only ADMIN devices execute cloud metadata backfills so field phones never multiply Firestore writes on mount.
+      if (
+        catalogMaintenanceRanRef.current ||
+        !navigator.onLine ||
+        offlineAutonomousRef.current ||
+        !userSessionRef.current?.isAdmin
+      ) {
         return;
       }
       catalogMaintenanceRanRef.current = true;
@@ -1042,7 +1066,7 @@ export function useCblsStore() {
           }
         }
 
-        // 2. Backfill `estatusMigratorio`, `regionBiogeografica`, tracks, sounds, credits & sexual dimorphism on pre-existing species without altering prior fields
+        // 2. Backfill `estatusMigratorio`, `regionBiogeografica`, tracks, sounds, credits, sexual dimorphism & melanism on pre-existing species without altering prior fields
         const toBackfill: Array<{
           id: string;
           patch: Record<string, string | boolean>;
@@ -1074,6 +1098,10 @@ export function useCblsStore() {
           const dimorphismPatch = computeSexualDimorphismPatch(sp);
           if (Object.keys(dimorphismPatch).length > 0) {
             Object.assign(patch, dimorphismPatch);
+          }
+          const melanismPatch = computeMelanismPatch(sp);
+          if (Object.keys(melanismPatch).length > 0) {
+            Object.assign(patch, melanismPatch);
           }
           if (Object.keys(patch).length > 0) {
             toBackfill.push({ id: sp.id, patch });
@@ -1290,6 +1318,7 @@ export function useCblsStore() {
                 await setDoc(doc(db, 'species', cleanSp.id), cleanSp);
                 await idbSaveSpecies({ ...cleanSp, synced: true });
                 await idbRemoveOutboxItem(item.id);
+                outboxRef.current = outboxRef.current.filter((o) => o.id !== item.id);
                 syncedRecords += 1;
               } else if (item.kind === 'sighting_create' || item.kind === 'sighting_update') {
                 const rawSi = item.payload as SightingEntry;
@@ -1406,11 +1435,13 @@ export function useCblsStore() {
                 }
                 await idbSaveSighting({ ...cleanSi, synced: true });
                 await idbRemoveOutboxItem(item.id);
+                outboxRef.current = outboxRef.current.filter((o) => o.id !== item.id);
                 syncedRecords += 1;
               } else if (item.kind === 'sighting_delete') {
                 const target = item.payload as { sightingId: string };
                 await deleteDoc(doc(db, 'sightings', target.sightingId));
                 await idbRemoveOutboxItem(item.id);
+                outboxRef.current = outboxRef.current.filter((o) => o.id !== item.id);
                 syncedRecords += 1;
               } else if (item.kind === 'species_delete') {
                 const target = item.payload as {
@@ -1486,6 +1517,7 @@ export function useCblsStore() {
                 await setDoc(brRef, cleanBr);
                 await idbSaveBrigadista(cleanBr);
                 await idbRemoveOutboxItem(item.id);
+                outboxRef.current = outboxRef.current.filter((o) => o.id !== item.id);
                 syncedRecords += 1;
               }
             } catch (err) {
@@ -1737,17 +1769,31 @@ export function useCblsStore() {
   // Real-time Firestore subscriptions + automatic reconnection sync listeners
   useEffect(() => {
     let disposed = false;
-    const flushAndRefresh = (forceRefresh: boolean) => {
+    const flushAndRefresh = (forceServerSnapshot: boolean) => {
       if (!navigator.onLine || offlineAutonomousRef.current) return;
-      void syncOfflineOutboxToFirebase({ silentIfEmpty: true }).finally(() => {
-        if (navigator.onLine && !offlineAutonomousRef.current) {
-          void refreshCatalogFromServer(forceRefresh);
+      void enableNetwork(db).catch(() => undefined);
+      const needsOutboxFlush = outboxRef.current.length > 0;
+      const flushPromise = needsOutboxFlush
+        ? syncOfflineOutboxToFirebase({ silentIfEmpty: true })
+        : Promise.resolve();
+      void flushPromise.finally(() => {
+        // Real-time onSnapshot listeners already stream live updates with minimal reads;
+        // only fall back to a server collection fetch when explicitly forced (offline recovery)
+        // or when the live stream is not yet connected from server.
+        if (
+          navigator.onLine &&
+          !offlineAutonomousRef.current &&
+          (forceServerSnapshot || !cloudConnectedRef.current)
+        ) {
+          void refreshCatalogFromServer(forceServerSnapshot);
         }
       });
     };
 
     void reloadFromIdb().then(() => {
-      flushAndRefresh(true);
+      if (outboxRef.current.length > 0 && navigator.onLine && !offlineAutonomousRef.current) {
+        void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
+      }
     });
 
     const onOnline = () => {
@@ -1765,7 +1811,7 @@ export function useCblsStore() {
     };
 
     const onPageShow = () => {
-      flushAndRefresh(true);
+      flushAndRefresh(!cloudConnectedRef.current);
     };
 
     const onFocus = () => {
@@ -1782,7 +1828,7 @@ export function useCblsStore() {
       ) {
         void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
       }
-    }, 20_000);
+    }, 15_000);
 
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
@@ -1838,6 +1884,7 @@ export function useCblsStore() {
       let currentUnsub: (() => void) | null = null;
       let attempts = 0;
       let isDetached = false;
+      let lastPermanentErrorAt = 0;
 
       const clearCurrent = () => {
         if (currentUnsub) {
@@ -1867,6 +1914,7 @@ export function useCblsStore() {
               formatted.message.includes('Quota exceeded');
 
             if (isQuotaOrPerm || attempts >= 4) {
+              lastPermanentErrorAt = Date.now();
               options?.onPermanentError?.(error);
               return;
             }
@@ -1881,6 +1929,7 @@ export function useCblsStore() {
           },
           () => {
             attempts = 0;
+            lastPermanentErrorAt = 0;
           },
         );
         currentUnsub = unsub;
@@ -1890,7 +1939,11 @@ export function useCblsStore() {
       connect();
       reconnectHooks.push(() => {
         if (isDetached && !disposed && !offlineAutonomousRef.current) {
+          if (lastPermanentErrorAt > 0 && Date.now() - lastPermanentErrorAt < 45_000) {
+            return;
+          }
           attempts = 0;
+          void enableNetwork(db).catch(() => undefined);
           connect();
         }
       });
@@ -1902,6 +1955,8 @@ export function useCblsStore() {
       }
     };
     window.addEventListener('online', onReconnectListeners);
+    window.addEventListener('pageshow', onReconnectListeners);
+    window.addEventListener('focus', onReconnectListeners);
     document.addEventListener('visibilitychange', onReconnectListeners);
 
     subscribeResilient(
@@ -2206,6 +2261,8 @@ export function useCblsStore() {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('online', onReconnectListeners);
+      window.removeEventListener('pageshow', onReconnectListeners);
+      window.removeEventListener('focus', onReconnectListeners);
       document.removeEventListener('visibilitychange', onReconnectListeners);
       activeUnsubs.forEach((u) => {
         try {
@@ -3446,6 +3503,18 @@ export function useCblsStore() {
         typeof restRecord.diferenciasSexuales === 'string'
           ? restRecord.diferenciasSexuales.trim()
           : '';
+      const incomingFotoMelanismoUrl =
+        typeof restRecord.fotoMelanismoUrl === 'string'
+          ? restRecord.fotoMelanismoUrl.trim()
+          : '';
+      const incomingFotoMelanismoCredito =
+        typeof restRecord.fotoMelanismoCredito === 'string'
+          ? restRecord.fotoMelanismoCredito.trim()
+          : '';
+      const incomingNotaMelanismo =
+        typeof restRecord.notaMelanismo === 'string'
+          ? restRecord.notaMelanismo.trim()
+          : '';
       const incomingHuellaUrl =
         typeof restRecord.huellaUrl === 'string' ? restRecord.huellaUrl.trim() : '';
       const incomingSonidoUrl =
@@ -3466,6 +3535,18 @@ export function useCblsStore() {
       const preservedDiferenciasSexuales =
         incomingDiferenciasSexuales ||
         existingSpecies?.diferenciasSexuales?.trim() ||
+        undefined;
+      const preservedFotoMelanismoUrl =
+        incomingFotoMelanismoUrl ||
+        existingSpecies?.fotoMelanismoUrl?.trim() ||
+        undefined;
+      const preservedFotoMelanismoCredito =
+        incomingFotoMelanismoCredito ||
+        existingSpecies?.fotoMelanismoCredito?.trim() ||
+        undefined;
+      const preservedNotaMelanismo =
+        incomingNotaMelanismo ||
+        existingSpecies?.notaMelanismo?.trim() ||
         undefined;
       const preservedPhotoUrl =
         incomingPhotoUrl || existingSpecies?.photoUrl?.trim() || '';
@@ -3491,6 +3572,13 @@ export function useCblsStore() {
           fotoHembraUrl: preservedFotoHembraUrl,
           fotoHembraCredito: preservedFotoHembraCredito,
           diferenciasSexuales: preservedDiferenciasSexuales,
+          tieneMelanismo:
+            typeof restRecord.tieneMelanismo === 'boolean'
+              ? restRecord.tieneMelanismo
+              : existingSpecies?.tieneMelanismo ?? false,
+          fotoMelanismoUrl: preservedFotoMelanismoUrl,
+          fotoMelanismoCredito: preservedFotoMelanismoCredito,
+          notaMelanismo: preservedNotaMelanismo,
           isSample: true,
           creatorName: restRecord.creatorName || actorAutorizado,
           updatedAt: nowIso,
@@ -3549,6 +3637,13 @@ export function useCblsStore() {
       ) {
         void refrescarFotoEspecieCacheCBLS(localRecord.fotoHembraUrl);
       }
+      if (
+        localRecord.fotoMelanismoUrl &&
+        !localRecord.fotoMelanismoUrl.startsWith('data:') &&
+        localRecord.fotoMelanismoUrl !== (existingSpecies?.fotoMelanismoUrl || '').trim()
+      ) {
+        void refrescarFotoEspecieCacheCBLS(localRecord.fotoMelanismoUrl);
+      }
 
       if (isOfflineNow) {
         await enqueueOutbox({
@@ -3576,16 +3671,26 @@ export function useCblsStore() {
         `Cambios guardados en la ficha: ${cleanPayload.commonName}. Sincronizando en segundo plano…`,
       );
 
-      // Sincronización no bloqueante con Firestore (con tiempo límite y respaldo automático en cola offline)
-      // para evitar que el botón "Guardar" quede congelado cuando la red o la cuota de Firebase demoran.
+      // Sincronización no bloqueante con Firestore (con tiempo límite amplio y respaldo automático en cola offline)
+      // para que el botón "Guardar" responda al instante y los cambios se propaguen en tiempo real a todos los dispositivos.
       void (async () => {
         try {
+          await enableNetwork(db).catch(() => undefined);
           await Promise.race([
             setDoc(doc(db, 'species', cleanPayload.id), cleanPayload),
             new Promise<never>((_resolve, reject) => {
-              setTimeout(() => reject(new Error('species-sync-timeout')), 5000);
+              setTimeout(() => reject(new Error('species-sync-timeout')), 15_000);
             }),
           ]);
+          const outboxKey = `outbox-sp-${cleanPayload.id}`;
+          await idbRemoveOutboxItem(outboxKey).catch(() => undefined);
+          outboxRef.current = outboxRef.current.filter((o) => o.id !== outboxKey);
+          setOutboxItems([...outboxRef.current]);
+          const syncedRecord: SpeciesRecord = { ...cleanPayload, synced: true };
+          await idbSaveSpecies(syncedRecord).catch(() => undefined);
+          setSpecies((prev) =>
+            prev.map((s) => (s.id === syncedRecord.id ? syncedRecord : s)),
+          );
           localStorage.setItem(CLOUD_MIGRATED_KEY, '1');
           setStorageError(null);
 

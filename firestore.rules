@@ -109,6 +109,10 @@ service cloud.firestore {
           'fotoHembraUrl',
           'fotoHembraCredito',
           'diferenciasSexuales',
+          'tieneMelanismo',
+          'fotoMelanismoUrl',
+          'fotoMelanismoCredito',
+          'notaMelanismo',
           'updatedAt',
           'synced',
           'creatorName'
@@ -150,6 +154,10 @@ service cloud.firestore {
         && (!('fotoHembraUrl' in data) || (data.fotoHembraUrl is string && data.fotoHembraUrl.size() <= 380000))
         && (!('fotoHembraCredito' in data) || (data.fotoHembraCredito is string && data.fotoHembraCredito.size() <= 300))
         && (!('diferenciasSexuales' in data) || (data.diferenciasSexuales is string && data.diferenciasSexuales.size() <= 1500))
+        && (!('tieneMelanismo' in data) || data.tieneMelanismo is bool)
+        && (!('fotoMelanismoUrl' in data) || (data.fotoMelanismoUrl is string && data.fotoMelanismoUrl.size() <= 380000))
+        && (!('fotoMelanismoCredito' in data) || (data.fotoMelanismoCredito is string && data.fotoMelanismoCredito.size() <= 300))
+        && (!('notaMelanismo' in data) || (data.notaMelanismo is string && data.notaMelanismo.size() <= 1500))
         && data.updatedAt is string && data.updatedAt.size() <= 64
         && data.synced is bool
         && (!('creatorName' in data) || (data.creatorName is string && data.creatorName.size() <= 120));
@@ -457,6 +465,16 @@ service cloud.firestore {
           'fotoCredito',
           'fotoLicencia',
           'fotoFuenteUrl',
+          'dimorfismoSexual',
+          'fotoMachoUrl',
+          'fotoMachoCredito',
+          'fotoHembraUrl',
+          'fotoHembraCredito',
+          'diferenciasSexuales',
+          'tieneMelanismo',
+          'fotoMelanismoUrl',
+          'fotoMelanismoCredito',
+          'notaMelanismo',
           'updatedAt',
           'synced',
           'creatorName'

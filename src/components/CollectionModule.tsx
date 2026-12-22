@@ -64,6 +64,7 @@ import {
   obtenerEtiquetaEstatusMigratorioCBLS,
 } from '../utils/migratoryStatus';
 import { resolverFotoUrlEspecieCBLS } from '../utils/platformCore';
+import { buildSpeciesPhotoGallery } from '../utils/sexualDimorphismCatalog';
 import {
   contarCreditosPendientesCBLS,
   PendingCreditsAdminModal,
@@ -72,7 +73,6 @@ import {
   Button,
   inputClassName,
   SpecimenImage,
-  type SpecimenSlide,
   Surface,
 } from './ui';
 
@@ -844,30 +844,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
               ? getHoldridgeZoneInfo(stats.latestSighting.holdridgeZone)
               : null;
 
-            const fallbackPhotoUrl = (sp.photoUrl || '').trim();
-            const machoUrl = (sp.fotoMachoUrl || '').trim() || fallbackPhotoUrl;
-            const hembraUrl = (sp.fotoHembraUrl || '').trim() || fallbackPhotoUrl;
-            const dimorphismSlides: SpecimenSlide[] | undefined =
-              sp.dimorfismoSexual && machoUrl && hembraUrl
-                ? [
-                    {
-                      label: 'Macho',
-                      src: machoUrl,
-                      credit: sp.fotoMachoCredito?.trim() || sp.fotoCredito,
-                      license: sp.fotoLicencia,
-                      sourceUrl: sp.fotoFuenteUrl,
-                      alt: `${sp.commonName} (Macho)`,
-                    },
-                    {
-                      label: 'Hembra',
-                      src: hembraUrl,
-                      credit: sp.fotoHembraCredito?.trim() || sp.fotoCredito,
-                      license: sp.fotoLicencia,
-                      sourceUrl: sp.fotoFuenteUrl,
-                      alt: `${sp.commonName} (Hembra)`,
-                    },
-                  ]
-                : undefined;
+            const photoGallery = buildSpeciesPhotoGallery(sp);
 
             return (
               <Surface
@@ -886,11 +863,10 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                       photoCredit={sp.fotoCredito}
                       photoLicense={sp.fotoLicencia}
                       photoSourceUrl={sp.fotoFuenteUrl}
-                      slides={dimorphismSlides}
+                      slides={photoGallery.slides}
                       slideBadgePosition="top-right"
-                      sexualDifferences={
-                        sp.dimorfismoSexual ? sp.diferenciasSexuales : undefined
-                      }
+                      sexualDifferences={photoGallery.noteBody}
+                      sexualDifferencesTitle={photoGallery.noteTitle}
                       className="h-full w-full"
                     />
                     <span className="pointer-events-none absolute left-2.5 top-2.5 z-[3] rounded-full border border-primary/35 bg-[#04110B]/90 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">

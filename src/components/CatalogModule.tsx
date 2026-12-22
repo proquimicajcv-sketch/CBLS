@@ -107,6 +107,7 @@ import {
 } from '../utils/fieldGuide';
 import { idbGetMediaCapture } from '../utils/indexedDb';
 import { resolverFotoUrlEspecieCBLS } from '../utils/platformCore';
+import { buildSpeciesPhotoGallery } from '../utils/sexualDimorphismCatalog';
 import {
   obtenerCoordenadasVisiblesCBLS,
   puedeEditarAvistamientoCBLS,
@@ -240,6 +241,10 @@ function createEmptySpeciesDraft(
     fotoHembraUrl: '',
     fotoHembraCredito: '',
     diferenciasSexuales: '',
+    tieneMelanismo: false,
+    fotoMelanismoUrl: '',
+    fotoMelanismoCredito: '',
+    notaMelanismo: '',
     updatedAt: new Date().toISOString(),
     synced: false,
     creatorName: user?.observerName,
@@ -311,6 +316,10 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     fotoHembraUrl: sp.fotoHembraUrl || '',
     fotoHembraCredito: sp.fotoHembraCredito || '',
     diferenciasSexuales: sp.diferenciasSexuales || '',
+    tieneMelanismo: Boolean(sp.tieneMelanismo),
+    fotoMelanismoUrl: sp.fotoMelanismoUrl || '',
+    fotoMelanismoCredito: sp.fotoMelanismoCredito || '',
+    notaMelanismo: sp.notaMelanismo || '',
     bioacoustics: {
       ...sp.bioacoustics,
       notes: isBlankOrDefaultBioNote(sp.bioacoustics.notes)
@@ -377,7 +386,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   const [easySummaryOpen, setEasySummaryOpen] = useState<boolean>(false);
   const [activeDimorphismSlide, setActiveDimorphismSlide] = useState<number>(0);
   const [uploadingDimorphismSex, setUploadingDimorphismSex] = useState<
-    'macho' | 'hembra' | null
+    'macho' | 'hembra' | 'melanismo' | null
   >(null);
   const [dimorphismUploadError, setDimorphismUploadError] = useState<
     string | null
@@ -388,33 +397,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     setActiveDimorphismSlide(0);
   }, [activeSpecies?.id]);
 
-  const activeDimorphismSlides = useMemo<SpecimenSlide[] | undefined>(() => {
-    if (!activeSpecies?.dimorfismoSexual) return undefined;
-    const fallbackUrl = (activeSpecies.photoUrl || '').trim();
-    const machoUrl = (activeSpecies.fotoMachoUrl || '').trim() || fallbackUrl;
-    const hembraUrl = (activeSpecies.fotoHembraUrl || '').trim() || fallbackUrl;
-    if (!machoUrl || !hembraUrl) return undefined;
-    return [
-      {
-        label: 'Macho',
-        src: machoUrl,
-        credit:
-          activeSpecies.fotoMachoCredito?.trim() || activeSpecies.fotoCredito,
-        license: activeSpecies.fotoLicencia,
-        sourceUrl: activeSpecies.fotoFuenteUrl,
-        alt: `${activeSpecies.commonName} (Macho) — ${activeSpecies.photoTag}`,
-      },
-      {
-        label: 'Hembra',
-        src: hembraUrl,
-        credit:
-          activeSpecies.fotoHembraCredito?.trim() || activeSpecies.fotoCredito,
-        license: activeSpecies.fotoLicencia,
-        sourceUrl: activeSpecies.fotoFuenteUrl,
-        alt: `${activeSpecies.commonName} (Hembra) — ${activeSpecies.photoTag}`,
-      },
-    ];
-  }, [activeSpecies]);
+  const activePhotoGallery = useMemo(
+    () => buildSpeciesPhotoGallery(activeSpecies, { includePhotoTagInAlt: true }),
+    [activeSpecies],
+  );
+  const activeDimorphismSlides = activePhotoGallery.slides;
 
   const activeDimorphismSlideItem = activeDimorphismSlides
     ? activeDimorphismSlides[
@@ -425,7 +412,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     : null;
 
   const handleDimorphismFileUpload = useCallback(
-    async (sex: 'macho' | 'hembra', file?: File | null) => {
+    async (sex: 'macho' | 'hembra' | 'melanismo', file?: File | null) => {
       if (!file) return;
       setDimorphismUploadError(null);
       setUploadingDimorphismSex(sex);
@@ -437,15 +424,23 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
           MAX_FOTO_DIMORFISMO_CHARS,
         );
         if (!compressed) {
+          const slotLabel =
+            sex === 'macho'
+              ? 'Macho'
+              : sex === 'hembra'
+                ? 'Hembra'
+                : 'Melánico';
           setDimorphismUploadError(
-            `No se pudo optimizar la foto de ${sex === 'macho' ? 'Macho' : 'Hembra'}. Usa una imagen JPG/PNG/WebP válida.`,
+            `No se pudo optimizar la foto (${slotLabel}). Usa una imagen JPG/PNG/WebP válida.`,
           );
           return;
         }
         setDraft((prev) =>
           sex === 'macho'
             ? { ...prev, fotoMachoUrl: compressed }
-            : { ...prev, fotoHembraUrl: compressed },
+            : sex === 'hembra'
+              ? { ...prev, fotoHembraUrl: compressed }
+              : { ...prev, fotoMelanismoUrl: compressed },
         );
       } catch {
         setDimorphismUploadError(
@@ -929,6 +924,19 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       draft.diferenciasSexuales?.trim() ||
       (mode === 'edit' ? existingSpecies?.diferenciasSexuales?.trim() : '') ||
       undefined;
+    const hasMelanism = Boolean(draft.tieneMelanismo);
+    const preservedFotoMelanismoUrl =
+      draft.fotoMelanismoUrl?.trim() ||
+      (mode === 'edit' ? existingSpecies?.fotoMelanismoUrl?.trim() : '') ||
+      undefined;
+    const preservedFotoMelanismoCredito =
+      draft.fotoMelanismoCredito?.trim() ||
+      (mode === 'edit' ? existingSpecies?.fotoMelanismoCredito?.trim() : '') ||
+      undefined;
+    const preservedNotaMelanismo =
+      draft.notaMelanismo?.trim() ||
+      (mode === 'edit' ? existingSpecies?.notaMelanismo?.trim() : '') ||
+      undefined;
 
     const trimmedPhotoUrl =
       typeof draft.photoUrl === 'string' ? draft.photoUrl.trim() : '';
@@ -965,6 +973,10 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       fotoHembraUrl: preservedFotoHembraUrl,
       fotoHembraCredito: preservedFotoHembraCredito,
       diferenciasSexuales: preservedDiferenciasSexuales,
+      tieneMelanismo: hasMelanism,
+      fotoMelanismoUrl: preservedFotoMelanismoUrl,
+      fotoMelanismoCredito: preservedFotoMelanismoCredito,
+      notaMelanismo: preservedNotaMelanismo,
       isSample: true,
       latitude: undefined,
       longitude: undefined,
@@ -1632,11 +1644,8 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     slides={activeDimorphismSlides}
                     activeSlideIndex={activeDimorphismSlide}
                     onActiveSlideIndexChange={setActiveDimorphismSlide}
-                    sexualDifferences={
-                      activeSpecies.dimorfismoSexual
-                        ? activeSpecies.diferenciasSexuales
-                        : undefined
-                    }
+                    sexualDifferences={activePhotoGallery.noteBody}
+                    sexualDifferencesTitle={activePhotoGallery.noteTitle}
                     className="h-full w-full"
                   />
                   <div className="pointer-events-none absolute bottom-3 left-3 z-[3] rounded bg-background/90 px-2.5 py-1 font-mono text-xs text-foreground">
@@ -1650,17 +1659,16 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                   license={activeSpecies.fotoLicencia}
                   sourceUrl={activeSpecies.fotoFuenteUrl}
                 />
-                {activeSpecies.dimorfismoSexual &&
-                  activeSpecies.diferenciasSexuales?.trim() && (
-                    <div className="border-t border-orange-500/30 bg-[#071610] px-4 py-3">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-orange-300">
-                        Diferencias físicas (♂ / ♀)
-                      </p>
-                      <p className="mt-1 text-xs leading-relaxed text-emerald-50/90">
-                        {activeSpecies.diferenciasSexuales.trim()}
-                      </p>
-                    </div>
-                  )}
+                {activePhotoGallery.noteBody && activePhotoGallery.noteTitle && (
+                  <div className="border-t border-orange-500/30 bg-[#071610] px-4 py-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-orange-300">
+                      {activePhotoGallery.noteTitle}
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-emerald-50/90">
+                      {activePhotoGallery.noteBody}
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-col justify-between space-y-4 p-5 md:col-span-6">
@@ -3279,6 +3287,127 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                       <p className="text-[11px] text-muted">
                         La fotografía principal previa ({draft.photoUrl ? 'conservada como respaldo' : 'respaldo automático'}) no se sobrescribe al guardar sin llenar algún campo.
                       </p>
+                    </div>
+                  )}
+
+                  {isAdmin && (
+                    <div className="space-y-3 rounded-lg border border-border bg-background/60 p-3.5">
+                      <label className="flex cursor-pointer items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(draft.tieneMelanismo)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setDraft((p) => ({
+                              ...p,
+                              tieneMelanismo: checked,
+                            }));
+                          }}
+                          className="mt-0.5 h-4 w-4 rounded border-border bg-input accent-orange-400"
+                        />
+                        <div>
+                          <span className="text-xs font-semibold text-foreground">
+                            Condición de melanismo (variación cromática)
+                          </span>
+                          <p className="text-[11px] text-muted">
+                            {draft.tieneMelanismo
+                              ? 'Activo: muestra la fotografía del morfo melánico junto al pelaje típico (sin marcarlo como dimorfismo sexual) y su explicación científica.'
+                              : 'Activa esta opción para especies que presentan morfo melánico (ej. jaguar / pantera negra).'}
+                          </p>
+                        </div>
+                      </label>
+
+                      {draft.tieneMelanismo && (
+                        <div className="space-y-3 border-t border-border/70 pt-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-orange-300">
+                              Fotografía fase melánica
+                            </span>
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-control border border-border bg-input px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-orange-400/60 hover:text-orange-200">
+                              <Upload className="h-3.5 w-3.5 text-orange-400" />
+                              <span>
+                                {uploadingDimorphismSex === 'melanismo'
+                                  ? 'Optimizando…'
+                                  : 'Subir archivo'}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                disabled={uploadingDimorphismSex !== null}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  void handleDimorphismFileUpload('melanismo', file);
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <Field
+                              label="URL o archivo local (fotoMelanismoUrl)"
+                              hint="Enlace directo o imagen optimizada offline"
+                              htmlFor="sp-foto-melanismo-url"
+                            >
+                              <input
+                                id="sp-foto-melanismo-url"
+                                type="text"
+                                inputMode="url"
+                                placeholder="https://... o sube un archivo"
+                                value={draft.fotoMelanismoUrl || ''}
+                                onChange={(e) =>
+                                  setDraft((p) => ({
+                                    ...p,
+                                    fotoMelanismoUrl: e.target.value,
+                                  }))
+                                }
+                                className={inputClassName}
+                              />
+                            </Field>
+
+                            <Field
+                              label="Crédito fase melánica (fotoMelanismoCredito)"
+                              hint="Opcional · ej. Foto: Nombre del autor"
+                              htmlFor="sp-foto-melanismo-credito"
+                            >
+                              <input
+                                id="sp-foto-melanismo-credito"
+                                type="text"
+                                placeholder="Ej. Foto: Brigada CBLS"
+                                value={draft.fotoMelanismoCredito || ''}
+                                onChange={(e) =>
+                                  setDraft((p) => ({
+                                    ...p,
+                                    fotoMelanismoCredito: e.target.value,
+                                  }))
+                                }
+                                className={inputClassName}
+                              />
+                            </Field>
+                          </div>
+
+                          <Field
+                            label="Explicación de la condición de melanismo"
+                            hint="Se muestra debajo de las fotografías en la ficha y en el visor ampliado"
+                            htmlFor="sp-nota-melanismo"
+                          >
+                            <textarea
+                              id="sp-nota-melanismo"
+                              rows={3}
+                              placeholder="Explica qué es el melanismo y cómo se manifiesta en esta especie..."
+                              value={draft.notaMelanismo || ''}
+                              onChange={(e) =>
+                                setDraft((p) => ({
+                                  ...p,
+                                  notaMelanismo: e.target.value,
+                                }))
+                              }
+                              className={textareaClassName}
+                            />
+                          </Field>
+                        </div>
+                      )}
                     </div>
                   )}
 

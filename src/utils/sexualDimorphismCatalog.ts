@@ -684,13 +684,6 @@ export const SEXUAL_DIMORPHISM_DEFAULTS: Record<
     diferenciasSexuales:
       '♂ Macho: hasta 25–30% más pesado, cabeza más ancha y caninos notablemente más largos y robustos. ♀ Hembra: menor tamaño corporal y frente blanca con mechón frontal más marcado.',
   },
-  'panthera onca': {
-    grupo: 'Mamíferos',
-    taxon: 'Mamíferos',
-    scientificName: 'Panthera onca',
-    diferenciasSexuales:
-      '♂ Macho: 15–25% más grande y pesado, con cabeza visiblemente más ancha, cuello musculoso y huellas ligeramente mayores. ♀ Hembra: complexión más estilizada y cráneo más estrecho.',
-  },
   'puma concolor': {
     grupo: 'Mamíferos',
     taxon: 'Mamíferos',
@@ -1461,3 +1454,207 @@ export function getSexualDimorphismCatalogCounts(): Record<
   }
   return counts;
 }
+
+export interface MelanismDefaultEntry {
+  scientificName: string;
+  fotoMelanismoUrl: string;
+  fotoMelanismoCredito?: string;
+  notaMelanismo: string;
+  /** Texto previo de dimorfismo que se limpia automáticamente si fue asignado antes */
+  legacyDimorphismText?: string;
+}
+
+export const MELANISM_SPECIES_DEFAULTS: Record<string, MelanismDefaultEntry> = {
+  'panthera onca': {
+    scientificName: 'Panthera onca',
+    fotoMelanismoUrl:
+      'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTTnRhHVYi1CE1uWg5HpxrFsW-HY-WlqwUmIwFv9IMF9tSsYWxhPqq3Rzrv&s=10',
+    notaMelanismo:
+      'El melanismo es una condición genética natural —no corresponde a otra especie ni a dimorfismo sexual— causada por una mutación dominante en el gen MC1R que produce un exceso de pigmento oscuro (melanina) en la piel y el pelaje. En el jaguar (Panthera onca), estos individuos, conocidos popularmente como «panteras negras», conservan bajo el pelaje oscuro el mismo patrón de rosetas (visible con luz directa o en ángulo), se presentan tanto en machos como en hembras y conviven y se reproducen normalmente con jaguares de pelaje manchado típico. En bosques húmedos y nubosos densos puede brindar ventaja de camuflaje en sotobosque sombrío y actividad nocturna.',
+    legacyDimorphismText:
+      '♂ Macho: 15–25% más grande y pesado, con cabeza visiblemente más ancha, cuello musculoso y huellas ligeramente mayores. ♀ Hembra: complexión más estilizada y cráneo más estrecho.',
+  },
+};
+
+export function findMelanismDefault(
+  scientificName?: string | null,
+): MelanismDefaultEntry | null {
+  const key = normalizeSexualDimorphismKey(scientificName);
+  if (!key) return null;
+  return MELANISM_SPECIES_DEFAULTS[key] ?? null;
+}
+
+/**
+ * Calcula un parche no destructivo para especies con variación cromática por melanismo
+ * (por ejemplo, Panthera onca):
+ * - Asegura que NO se muestre como dimorfismo sexual cuando el registro aún conservaba el ajuste previo.
+ * - Nunca sobrescribe `id`, `photoUrl`, `huellaUrl`, `sonidoUrl` ni ediciones personalizadas del ADMIN.
+ */
+export function computeMelanismPatch(
+  sp: SpeciesRecord,
+): Partial<
+  Pick<
+    SpeciesRecord,
+    | 'dimorfismoSexual'
+    | 'diferenciasSexuales'
+    | 'tieneMelanismo'
+    | 'fotoMelanismoUrl'
+    | 'fotoMelanismoCredito'
+    | 'notaMelanismo'
+  >
+> {
+  const entry = findMelanismDefault(sp.scientificName);
+  if (!entry) return {};
+
+  const patch: Partial<
+    Pick<
+      SpeciesRecord,
+      | 'dimorfismoSexual'
+      | 'diferenciasSexuales'
+      | 'tieneMelanismo'
+      | 'fotoMelanismoUrl'
+      | 'fotoMelanismoCredito'
+      | 'notaMelanismo'
+    >
+  > = {};
+
+  if (sp.dimorfismoSexual === true) {
+    patch.dimorfismoSexual = false;
+  }
+  if (
+    entry.legacyDimorphismText &&
+    sp.diferenciasSexuales?.trim() === entry.legacyDimorphismText
+  ) {
+    patch.diferenciasSexuales = '';
+  }
+
+  // Si el ADMIN desactivó explícitamente el melanismo, respetar su decisión.
+  if (sp.tieneMelanismo === false) {
+    return patch;
+  }
+
+  if (sp.tieneMelanismo !== true) {
+    patch.tieneMelanismo = true;
+  }
+  if (!sp.fotoMelanismoUrl?.trim() && entry.fotoMelanismoUrl) {
+    patch.fotoMelanismoUrl = entry.fotoMelanismoUrl;
+  }
+  if (!sp.fotoMelanismoCredito?.trim() && entry.fotoMelanismoCredito) {
+    patch.fotoMelanismoCredito = entry.fotoMelanismoCredito;
+  }
+  if (!sp.notaMelanismo?.trim() && entry.notaMelanismo) {
+    patch.notaMelanismo = entry.notaMelanismo;
+  }
+
+  return patch;
+}
+
+export interface SpeciesPhotoSlideItem {
+  label: string;
+  src: string;
+  credit?: string;
+  license?: string;
+  sourceUrl?: string;
+  alt?: string;
+}
+
+export interface SpeciesPhotoGalleryConfig {
+  slides?: SpeciesPhotoSlideItem[];
+  noteTitle?: string;
+  noteBody?: string;
+  variantKind: 'dimorfismo' | 'melanismo' | 'none';
+}
+
+/**
+ * Construye las vistas del carrusel fotográfico (Macho/Hembra para dimorfismo sexual,
+ * o Pelaje típico / Melánico para variación cromática como el jaguar) y la nota explicativa
+ * correspondiente para mostrar debajo de las fotos en Colección, Ficha y Visor ampliado.
+ */
+export function buildSpeciesPhotoGallery(
+  sp: SpeciesRecord | null | undefined,
+  options?: { includePhotoTagInAlt?: boolean },
+): SpeciesPhotoGalleryConfig {
+  if (!sp) {
+    return { variantKind: 'none' };
+  }
+
+  const altSuffix =
+    options?.includePhotoTagInAlt && sp.photoTag ? ` — ${sp.photoTag}` : '';
+  const fallbackPhotoUrl = (sp.photoUrl || '').trim();
+
+  if (sp.dimorfismoSexual) {
+    const machoUrl = (sp.fotoMachoUrl || '').trim() || fallbackPhotoUrl;
+    const hembraUrl = (sp.fotoHembraUrl || '').trim() || fallbackPhotoUrl;
+    const slides: SpeciesPhotoSlideItem[] = [];
+    if (machoUrl && hembraUrl) {
+      slides.push(
+        {
+          label: 'Macho',
+          src: machoUrl,
+          credit: sp.fotoMachoCredito?.trim() || sp.fotoCredito,
+          license: sp.fotoLicencia,
+          sourceUrl: sp.fotoFuenteUrl,
+          alt: `${sp.commonName} (Macho)${altSuffix}`,
+        },
+        {
+          label: 'Hembra',
+          src: hembraUrl,
+          credit: sp.fotoHembraCredito?.trim() || sp.fotoCredito,
+          license: sp.fotoLicencia,
+          sourceUrl: sp.fotoFuenteUrl,
+          alt: `${sp.commonName} (Hembra)${altSuffix}`,
+        },
+      );
+      if (sp.tieneMelanismo && sp.fotoMelanismoUrl?.trim()) {
+        slides.push({
+          label: 'Melánico',
+          src: sp.fotoMelanismoUrl.trim(),
+          credit: sp.fotoMelanismoCredito?.trim() || sp.fotoCredito,
+          license: sp.fotoLicencia,
+          sourceUrl: sp.fotoFuenteUrl,
+          alt: `${sp.commonName} (Melánico)${altSuffix}`,
+        });
+      }
+    }
+    return {
+      slides: slides.length >= 2 ? slides : undefined,
+      noteTitle: 'Diferencias físicas (♂ / ♀)',
+      noteBody: sp.diferenciasSexuales?.trim() || undefined,
+      variantKind: 'dimorfismo',
+    };
+  }
+
+  if (sp.tieneMelanismo) {
+    const melanismoUrl = (sp.fotoMelanismoUrl || '').trim();
+    const slides: SpeciesPhotoSlideItem[] =
+      fallbackPhotoUrl && melanismoUrl
+        ? [
+            {
+              label: 'Pelaje típico',
+              src: fallbackPhotoUrl,
+              credit: sp.fotoCredito,
+              license: sp.fotoLicencia,
+              sourceUrl: sp.fotoFuenteUrl,
+              alt: `${sp.commonName} (Pelaje típico)${altSuffix}`,
+            },
+            {
+              label: 'Melánico',
+              src: melanismoUrl,
+              credit: sp.fotoMelanismoCredito?.trim() || sp.fotoCredito,
+              license: sp.fotoLicencia,
+              sourceUrl: sp.fotoFuenteUrl,
+              alt: `${sp.commonName} (Melánico)${altSuffix}`,
+            },
+          ]
+        : [];
+    return {
+      slides: slides.length >= 2 ? slides : undefined,
+      noteTitle: 'Condición de melanismo',
+      noteBody: sp.notaMelanismo?.trim() || undefined,
+      variantKind: 'melanismo',
+    };
+  }
+
+  return { variantKind: 'none' };
+}
+

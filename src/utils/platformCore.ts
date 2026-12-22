@@ -453,12 +453,14 @@ function collectSpeciesImageUrls(listaEspecies: SpeciesRecord[] = []): string[] 
     const sonidoUrl = (especie.sonidoUrl || '').trim();
     const machoUrl = (especie.fotoMachoUrl || '').trim();
     const hembraUrl = (especie.fotoHembraUrl || '').trim();
+    const melanismoUrl = (especie.fotoMelanismoUrl || '').trim();
     if (mainUrl && !mainUrl.startsWith('data:')) urlsSet.add(mainUrl);
     if (macroUrl && !macroUrl.startsWith('data:')) urlsSet.add(macroUrl);
     if (huellaUrl && !huellaUrl.startsWith('data:')) urlsSet.add(huellaUrl);
     if (sonidoUrl && !sonidoUrl.startsWith('data:')) urlsSet.add(sonidoUrl);
     if (machoUrl && !machoUrl.startsWith('data:')) urlsSet.add(machoUrl);
     if (hembraUrl && !hembraUrl.startsWith('data:')) urlsSet.add(hembraUrl);
+    if (melanismoUrl && !melanismoUrl.startsWith('data:')) urlsSet.add(melanismoUrl);
   });
   return Array.from(urlsSet);
 }

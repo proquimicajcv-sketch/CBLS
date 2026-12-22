@@ -139,6 +139,10 @@ export interface SpeciesRecord {
   fotoHembraUrl?: string;
   fotoHembraCredito?: string;
   diferenciasSexuales?: string;
+  tieneMelanismo?: boolean;
+  fotoMelanismoUrl?: string;
+  fotoMelanismoCredito?: string;
+  notaMelanismo?: string;
   updatedAt: string;
   synced: boolean;
   creatorName?: string;
