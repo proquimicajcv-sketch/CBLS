@@ -2254,6 +2254,111 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
     fotoLicencia: 'CC BY-NC 4.0',
     fotoFuenteUrl: 'https://www.inaturalist.org/observations/56454785',
   },
+  // =========================================================================
+  // AVES — TURDIDAE (1 nueva · CBLS-SP-620)
+  // =========================================================================
+  {
+    num: 620,
+    scientificName: 'Turdus plebejus',
+    commonName: 'Yigüirro de montaña / Mirlo de montaña',
+    taxon: 'Aves',
+    orderFamily: 'Passeriformes · Turdidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/774929495/medium.jpg',
+    altitudinalRange: '~1.800–3.500 m s. n. m.',
+    habitat:
+      'Robledales (Quercus), bosques nubosos y bordes con árboles frutales en el eje El Empalme – Zona de los Santos – Cerro de la Muerte – Pérez Zeledón.',
+    description:
+      'Zorzal robusto (~24 cm) de color gris pardo uniforme y pico/patas oscuros, con fino estriado oscuro en la garganta pálida; común en bandadas pequeñas y bulliciosas en partes altas, especialmente alrededor de árboles frutales de bosque nuboso.',
+    ethologyBehavior:
+      'Diurno, gregario fuera de la época reproductiva y muy activo en el dosel y estrato medio de robledales y bordes de bosque; realiza desplazamientos altitudinales cortos siguiendo la fructificación de aguacatillos (Lauraceae), moras y frutales montanos.',
+    reproductionNotes:
+      'Se reproduce principalmente entre marzo y junio; construye un nido voluminoso en forma de taza con musgo, raicillas y barro sobre ramas cubiertas de epífitas, donde pone 2 a 3 huevos azul-verdosos.',
+    safetyCurationNotes:
+      'Especie residente típica de tierras altas del CBLS (ambitoRegistro: "cbls"). Diferenciar del yigüirro común (Turdus grayi) por tono más grisáceo y pico oscuro en lugar de amarillo, y del mirlo negruzco (Turdus nigrescens) por ausencia de anillo ocular, pico y patas anaranjadas.',
+    bioacousticsNotes:
+      'Canto repetitivo y rítmico de frases cortas algo rasposas o agudas desde el dosel, junto con llamados nasales y notas «wit-wit» en bandadas en vuelo.',
+    featuredNote:
+      'Zorzal robusto (~24 cm) de color gris pardo uniforme y pico oscuro, típico de robledales y bosques nubosos del CBLS y Cerro de la Muerte.',
+    references: REF_BIRDS,
+    fotoCredito: 'Daniel Z · iNaturalist (San Gerardo de Dota)',
+    fotoLicencia: 'CC BY',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/420399982',
+  },
+  // =========================================================================
+  // AVES — ALCEDINIDAE / MARTINES PESCADORES (2 nuevas · CBLS-SP-621 a CBLS-SP-622)
+  // =========================================================================
+  {
+    num: 621,
+    scientificName: 'Chloroceryle americana',
+    commonName: 'Martín pescador verde',
+    taxon: 'Aves',
+    orderFamily: 'Coraciiformes · Alcedinidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/776173082/medium.jpg',
+    altitudinalRange: '0–1 800+ m s. n. m.',
+    habitat:
+      'Ríos, quebradas limpias con vegetación ribereña, lagunas, canales y cuencas de corredores biológicos (Cuencas / Corredores · CBLS).',
+    description:
+      'Martín pescador pequeño (~19–20 cm) de dorso verde oscuro metálico con manchas blancas en las alas, collar blanco nítido y pico largo, recto y oscuro. El macho presenta una ancha banda pectoral rufo-castaña, mientras que la hembra luce una o dos bandas pectorales verde oscuro moteadas sobre fondo blanco.',
+    ethologyBehavior:
+      'Diurno y solitario o en parejas; permanece posado discretamente en ramas bajas, rocas o raíces sobre el agua y se zambulle en picada corta para capturar peces pequeños, renacuajos e invertebrados acuáticos.',
+    reproductionNotes:
+      'Excava túneles horizontales de 60–100 cm en paredones arenosos o taludes de tierra junto a quebradas y ríos, donde deposita de 3 a 5 huevos blancos incubados por ambos progenitores.',
+    safetyCurationNotes:
+      'Especie residente indicadora de salud ribereña en cuencas y quebradas del CBLS (ambitoRegistro: "cbls" · corredor: Cuencas / Corredores). Diferenciar de Chloroceryle amazona (notablemente más grande, ~30 cm, sin manchas blancas conspicuas en las alas) y de Chloroceryle aenea (diminuto, ~13 cm, con vientre completamente rufo).',
+    bioacousticsNotes:
+      'Emite un chasquido metálico agudo y seco («tik-tik» o «chit-chit», similar al golpe de dos piedritas) especialmente al volar a ras del agua.',
+    featuredNote:
+      'Martín pescador pequeño (~20 cm) de dorso verde metálico con manchas alares blancas y collar blanco, asociado a quebradas y cuencas del CBLS.',
+    references: REF_BIRDS,
+    fotoCredito: 'Thomas Menut · iNaturalist (Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/421009787',
+  },
+  {
+    num: 622,
+    scientificName: 'Megaceryle torquata',
+    commonName: 'Martín pescador grande',
+    taxon: 'Aves',
+    orderFamily: 'Coraciiformes · Alcedinidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    estatusMigratorio: 'residente',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/774980267/medium.jpg',
+    altitudinalRange: '0–1 500 m s. n. m.',
+    habitat:
+      'Ríos caudalosos, embalses, esteros, humedales, lagunas y cuencas abiertas de tierras bajas y piedemonte (ambitoRegistro: "externo" · Cuencas).',
+    description:
+      'El martín pescador más grande de Costa Rica (~38–42 cm), inconfundible por su gran tamaño, cresta desgreñada gris azulada, pico masivo y collar blanco completo. Dorso gris azulado y partes inferiores extensamente rufo-castañas (la hembra presenta además una banda pectoral gris azulada bordeada de blanco).',
+    ethologyBehavior:
+      'Diurno, conspicuo y territorial; se posa en perchas altas y expuestas (ramas secas, cables o árboles ribereños) desde donde se lanza en picada profunda para atrapar peces medianos, cangrejos y anfibios.',
+    reproductionNotes:
+      'Excava profundos túneles de 1,5 a 2,5 m en barrancos de tierra junto a ríos o caminos cercanos al agua; la puesta consiste en 3 a 5 huevos blancos incubados por ambos padres.',
+    safetyCurationNotes:
+      'Especie residente de cuencas amplias de tierras bajas y medias (ambitoRegistro: "externo" · corredor: Cuencas). Separar del martín pescador norteño migratorio (Megaceryle alcyon), más pequeño (~30 cm) y con vientre mayormente blanco en lugar de rufo extenso.',
+    bioacousticsNotes:
+      'Vocalización fuerte, ronca y estrepitosa tipo matraca («klek-klek-klek» o «krrek-krrek»), audible a gran distancia mientras sobrevuela el cauce.',
+    featuredNote:
+      'El martín pescador más grande del país (~40 cm), de dorso gris azulado, cresta pronunciada y vientre rufo extenso en ríos y cuencas.',
+    references: REF_BIRDS,
+    fotoCredito: 'DiegoH · iNaturalist (Costa Rica)',
+    fotoLicencia: 'CC BY',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/420429411',
+  },
 ];
 
 export const NATIONAL_SPECIES_CBLS_CATALOG: SpeciesRecord[] =
