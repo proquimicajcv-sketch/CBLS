@@ -19,7 +19,7 @@ export const PhotoCreditStrip = ({
   credit,
   license,
   sourceUrl,
-  tone = 'default',
+  tone = 'orange',
   className = '',
 }: {
   credit?: string | null;
@@ -49,36 +49,23 @@ export const PhotoCreditStrip = ({
 
   if (!cleanCredit) return null;
 
-  const isOrange = tone === 'orange';
+  // Regla visual CBLS: los créditos se muestran siempre en color naranja
+  const isOrange = tone !== undefined ? true : true;
 
   return (
     <div
       className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t px-3 py-1.5 text-[11px] leading-snug ${
         isOrange
           ? 'border-orange-500/25 bg-[#05120d] text-orange-300'
-          : 'border-emerald-900/70 bg-[#05120d] text-emerald-200/70'
+          : 'border-orange-500/25 bg-[#05120d] text-orange-300'
       } ${className}`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-        <Camera
-          className={`h-3 w-3 shrink-0 ${
-            isOrange ? 'text-orange-400' : 'text-emerald-400/75'
-          }`}
-        />
-        <span className={isOrange ? 'text-orange-300/85' : 'text-emerald-200/65'}>
-          Crédito:
-        </span>
-        <span
-          className={`font-medium ${
-            isOrange ? 'text-orange-400' : 'text-emerald-100/90'
-          }`}
-        >
-          {cleanCredit}
-        </span>
+        <Camera className="h-3 w-3 shrink-0 text-orange-400" />
+        <span className="text-orange-300/90">Crédito:</span>
+        <span className="font-medium text-orange-400">{cleanCredit}</span>
         {cleanLicense && (
-          <span className={isOrange ? 'text-orange-300/80' : 'text-emerald-300/75'}>
-            · {cleanLicense}
-          </span>
+          <span className="text-orange-300/85">· {cleanLicense}</span>
         )}
       </div>
       {safeSourceUrl &&
@@ -87,20 +74,14 @@ export const PhotoCreditStrip = ({
             href={safeSourceUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className={`inline-flex shrink-0 items-center gap-1 text-[11px] underline-offset-2 transition hover:underline ${
-              isOrange
-                ? 'text-orange-300 hover:text-orange-200'
-                : 'text-emerald-300/85 hover:text-emerald-100'
-            }`}
+            className="inline-flex shrink-0 items-center gap-1 text-[11px] text-orange-300 underline-offset-2 transition hover:text-orange-200 hover:underline"
           >
             Fuente
             <ExternalLink className="h-2.5 w-2.5" />
           </a>
         ) : (
           <span
-            className={`shrink-0 text-[10px] ${
-              isOrange ? 'text-orange-300/60' : 'text-emerald-300/55'
-            }`}
+            className="shrink-0 text-[10px] text-orange-300/70"
             title="Enlace de fuente disponible al recuperar conexión"
           >
             Fuente (sin conexión)

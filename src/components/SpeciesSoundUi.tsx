@@ -120,8 +120,8 @@ export const SpeciesSoundCard: React.FC<{
               <p className="text-foreground/90">{descripcion}</p>
             )}
             {credito && (
-              <p className="text-[11px] text-emerald-200/70">
-                Crédito: <span className="text-emerald-100/90">{credito}</span>
+              <p className="text-[11px] text-orange-300">
+                Crédito: <span className="font-medium text-orange-400">{credito}</span>
               </p>
             )}
           </div>
@@ -302,8 +302,11 @@ export const SpeciesSoundGuideModal: React.FC<{
                           </p>
                         )}
                         {sp.sonidoCredito && (
-                          <p className="text-[11px] text-emerald-200/70">
-                            Crédito: {sp.sonidoCredito}
+                          <p className="text-[11px] text-orange-300">
+                            Crédito:{' '}
+                            <span className="font-medium text-orange-400">
+                              {sp.sonidoCredito}
+                            </span>
                           </p>
                         )}
                       </div>

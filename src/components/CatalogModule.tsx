@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Camera,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -124,6 +125,10 @@ import {
   SpeciesActionsMenu,
 } from './SpeciesEducationUi';
 import { PhotoCreditStrip } from './PhotoCreditStrip';
+import {
+  contarCreditosPendientesCBLS,
+  PendingCreditsAdminModal,
+} from './PendingCreditsAdminModal';
 import {
   Button,
   Field,
@@ -276,6 +281,11 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
   const canManageSpecies = canAddSpecies || canEditSpecies;
   const [catalogAccessNotice, setCatalogAccessNotice] = useState<string | null>(
     null,
+  );
+  const [pendingCreditsOpen, setPendingCreditsOpen] = useState<boolean>(false);
+  const pendingCreditsCounts = useMemo(
+    () => contarCreditosPendientesCBLS(species),
+    [species],
   );
   const showCatalogAccessBlockedNotice = useCallback(() => {
     setCatalogAccessNotice(MENSAJE_SOLO_ADMIN_CATALOGO_CBLS);
@@ -969,6 +979,16 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
         }}
       />
 
+      {canEditSpecies && (
+        <PendingCreditsAdminModal
+          open={pendingCreditsOpen}
+          species={species}
+          isAdmin={canEditSpecies}
+          onSaveSpecies={onSaveSpecies}
+          onClose={() => setPendingCreditsOpen(false)}
+        />
+      )}
+
       {/* Full-Width Responsive Catalog List (Mobile 1-col, iPad/Laptop 2-col) */}
       {!overlayOnly && (
       <Surface className="divide-y divide-border overflow-hidden">
@@ -981,20 +1001,34 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
               {species.length} fichas fijadas y sincronizadas · Toca cualquier especie para abrir su ficha completa
             </p>
           </div>
-          {canAddSpecies && (
-            <Button
-              id="btn-nueva-especie"
-              data-accion="agregar-especie"
-              tone="primary"
-              onClick={() => {
-                setDraft(createEmptySpeciesDraft(getNextCatalogIndex(species), currentUser));
-                setMode('create');
-                setModalOpen(true);
-              }}
-            >
-              <FilePlus2 className="h-4 w-4" />
-              Nueva especie
-            </Button>
+          {(canAddSpecies || canEditSpecies) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {canEditSpecies && (
+                <button
+                  type="button"
+                  onClick={() => setPendingCreditsOpen(true)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-orange-500/50 bg-orange-500/15 px-3 py-2 text-xs font-semibold text-orange-300 transition hover:border-orange-400 hover:bg-orange-500/25 hover:text-orange-200"
+                >
+                  <Camera className="h-4 w-4 text-orange-400" />
+                  Créditos pendientes ({pendingCreditsCounts.totalPendientes})
+                </button>
+              )}
+              {canAddSpecies && (
+                <Button
+                  id="btn-nueva-especie"
+                  data-accion="agregar-especie"
+                  tone="primary"
+                  onClick={() => {
+                    setDraft(createEmptySpeciesDraft(getNextCatalogIndex(species), currentUser));
+                    setMode('create');
+                    setModalOpen(true);
+                  }}
+                >
+                  <FilePlus2 className="h-4 w-4" />
+                  Nueva especie
+                </Button>
+              )}
+            </div>
           )}
         </div>
 

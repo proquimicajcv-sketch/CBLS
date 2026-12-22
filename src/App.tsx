@@ -1339,6 +1339,7 @@ export default function App() {
                 onEditSpecies={handleEditSpeciesFromCollection}
                 onQuickSighting={handleQuickSighting}
                 onOpenNewSpecies={handleOpenNewSpeciesFromCollection}
+                onSaveSpecies={store.upsertSpecies}
                 onDeleteSpecies={requestDeleteSpecies}
               />
               {collectionOverlayMode !== null && (

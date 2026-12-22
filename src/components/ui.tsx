@@ -535,7 +535,8 @@ export const ImageLightbox = ({
             credit={photoCredit}
             license={photoLicense}
             sourceUrl={photoSourceUrl}
-            className="rounded-lg border border-emerald-800/60"
+            tone="orange"
+            className="rounded-lg border border-orange-500/35"
           />
         </div>
       )}

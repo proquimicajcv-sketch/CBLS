@@ -11,7 +11,10 @@ interface NationalSpeciesSeed {
   num: number;
   scientificName: string;
   commonName: string;
-  taxon: Extract<TaxonGroup, 'Reptiles' | 'Anfibios' | 'Mamíferos' | 'Aves'>;
+  taxon: Extract<
+    TaxonGroup,
+    'Reptiles' | 'Anfibios' | 'Mamíferos' | 'Aves' | 'Insectos' | 'Arácnidos'
+  >;
   orderFamily: string;
   regionBiogeografica: RegionBiogeograficaCBLS;
   iucn: IucnCategory;
@@ -100,6 +103,10 @@ const REF_MAMM =
   'Reid, F. A. (2009). A Field Guide to the Mammals of Central America and Southeast Mexico (2nd ed.). Oxford University Press. | Wainwright, M. (2007). The Mammals of Costa Rica: A Natural History and Field Guide. Cornell University Press.';
 const REF_BIRDS =
   'Stiles, F. G. & Skutch, A. F. (1989). A Guide to the Birds of Costa Rica. Cornell University Press. | Garrigues, R. & Dean, R. (2014). The Birds of Costa Rica: A Field Guide (2nd ed.). Zona Tropical.';
+const REF_ARACH =
+  'Víquez, C. (1999). Escorpiones y arañas de Costa Rica / INBio. | Valerio, C. E. (1980–1982). Arañas terafósidas de Costa Rica (Araneae: Theraphosidae). Revista de Biología Tropical. | World Spider Catalog.';
+const REF_INSECT =
+  'DeVries, P. J. (1987). The Butterflies of Costa Rica and Their Natural History. Princeton University Press. | Solís, A. & INBio / Museo Nacional de Costa Rica. Escarabajos, lepidópteros e himenópteros de Costa Rica.';
 
 const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
   // =========================================================================
@@ -2526,6 +2533,1088 @@ const NATIONAL_SPECIES_SEEDS: NationalSpeciesSeed[] = [
     fotoCredito: 'Merav Vonshak · iNaturalist (Costa Rica)',
     fotoLicencia: 'CC BY-NC',
     fotoFuenteUrl: 'https://www.inaturalist.org/observations/418601697',
+  },
+  // =========================================================================
+  // MAMÍFEROS — LOTE 4 (7 nuevas · CBLS-SP-628 a CBLS-SP-634)
+  // =========================================================================
+  {
+    num: 628,
+    scientificName: 'Speothos venaticus',
+    commonName: 'Perro de monte',
+    taxon: 'Mamíferos',
+    orderFamily: 'Carnivora · Canidae',
+    regionBiogeografica: 'Pacífico Sur / Osa',
+    iucn: 'NT',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/728608823/medium.jpg',
+    altitudinalRange: '0–1 500 m s. n. m.',
+    habitat:
+      'Bosques lluviosos primarios y maduros, bosques ribereños y grandes bloques boscosos poco perturbados del sur y Caribe sur de Costa Rica (ambitoRegistro: "externo" · Pacífico Sur).',
+    description:
+      'Cánido silvestre sumamente raro y compacto (5–8 kg), de patas cortas, orejas pequeñas redondeadas, hocico corto y cola breve y oscura; pelaje pardo rojizo a ocráceo en cabeza y cuello que se oscurece hacia el cuarto trasero y extremidades.',
+    ethologyBehavior:
+      'Principalmente diurno y altamente social; caza en jaurías familiares cooperativas de 2 a 10 individuos, capaz de nadar y perseguir presas como tepezcuintles, guatusas y armadillos cerca de ríos y quebradas.',
+    reproductionNotes:
+      'Grupo con pareja reproductora dominante; gestación de ~67 días con camadas de 1 a 6 crías cuidadas cooperativamente en madrigueras subterráneas o troncos huecos.',
+    safetyCurationNotes:
+      'CASI AMENAZADO (NT) y de registro extraordinariamente escaso en Costa Rica (ambitoRegistro: "externo" · Pacífico Sur). Todo reporte requiere respaldo fotográfico o de cámara trampa con validación curatorial estricta.',
+    bioacousticsNotes:
+      'Vocalizaciones frecuentes de contacto en manada, incluyendo chillidos agudos, gañidos suaves y ladridos cortos de coordinación.',
+    featuredNote:
+      'Cánido silvestre extremadamente raro y social de bosques húmedos bien conservados; especie Casi Amenazada (NT) de alto valor curatorial.',
+    references: REF_MAMM,
+    fotoCredito: 'Eyder Fonseca Sanchez · iNaturalist (Costa Rica)',
+    fotoLicencia: 'CC BY',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/397265149',
+  },
+  {
+    num: 629,
+    scientificName: 'Sylvilagus floridanus',
+    commonName: 'Conejo cola de algodón',
+    taxon: 'Mamíferos',
+    orderFamily: 'Lagomorpha · Leporidae',
+    regionBiogeografica: 'Pacífico Seco',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Crepuscular/Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/727116322/medium.jpg',
+    altitudinalRange: '0–1 200 m s. n. m.',
+    habitat:
+      'Bosque seco tropical, sabanas, matorrales abiertos, bordes agrícolas y pastizales de Guanacaste y el Pacífico Norte (ambitoRegistro: "externo" · Guanacaste / Seco).',
+    description:
+      'Conejo silvestre de tamaño mediano (0,9–1,5 kg) de pelaje pardo grisáceo jaspeado, parche nucal rufo conspicuo, orejas largas y distintiva cola corta muy blanca y algodonosa en su cara ventral al huir.',
+    ethologyBehavior:
+      'Crepuscular y nocturno (a veces activo al amanecer); se refugia de día en matorrales densos y forrajea pastos, brotes y hierbas en bordes abiertos.',
+    reproductionNotes:
+      'Polígamo y prolífico; gestación de ~28–30 días con camadas de 2 a 6 gazapos en nidos superficiales tapizados con zacate seco y pelo materno.',
+    safetyCurationNotes:
+      'Especie propia de tierras secas y sabanas del Pacífico Norte (ambitoRegistro: "externo" · Guanacaste / Seco). Diferenciar de Sylvilagus dicei (CBLS-SP-068, mucho más oscuro, cola negruzca arriba y restringido a bosques montanos y páramo de Talamanca).',
+    bioacousticsNotes:
+      'Generalmente silencioso; golpea el suelo con las patas traseras como señal de alarma y emite un chillido agudo solo si es capturado.',
+    featuredNote:
+      'Conejo silvestre de sabanas y bosque seco de Guanacaste, reconocible por su nuca rufa y cola corta intensamente blanca al huir.',
+    references: REF_MAMM,
+    fotoCredito: 'stephannyarevalo · iNaturalist (Guanacaste, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/396495336',
+  },
+  {
+    num: 630,
+    scientificName: 'Sturnira lilium',
+    commonName: 'Murciélago de hombros amarillos',
+    taxon: 'Mamíferos',
+    orderFamily: 'Chiroptera · Phyllostomidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/587658377/medium.jpg',
+    altitudinalRange: '0–2 200 m s. n. m.',
+    habitat:
+      'Bosques húmedos, bosques nubosos premontanos y montanos, bordes de bosque, cafetales y claros con Solanaceae (Montaña / CBLS).',
+    description:
+      'Murciélago frugívoro de tamaño pequeño a mediano (antebrazo 37–43 mm; 14–22 g), sin cola externa y con uropatagio muy reducido y peludo; pelaje pardo amarillento a grisáceo con característicos mechones glandulares (charreteras) amarillo-anaranjados o rojizos en los hombros, especialmente notables en machos adultos.',
+    ethologyBehavior:
+      'Estrictamente nocturno y frugívoro especialista; cumple un papel ecológico fundamental como dispersor de semillas de plantas pioneras (Solanum, Piper, Cecropia) en corredores boscosos y montañas.',
+    reproductionNotes:
+      'Presenta dos picos reproductivos al año coincidiendo con la disponibilidad de frutos; la hembra pare una sola cría por parto.',
+    safetyCurationNotes:
+      'Especie clave en bosques y bordes del CBLS (ambitoRegistro: "cbls" · corredor: Montaña / CBLS). Nota taxonómica: las poblaciones centroamericanas de Sturnira lilium se reconocen frecuentemente en la literatura reciente como Sturnira parvidens. Nunca manipular murciélagos sin guantes ni entrenamiento especializado.',
+    bioacousticsNotes:
+      'Ecolocalización ultrasónica de baja intensidad típica de filostómidos («murciélagos susurrantes»), difícil de registrar sin detector especializado.',
+    featuredNote:
+      'Murciélago frugívoro sin cola reconocible por sus manchas glandulares amarillentas en los hombros; dispersor clave de Solanaceae en el CBLS.',
+    references: REF_MAMM,
+    fotoCredito: 'kathascharf · iNaturalist (San José, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/324655907',
+  },
+  {
+    num: 631,
+    scientificName: 'Glossophaga soricina',
+    commonName: 'Murciélago nectarívoro',
+    taxon: 'Mamíferos',
+    orderFamily: 'Chiroptera · Phyllostomidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/726174882/medium.jpg',
+    altitudinalRange: '0–2 000 m s. n. m.',
+    habitat:
+      'Bosques húmedos, bosques secundarios, cafetales, jardines, cuevas, alcantarillas y áreas con flores nocturnas (Flores / CBLS).',
+    description:
+      'Murciélago pequeño y ágil (antebrazo 33–38 mm; 8–12 g) de pelaje pardo oscuro a canela, hocico alargado con hoja nasal pequeña y lengua extraordinariamente larga con papilas filiformes adaptadas para beber néctar en vuelo sostenido.',
+    ethologyBehavior:
+      'Nocturno; se suspende frente a las flores igual que un colibrí para libar néctar y polen, complementando su dieta con frutos blandos e insectos. Descansa en colonias dentro de cuevas, troncos huecos y techos.',
+    reproductionNotes:
+      'Reproducción poliestra bimodal con gestación de ~2–3 meses y nacimiento de una sola cría por camada.',
+    safetyCurationNotes:
+      'Polinizador nocturno clave en el CBLS (ambitoRegistro: "cbls" · corredor: Flores / CBLS). Nota taxonómica: las poblaciones mesoamericanas del complejo G. soricina suelen asignarse en revisiones recientes a Glossophaga mutica. Documentar sin manipular.',
+    bioacousticsNotes:
+      'Emite pulsos ultrasónicos suaves de alta frecuencia y cortos llamados sociales en sus refugios diurnos.',
+    featuredNote:
+      'Murciélago nectarívoro pequeño de hocico alargado y vuelo sostenido; polinizador nocturno fundamental en bosques y cafetales del CBLS.',
+    references: REF_MAMM,
+    fotoCredito: 'Ana Lorena Zamora López · iNaturalist (Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/396003612',
+  },
+  {
+    num: 632,
+    scientificName: 'Phyllostomus hastatus',
+    commonName: 'Murciélago lanza mayor',
+    taxon: 'Mamíferos',
+    orderFamily: 'Chiroptera · Phyllostomidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/697022883/medium.jpg',
+    altitudinalRange: '0–1 200 m s. n. m.',
+    habitat:
+      'Bosques húmedos y ribereños, cuevas, árboles huecos, bordes de ríos y plantaciones en tierras bajas de ambas vertientes (ambitoRegistro: "externo" · Ríos / Tierras bajas).',
+    description:
+      'Uno de los murciélagos más grandes del Neotrópico (envergadura 45–55 cm; 75–115 g), de complexión sumamente robusta, pelaje corto castaño oscuro o rojizo, hoja nasal grande en forma de lanza y verruga glandular prominente en la garganta (más desarrollada en machos).',
+    ethologyBehavior:
+      'Nocturno y omnívoro; forrajea en grupos sociales vocalmente coordinados consumiendo frutos, néctar, polen, insectos grandes y pequeños vertebrados (lagartijas, aves dormidas o roedores).',
+    reproductionNotes:
+      'Forma harenes estables de 1 macho y 10–30 hembras en cuevas o árboles huecos; las hembras paren una sola cría al inicio de la estación lluviosa.',
+    safetyCurationNotes:
+      'Especie de tierras bajas y riberas (ambitoRegistro: "externo" · corredor: Ríos / Tierras bajas). Por su tamaño y potente mordida, jamás manipular; fotografiar únicamente a distancia o en refugio sin perturbar la colonia.',
+    bioacousticsNotes:
+      'Además de ecolocalización, las hembras emiten llamados sociales audibles de baja frecuencia para coordinar el forrajeo grupal.',
+    featuredNote:
+      'Uno de los murciélagos más grandes de Costa Rica (~50 cm de envergadura), omnívoro social con gran hoja nasal lanceolada.',
+    references: REF_MAMM,
+    fotoCredito: 'Anthony Ramírez Murillo · iNaturalist (Sarapiquí, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/380962052',
+  },
+  {
+    num: 633,
+    scientificName: 'Noctilio leporinus',
+    commonName: 'Murciélago pescador',
+    taxon: 'Mamíferos',
+    orderFamily: 'Chiroptera · Noctilionidae',
+    regionBiogeografica: 'Dulceacuícola',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/754425408/medium.jpg',
+    altitudinalRange: '0–600 m s. n. m.',
+    habitat:
+      'Ríos caudalosos, lagunas, canales, manglares, esteros y costas de tierras bajas (ambitoRegistro: "externo" · Ríos / Estuarios).',
+    description:
+      'Murciélago grande y espectacular (envergadura hasta 60–70 cm; 55–85 g) de pelaje anaranjado brillante a pardo grisáceo con una fina línea dorsal pálida, labio superior hendido («labio leporino»), mejillas abultadas y patas traseras enormes provistas de garras largas, planas y afiladas especializadas para pescar.',
+    ethologyBehavior:
+      'Nocturno y crepuscular; patrulla a pocos centímetros de la superficie del agua detectando ondas producidas por peces pequeños mediante ecolocalización y arrastrando sus enormes garras para atraparlos al vuelo.',
+    reproductionNotes:
+      'Descansa en árboles huecos y grietas costeras en grupos; gestación prolongada con nacimiento de una sola cría entre abril y junio.',
+    safetyCurationNotes:
+      'Especie especialista de cuerpos de agua de tierras bajas (ambitoRegistro: "externo" · corredor: Ríos / Estuarios). Inconfundible por su vuelo rasante sobre ríos tranquilos y patas traseras gigantescas.',
+    bioacousticsNotes:
+      'Emite pulsos ultrasónicos potentes de frecuencia constante y modulada para detectar diminutas perturbaciones en la superficie del agua.',
+    featuredNote:
+      'Murciélago pescador de gran envergadura con patas y garras traseras gigantescas, inconfundible patrullando a ras de ríos y estuarios.',
+    references: REF_MAMM,
+    fotoCredito: 'David Garrigues · iNaturalist (Puntarenas, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/410225133',
+  },
+  {
+    num: 634,
+    scientificName: 'Lasiurus ega',
+    commonName: 'Murciélago amarillo',
+    taxon: 'Mamíferos',
+    orderFamily: 'Chiroptera · Vespertilionidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/753783772/medium.jpg',
+    altitudinalRange: '0–1 800 m s. n. m.',
+    habitat:
+      'Bordes de bosque, claros arbolados, palmas (hojas secas colgantes), cafetales y zonas semiabiertas (Bordes / CBLS).',
+    description:
+      'Murciélago insectívoro de tamaño mediano (antebrazo 43–49 mm; 10–16 g) sin hoja nasal, caracterizado por su suave pelaje amarillo pálido a crema dorado con puntas oscuras sutiles, orejas cortas redondeadas y membrana interfemoral (uropatagio) densamente peluda en su mitad basal.',
+    ethologyBehavior:
+      'Nocturno y solitario; vuela rápido y alto en bordes de bosque, claros y sobre quebradas cazando escarabajos, polillas y otros insectos voladores. De día se camufla colgado entre hojas secas de palmas y follaje denso.',
+    reproductionNotes:
+      'A diferencia de los filostómidos, suele tener camadas de 2 a 4 crías entre abril y junio.',
+    safetyCurationNotes:
+      'Controlador natural de insectos en bordes y fincas del CBLS (ambitoRegistro: "cbls" · corredor: Bordes / CBLS). Nota taxonómica: en clasificaciones recientes también aparece como Dasypterus ega. Evitar podar innecesariamente faldas de hojas secas de palmas donde percha de día.',
+    bioacousticsNotes:
+      'Emite llamadas de ecolocalización de búsqueda de baja frecuencia (~28–35 kHz) con cola casi constante, características de vespertiliónidos de espacios semiabiertos.',
+    featuredNote:
+      'Murciélago insectívoro solitario de pelaje amarillo crema y uropatagio peludo, que se camufla de día en hojas secas de palmas y bordes.',
+    references: REF_MAMM,
+    fotoCredito: 'joaquin · iNaturalist',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/409909992',
+  },
+  // =========================================================================
+  // REPTILES — LOTE 5 (3 nuevas · CBLS-SP-635 a CBLS-SP-637)
+  // =========================================================================
+  {
+    num: 635,
+    scientificName: 'Mastigodryas melanolomus',
+    commonName: 'Sabanera parda',
+    taxon: 'Reptiles',
+    orderFamily: 'Squamata · Colubridae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/774972596/medium.jpg',
+    altitudinalRange: '0–1 800 m s. n. m.',
+    habitat:
+      'Bosques húmedos, bosques secundarios, bordes soleados, senderos, pastizales arbolados y cafetales de tierras bajas y medias (ambitoRegistro: "externo" · Bosque).',
+    description:
+      'Culebra esbelta y veloz (90–140 cm) de ojos grandes con pupila redonda y escamas dorsales lisas; adultos de coloración parda, gris-oliva o bronceada uniforme con un fino reticulado oscuro en los bordes de las escamas y vientre crema o amarillento, mientras los juveniles muestran bandas transversales claras.',
+    ethologyBehavior:
+      'Estrictamente diurna y terrestre; cazadora activa de lagartijas (especialmente Anolis y Ameiva/Holcosus), ranas y pequeños roedores. Huye a gran velocidad entre la vegetación al detectar movimiento.',
+    reproductionNotes:
+      'Ovípara; deposita de 3 a 7 huevos alargados bajo hojarasca o en cavidades del suelo húmedo.',
+    safetyCurationNotes:
+      'Completamente inofensiva y no venenosa (ambitoRegistro: "externo" · corredor: Bosque). Clave de campo: ojos grandes con pupila redonda, cuerpo estilizado pardo uniforme en adultos y cola larga; no confundir con víboras.',
+    bioacousticsNotes: 'Sin vocalización; al sentirse acorralada puede aplanar ligeramente el cuello o vibrar la cola.',
+    featuredNote:
+      'Culebra corredora diurna e inofensiva de escamas lisas y color pardo-oliva uniforme en adultos, cazadora ágil de lagartijas.',
+    references: REF_HERP,
+    fotoCredito: 'DiegoH · iNaturalist (Osa, Costa Rica)',
+    fotoLicencia: 'CC BY',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/420429103',
+  },
+  {
+    num: 636,
+    scientificName: 'Oxybelis fulgidus',
+    commonName: 'Bejuquilla verde',
+    taxon: 'Reptiles',
+    orderFamily: 'Squamata · Colubridae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/772729754/medium.jpg',
+    altitudinalRange: '0–1 200 m s. n. m.',
+    habitat:
+      'Dosel bajo, arbustos densos, bordes de bosque lluvioso y seco, cercas vivas y vegetación ribereña en ambas vertientes (ambitoRegistro: "externo" · Arborícola).',
+    description:
+      'Serpiente arborícola extraordinariamente larga y delgada (1,3–2,0 m), de cabeza muy alargada y puntiaguda y coloración verde brillante uniforme en el dorso, vientre verde amarillento y una nítida línea lateral blanca o crema a cada lado del vientre.',
+    ethologyBehavior:
+      'Diurna y arborícola; se confunde inmóvil entre lianas y ramas delgadas meciendo suavemente el cuerpo como un bejuco con el viento mientras acecha lagartijas, aves pequeñas y ranas.',
+    reproductionNotes:
+      'Ovípara; la hembra deposita de 6 a 12 huevos alargados en cavidades de árboles, bromelias o bajo hojarasca.',
+    safetyCurationNotes:
+      'Opistoglifa leve sin importancia médica grave (ambitoRegistro: "externo" · corredor: Arborícola). Separar de Oxybelis aeneus (color gris/pardo, CBLS-SP-131) y de Oxybelis brevirostris (mucho más pequeña y con hocico más corto, CBLS-SP-338).',
+    bioacousticsNotes: 'Sin vocalización; en defensa abre la boca ampliamente mostrando el interior oscuro.',
+    featuredNote:
+      'Culebra arborícola verde brillante, muy delgada y de hocico larguísimo y puntiagudo, maestra del camuflaje entre ramas y lianas.',
+    references: REF_HERP,
+    fotoCredito: 'Marco Antonio Ramos Rolon · iNaturalist (Limón, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/419312572',
+  },
+  {
+    num: 637,
+    scientificName: 'Rhadinaea decorata',
+    commonName: 'Culebra de hojarasca rayada',
+    taxon: 'Reptiles',
+    orderFamily: 'Squamata · Dipsadidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/776381129/medium.jpg',
+    altitudinalRange: '0–1 600 m s. n. m.',
+    habitat:
+      'Hojarasca húmeda del sotobosque, bosques primarios y secundarios, bordes sombreados y cafetales con abundante mantillo (Bosque / CBLS).',
+    description:
+      'Culebra pequeña y estilizada (25–45 cm) de cola muy larga, dorso pardo-rojizo o castaño con conspicuas franjas longitudinales oscuras y claras a los costados, manchas claras o amarillentas detrás de los ojos y vientre amarillo brillante o anaranjado-salmón.',
+    ethologyBehavior:
+      'Diurna y estrictamente terrestre/semifosorial entre la hojarasca; se alimenta de ranitas de hojarasca (Craugastor, Eleutherodactylidae), salamandras pequeñas y lagartijas diminutas.',
+    reproductionNotes:
+      'Ovípara; pone de 2 a 5 huevos diminutos bajo troncos podridos o capas húmedas de hojarasca.',
+    safetyCurationNotes:
+      'Totalmente inofensiva (ambitoRegistro: "cbls" · corredor: Bosque / CBLS). Diferenciar de otras especies del género (Rhadinaea godmani CBLS-SP-447 y R. calligaster CBLS-SP-467) por su patrón lateral contrastado con manchas postoculares claras y vientre amarillo-anaranjado vivo.',
+    bioacousticsNotes: 'Sin vocalización; al sentirse amenazada huye rápidamente bajo las hojas secas.',
+    featuredNote:
+      'Pequeña culebra diurna e inofensiva de hojarasca, reconocible por sus líneas laterales oscuras, manchas detrás del ojo y vientre amarillo-anaranjado.',
+    references: REF_HERP,
+    fotoCredito: 'Bruce Young · iNaturalist (Sarapiquí, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/421108995',
+  },
+  // =========================================================================
+  // REPTILES — LOTE 6 (4 nuevas · CBLS-SP-638 a CBLS-SP-641)
+  // =========================================================================
+  {
+    num: 638,
+    scientificName: 'Anolis biporcatus',
+    commonName: 'Anolis verde gigante',
+    taxon: 'Reptiles',
+    orderFamily: 'Squamata · Dactyloidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/776308991/medium.jpg',
+    altitudinalRange: '0–1 200 m s. n. m.',
+    habitat:
+      'Dosel y estrato medio-alto de bosques lluviosos, bosques secundarios y árboles grandes en ambas vertientes (ambitoRegistro: "externo" · Dosel / Bosque lluvioso).',
+    description:
+      'Uno de los anolis más grandes de Costa Rica (hasta 25–32 cm de longitud total), de cuerpo robusto, coloración verde esmeralda brillante capaz de cambiar rápidamente a pardo oscuro o manchado cuando se estresa, y papada gular grande anaranjada con base azulada o blanquecina.',
+    ethologyBehavior:
+      'Diurno y fuertemente arborícola; habita troncos y ramas altas del dosel donde caza insectos grandes, arañas e incluso otros anolis más pequeños.',
+    reproductionNotes:
+      'Ovíparo; la hembra deposita un solo huevo a la vez en cavidades húmedas de epífitas, corteza o base de árboles.',
+    safetyCurationNotes:
+      'Inofensivo (ambitoRegistro: "externo" · corredor: Dosel / Bosque lluvioso). También citado en literatura como Norops biporcatus; su gran talla verde esmeralda y papada anaranjada/azul lo distinguen de anolis pequeños de sotobosque.',
+    bioacousticsNotes: 'Sin vocalización; utiliza despliegues visuales con extensión de la papada gular y cabeceos territoriales.',
+    featuredNote:
+      'Anolis gigante de dosel verde brillante (con cambio de color a pardo) y llamativa papada gular anaranjada con borde azulado.',
+    references: REF_HERP,
+    fotoCredito: 'Henry Sandi Amador · iNaturalist (Osa, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/421022686',
+  },
+  {
+    num: 639,
+    scientificName: 'Anolis cupreus',
+    commonName: 'Anolis cobrizo',
+    taxon: 'Reptiles',
+    orderFamily: 'Squamata · Dactyloidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/764787321/medium.jpg',
+    altitudinalRange: '0–1 600 m s. n. m.',
+    habitat:
+      'Bordes de bosque, cafetales, jardines, cercas vivas, troncos bajos y bosques secundarios de la vertiente Pacífica, Valle Central y laderas premontanas (Bordes / CBLS).',
+    description:
+      'Anolis pequeño y esbelto (12–16 cm total) de dorso pardo cobrizo a grisáceo (las hembras suelen lucir una franja vertebral pálida o patrón de rombos); el macho posee una papada gular bicolor característica, ámbar-amarillenta en el borde externo con una mancha basal rojo-anaranjada intensa.',
+    ethologyBehavior:
+      'Diurno y semiarborícola; se posa en troncos bajos, cafetos y cercas en bordes soleados, cazando hormigas, moscas, escarabajos pequeños y arañas.',
+    reproductionNotes:
+      'Ovíparo; durante la época lluviosa la hembra pone un huevo cada 1–2 semanas enterrado superficialmente en suelo húmedo u hojarasca.',
+    safetyCurationNotes:
+      'Inofensivo y muy común en bordes y cafetales (ambitoRegistro: "cbls" · corredor: Bordes / CBLS). También tratado como Norops cupreus; la papada gular bicolor (ámbar con base naranja-rojiza) es clave diagnóstica en machos.',
+    bioacousticsNotes: 'Sin vocalización; comunicación territorial mediante despliegues de la papada gular y flexiones rápidas.',
+    featuredNote:
+      'Anolis pequeño pardo cobrizo muy común en cafetales y bordes del Valle Central y CBLS; macho con papada gular bicolor ámbar y naranja.',
+    references: REF_HERP,
+    fotoCredito: 'Jose Mora · iNaturalist (San José, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/415345483',
+  },
+  {
+    num: 640,
+    scientificName: 'Holcosus quadrilineatus',
+    commonName: 'Ameiva rayada',
+    taxon: 'Reptiles',
+    orderFamily: 'Squamata · Teiidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/776424081/medium.jpg',
+    altitudinalRange: '0–1 400 m s. n. m.',
+    habitat:
+      'Bordes soleados de bosque húmedo, playas, claros, jardines, potreros y plantaciones del Caribe y Pacífico Sur (ambitoRegistro: "externo" · Caribe / Sur).',
+    description:
+      'Lagartija terrestre ágil y estilizada (22–30 cm total), caracterizada por cuatro líneas longitudinales claras (crema o amarillo pálido) que recorren el dorso y costados oscuros desde la cabeza hasta la base de la cola; los machos adultos desarrollan tonos azulados, turquesa o celestes brillantes en los flancos y garganta.',
+    ethologyBehavior:
+      'Estrictamente diurna y heliotérmica; forrajea activamente en el suelo soleado sacando la lengua bífida con frecuencia para rastrear insectos, arañas, grillos y pequeños invertebrados.',
+    reproductionNotes:
+      'Ovípara; deposita entre 2 y 4 huevos en madrigueras excavadas en suelo arenoso o suelto.',
+    safetyCurationNotes:
+      'Totalmente inofensiva (ambitoRegistro: "externo" · corredor: Caribe / Sur; anteriormente Ameiva quadrilineata). Diferenciar de Holcosus festivus (CBLS-SP-370), que tiene una sola franja dorsal central ancha y brillante en lugar de cuatro líneas longitudinales.',
+    bioacousticsNotes: 'Sin vocalización.',
+    featuredNote:
+      'Lagartija corredora diurna de cuatro líneas longitudinales claras y flancos celestes en machos, común en claros soleados del Caribe y Pacífico Sur.',
+    references: REF_HERP,
+    fotoCredito: 'Shelley Rutkin · iNaturalist (Puntarenas, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/421128641',
+  },
+  {
+    num: 641,
+    scientificName: 'Trachemys venusta',
+    commonName: 'Jicotea',
+    taxon: 'Reptiles',
+    orderFamily: 'Testudines · Emydidae',
+    regionBiogeografica: 'Dulceacuícola',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/775100749/medium.jpg',
+    altitudinalRange: '0–800 m s. n. m.',
+    habitat:
+      'Ríos de corriente lenta, lagunas, humedales, canales, pantanos y embalses de tierras bajas (ambitoRegistro: "externo" · Ríos / Lagunas).',
+    description:
+      'Tortuga semiacuática mediana a grande (caparazón de 25–45 cm) con caparazón ovalado verde-oliva a pardo adornado con ocelos concéntricos amarillos y anaranjados, y cabeza/cuello rayados de amarillo con una conspicua franja postorbital anaranjada o rojiza.',
+    ethologyBehavior:
+      'Diurna y semiacuática; suele asolearse en grupos sobre troncos flotantes u orillas despejadas, lanzándose rápidamente al agua ante cualquier perturbación. Omnívora (plantas acuáticas, frutos, insectos, peces pequeños y carroña).',
+    reproductionNotes:
+      'Ovípara; durante la estación seca la hembra excava nidos en bancos arenosos o tierra soleada cerca del agua, depositando de 9 a 25 huevos blancos elípticos.',
+    safetyCurationNotes:
+      'Especie dulceacuícola de ríos y lagunas (ambitoRegistro: "externo" · corredor: Ríos / Lagunas; poblaciones del Caribe/Norte tratadas también en el complejo T. venusta / T. emolli). Proteger sitios de anidación y evitar extracción como mascota.',
+    bioacousticsNotes: 'Sin vocalización.',
+    featuredNote:
+      'Tortuga de agua dulce muy reconocible por sus ocelos amarillos en el caparazón y franja anaranjada detrás del ojo; frecuente asoleándose en troncos.',
+    references: REF_HERP,
+    fotoCredito: 'op-viviyan · iNaturalist (Alajuela, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/420482871',
+  },
+  // =========================================================================
+  // ANFIBIOS — LOTE 7 (5 nuevas · CBLS-SP-642 a CBLS-SP-646)
+  // =========================================================================
+  {
+    num: 642,
+    scientificName: 'Bolitoglossa schizodactyla',
+    commonName: 'Salamandra de bosque',
+    taxon: 'Anfibios',
+    orderFamily: 'Caudata · Plethodontidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/698845473/medium.jpg',
+    altitudinalRange: '50–1 200 m s. n. m.',
+    habitat:
+      'Bosques muy húmedos de tierras bajas y piedemonte, vegetación baja, hojas anchas y bromelias (ambitoRegistro: "externo" · Húmedo).',
+    description:
+      'Salamandra sin pulmones de tamaño mediano (longitud total 9–14 cm), dorso pardo oscuro a negro brillante con manchas o bandas laterales pálidas o rojizas y patas parcialmente palmadas con dedos más escotados que otras Bolitoglossa de tierras bajas.',
+    ethologyBehavior:
+      'Nocturna y arborícola; forrajea sobre hojas húmedas del sotobosque tras lluvias y se oculta de día en axilas de bromelias o bajo corteza húmeda.',
+    reproductionNotes:
+      'Desarrollo directo sin fase de renacuajo; deposita huevos terrestres en microhábitats húmedos.',
+    safetyCurationNotes:
+      'Especie de curaduría estricta para Costa Rica (distribución principal en Panamá y posible presencia limítrofe en bosque húmedo; ambitoRegistro: "externo" · Húmedo). Protocolo Academia CBLS: no manipular (bioseguridad Bd/Bsal) y fotografiar manos/pies y flanco.',
+    bioacousticsNotes: 'Sin vocalización.',
+    featuredNote:
+      'Salamandra pletodóntida nocturna de bosque húmedo con dedos menos palmados que otras Bolitoglossa de bajura.',
+    references: REF_AMPH,
+    fotoCredito: 'Steven (Esteban) Mendez · iNaturalist',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/381901240',
+  },
+  {
+    num: 643,
+    scientificName: 'Nototriton sp.',
+    commonName: 'Salamandra de musgo (curaduría)',
+    taxon: 'Anfibios',
+    orderFamily: 'Caudata · Plethodontidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl: '/assets/aistudio/image_831c7116.png',
+    altitudinalRange: '900–2 600 m s. n. m.',
+    habitat:
+      'Colchones espesos de musgo epífito, bromelias y troncos húmedos de bosques nubosos y montanos del CBLS y Cordillera de Talamanca (Nuboso / CBLS).',
+    description:
+      'Ficha taxonómica de respaldo curatorial para salamandras musgueras diminutas del género Nototriton (<40 mm LHC), de cuerpo muy grácil, ~13 surcos costales, cola larga y extremidades diminutas con dedos reducidos. Se utiliza cuando la fotografía de campo no permite separar con certeza a nivel de especie (ej. N. tapanti, N. abscondens, N. gamezi o N. richardi).',
+    ethologyBehavior:
+      'Críptica, nocturna y estrechamente ligada a microhábitats saturados de humedad en musgo sobre ramas y troncos; respiración 100% cutánea.',
+    reproductionNotes:
+      'Desarrollo directo terrestre; las puestas se esconden dentro de tapetes de musgo empapado.',
+    safetyCurationNotes:
+      'CURADURÍA TAXONÓMICA CBLS (ambitoRegistro: "cbls" · Nuboso / CBLS). Usar este respaldo siempre que la evidencia fotográfica confirme el género Nototriton sin permitir asignar epíteto seguro (nunca usar Chiropterotriton, género ausente en Costa Rica). Aplicar bioseguridad estricta contra Bd/Bsal y no manipular.',
+    bioacousticsNotes: 'Sin vocalización.',
+    featuredNote:
+      'Respaldo curatorial del CBLS para salamandras musgueras diminutas (Nototriton) cuando la foto no permite confirmar especie exacta.',
+    references: REF_AMPH,
+    fotoCredito: 'Reynerfoto_naturalistacr (ej. Nototriton tapanti)',
+  },
+  {
+    num: 644,
+    scientificName: 'Oedipina sp.',
+    commonName: 'Salamandra lombriz (fosorial)',
+    taxon: 'Anfibios',
+    orderFamily: 'Caudata · Plethodontidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl: '/assets/aistudio/image_31a91dbf.png',
+    altitudinalRange: '0–2 500 m s. n. m.',
+    habitat:
+      'Suelo húmedo, hojarasca profunda, bajo troncos en descomposición, piedras y musgo en bosques húmedos y de transición (Transición / CBLS).',
+    description:
+      'Ficha taxonómica de respaldo curatorial para salamandras lombriz fosoriales del género Oedipina, inconfundibles por su cuerpo sumamente alargado y cilíndrico con 17 a 21+ surcos costales, extremidades diminutas y cola larguísima (1,5 a 2 veces el largo del cuerpo).',
+    ethologyBehavior:
+      'Fosorial y nocturna; se desplaza por galerías en tierra húmeda y bajo madera podrida alimentándose de diminutos invertebrados del suelo.',
+    reproductionNotes:
+      'Desarrollo directo terrestre bajo troncos húmedos o galerías subterráneas; la hembra custodia la puesta.',
+    safetyCurationNotes:
+      'CURADURÍA TAXONÓMICA CBLS (ambitoRegistro: "cbls" · Transición / CBLS). Usar este respaldo cuando se confirme el género Oedipina (>17 surcos costales) pero falten detalles craneales, de coloración o localidad para asignar especie exacta (ej. O. uniformis, O. poelzi o O. altura). Devolver siempre el tronco a su posición original y no manipular.',
+    bioacousticsNotes: 'Sin vocalización.',
+    featuredNote:
+      'Respaldo curatorial del CBLS para salamandras lombriz fosoriales (Oedipina, 17–21+ surcos costales) sin determinación específica confirmada.',
+    references: REF_AMPH,
+    fotoCredito: 'Reynerfoto_naturalistacr (ej. Oedipina poelzi)',
+  },
+  {
+    num: 645,
+    scientificName: 'Ecnomiohyla miliaria',
+    commonName: 'Rana de dosel',
+    taxon: 'Anfibios',
+    orderFamily: 'Anura · Hylidae',
+    regionBiogeografica: 'Caribe / Llanuras del Norte',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/56650444/medium.jpeg',
+    altitudinalRange: '0–1 300 m s. n. m.',
+    habitat:
+      'Dosel alto de bosques lluviosos primarios y maduros, huecos de árboles llenos de agua y epífitas (ambitoRegistro: "externo" · Bosque lluvioso).',
+    description:
+      'Rana arborícola grande y espectacular (60–106 mm) del dosel, con piel verrugosa críptica verde liquenoso, gris o pardo moteado, extensas membranas interdigitales y flecos cutáneos en brazos y piernas que le permiten planear entre ramas altas; los machos poseen una espina prepólica prominente.',
+    ethologyBehavior:
+      'Estrictamente nocturna y de dosel alto; rara vez desciende al suelo. Los machos vocalizan desde huecos inundados en troncos altos durante noches lluviosas.',
+    reproductionNotes:
+      'Deposita huevos en cavidades de árboles con agua (fitotelmas), donde se desarrollan los renacuajos.',
+    safetyCurationNotes:
+      'Especie de dosel de registro sumamente infrecuente en Costa Rica (ambitoRegistro: "externo" · Bosque lluvioso; comparar en curaduría con Ecnomiohyla sukia y E. veraguensis). Evitar manipulación (bioseguridad Bd).',
+    bioacousticsNotes:
+      'Canto grave, retumbante y espaciado emitido desde el dosel alto, a menudo resonando dentro de cavidades de troncos.',
+    featuredNote:
+      'Rana planeadora gigante del dosel lluvioso con flecos cutáneos y extensas membranas en patas; especie críptica muy rara.',
+    references: REF_AMPH,
+    fotoCredito: 'gecko_eb · iNaturalist',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/35888605',
+  },
+  {
+    num: 646,
+    scientificName: 'Agalychnis lemur',
+    commonName: 'Rana hoja',
+    taxon: 'Anfibios',
+    orderFamily: 'Anura · Phyllomedusidae',
+    regionBiogeografica: 'Caribe / Llanuras del Norte',
+    iucn: 'CR',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/772281396/medium.jpg',
+    altitudinalRange: '400–1 600 m s. n. m.',
+    habitat:
+      'Bosques muy húmedos premontanos y nubosos de la vertiente Caribe y estribaciones húmedas, vegetación sobre charcas tranquilas y remansos (ambitoRegistro: "externo" · Bosque nuboso).',
+    description:
+      'Rana hoja pequeña y sumamente grácil (30–50 mm) de extremidades muy delgadas y enormes ojos saltones con iris gris-plateado y pupila vertical. De día es verde lima brillante (camuflada bajo hojas) y de noche cambia a pardo rojizo o morado-bronceado.',
+    ethologyBehavior:
+      'Nocturna, lenta y arborícola; camina cuidadosamente por ramas finas en lugar de dar grandes saltos, cazando insectos pequeños.',
+    reproductionNotes:
+      'Deposita masas gelatinosas de 15 a 30 huevos verde pálido sobre el haz o envés de hojas colgantes sobre pozas tranquilas, donde caen los renacuajos al eclosionar.',
+    safetyCurationNotes:
+      'EN PELIGRO CRÍTICO (CR · anteriormente Hylomantis lemur; ambitoRegistro: "externo" · Bosque nuboso). Severamente afectada por quitridiomicosis (Bd) y pérdida de hábitat. Ocultar coordenadas exactas en registros sensibles, NO manipular y aplicar bioseguridad estricta.',
+    bioacousticsNotes:
+      'Canto suave y corto tipo chasquido («tik» agudo) emitido esporádicamente desde la vegetación sobre charcas.',
+    featuredNote:
+      'Rana hoja En Peligro Crítico (CR) de extremidades muy delgadas y grandes ojos plateados; cambia de verde lima de día a pardo de noche.',
+    references: REF_AMPH,
+    fotoCredito: 'Baptiste Limousin · iNaturalist (Limón, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/419096086',
+  },
+  // =========================================================================
+  // ANFIBIOS Y CECILIAS — LOTE 8 (6 nuevas · CBLS-SP-647 a CBLS-SP-652)
+  // =========================================================================
+  {
+    num: 647,
+    scientificName: 'Incilius valliceps',
+    commonName: 'Sapo común',
+    taxon: 'Anfibios',
+    orderFamily: 'Anura · Bufonidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/5129829/medium.jpg',
+    altitudinalRange: '0–1 800 m s. n. m.',
+    habitat:
+      'Bordes de bosque, cafetales con sombra, senderos húmedos, potreros arbolados y áreas peridomésticas (Bordes / CBLS).',
+    description:
+      'Sapo terrestre de tamaño mediano (55–100 mm) con crestas craneales prominentes, glándulas parotoides triangulares bien marcadas, franja dorsal clara frecuente y banda lateral oscura bordeada por tubérculos blanquecinos.',
+    ethologyBehavior:
+      'Nocturno y terrestre; depreda hormigas, escarabajos y otros invertebrados en el suelo. De día se refugia bajo troncos, piedras o hojarasca.',
+    reproductionNotes:
+      'Se reproduce en charcas temporales y remansos tras las lluvias; los machos vocalizan en coro desde las orillas y depositan largos cordones gelatinosos de huevos.',
+    safetyCurationNotes:
+      'Nota taxonómica CBLS (ambitoRegistro: "cbls" · Bordes / CBLS): en Costa Rica las poblaciones tradicionalmente asignadas a I. valliceps corresponden en gran medida al complejo Incilius nebulifer / I. coccifer / I. melanochlorus según elevación; fotografiar crestas craneales y glándulas parotoides para curaduría. Secreciones parotoides irritantes para mascotas; no manipular (bioseguridad Bd).',
+    bioacousticsNotes:
+      'Trino vibrante, nasal y sostenido de 2 a 4 segundos emitido en noches lluviosas cerca de charcas.',
+    featuredNote:
+      'Sapo común de bordes y áreas húmedas con crestas craneales marcadas y franja lateral clara; valioso controlador de insectos.',
+    references: REF_AMPH,
+    fotoCredito: 'Chris Harrison · iNaturalist (Los Chiles, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/4281119',
+  },
+  {
+    num: 648,
+    scientificName: 'Leptodactylus melanonotus',
+    commonName: 'Rana de ribera',
+    taxon: 'Anfibios',
+    orderFamily: 'Anura · Leptodactylidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/209723261/medium.jpeg',
+    altitudinalRange: '0–1 500 m s. n. m.',
+    habitat:
+      'Orillas fangosas de quebradas lentas, charcas, zanjas húmedas, lagunas y bordes de bosque en sectores bajos y medios (Quebradas / CBLS).',
+    description:
+      'Rana terrestre pequeña a mediana (32–50 mm) de coloración pardo oscura a grisácea con verrugas pequeñas, vientre moteado oscuro, labios claros y dedos posteriores con rebordes dérmicos estrechos; los machos presentan dos espinas córneas negras en cada pulgar.',
+    ethologyBehavior:
+      'Nocturna y semicriptica en márgenes de agua y pastizales anegados; salta ágilmente hacia el agua o la vegetación densa al ser perturbada.',
+    reproductionNotes:
+      'Construye nidos de espuma flotantes en la superficie de charcas someras o depresiones inundadas; los renacuajos negros nadan en cardúmenes compactos.',
+    safetyCurationNotes:
+      'Registrada en bordes de quebradas y humedales (ambitoRegistro: "cbls" · Quebradas / CBLS). Evitar manipulación directa (bioseguridad contra quitridiomicosis Bd).',
+    bioacousticsNotes:
+      'Llamado repetitivo corto y metálico tipo «clok-clok» o «uik» emitido desde vegetación ribereña.',
+    featuredNote:
+      'Rana ribereña pardo oscura que elabora nidos de espuma sobre charcas tranquilas y márgenes de quebradas.',
+    references: REF_AMPH,
+    fotoCredito: 'sebastiaanbosma · iNaturalist (Pococí, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/123776311',
+  },
+  {
+    num: 649,
+    scientificName: 'Lithobates vaillanti',
+    commonName: 'Rana verde de río',
+    taxon: 'Anfibios',
+    orderFamily: 'Anura · Ranidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/622156727/medium.jpg',
+    altitudinalRange: '0–850 m s. n. m.',
+    habitat:
+      'Ríos de corriente lenta, lagunas, pantanos y quebradas permanentes de tierras bajas en ambas vertientes (ambitoRegistro: "externo" · Ríos / Tierras bajas).',
+    description:
+      'Rana acuática robusta y grande (70–125 mm) con dorso verde brillante en la mitad anterior que se torna pardo oliváceo hacia la parte posterior, pliegues dorsolaterales marcados, tímpano grande y patas traseras ampliamente palmeadas.',
+    ethologyBehavior:
+      'Predominantemente nocturna y muy acuática; permanece semisumergida en remansos con solo ojos y narinas fuera del agua, cazando insectos, ranas pequeñas y crustáceos.',
+    reproductionNotes:
+      'Se reproduce durante gran parte del año en pozas tranquilas y lagunas, depositando masas extensas de huevos adheridas a vegetación acuática.',
+    safetyCurationNotes:
+      'Especie acuática de bajura (ambitoRegistro: "externo" · Ríos / Tierras bajas; contrastar en montaña con Lithobates taylori / L. warszewitschii). No manipular; aplicar protocolo de bioseguridad Bd.',
+    bioacousticsNotes:
+      'Gruñido grave y áspero emitido desde el agua o márgenes fangosos durante la noche.',
+    featuredNote:
+      'Gran rana verde acuática de ríos y lagunas de tierras bajas con pliegues dorsolaterales y patas muy palmeadas.',
+    references: REF_AMPH,
+    fotoCredito: 'jonah_joestar · iNaturalist (Alajuela, CR)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/341725071',
+  },
+  {
+    num: 650,
+    scientificName: 'Oscaecilia osae',
+    commonName: 'Cecilia de Osa',
+    taxon: 'Anfibios',
+    orderFamily: 'Gymnophiona · Caeciliidae',
+    regionBiogeografica: 'Pacífico Sur / Osa',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/92404259/medium.jpg',
+    altitudinalRange: '0–400 m s. n. m.',
+    habitat:
+      'Suelos húmedos, hojarasca profunda, bajo troncos podridos y áreas ribereñas del bosque muy húmedo del Pacífico Sur y Península de Osa (ambitoRegistro: "externo" · Osa / Pacífico Sur).',
+    description:
+      'Anfibio ápodo (sin extremidades) extremadamente delgado y alargado (30–45 cm), de aspecto vermiforme con numerosos anillos primarios gris azulado o pardo violáceo, hocico proyectado sobre la boca y ojos diminutos cubiertos por hueso.',
+    ethologyBehavior:
+      'Estrictamente fosorial y subterránea; excava galerías en suelos fangosos y emerge raramente a la superficie tras lluvias torrenciales. Se alimenta de lombrices e insectos del suelo.',
+    reproductionNotes:
+      'Biología reproductiva poco documentada; probablemente vivípara o de desarrollo directo en galerías subterráneas húmedas.',
+    safetyCurationNotes:
+      'ENDÉMICA DEL PACÍFICO SUR DE COSTA RICA (IUCN: Datos Insuficientes DD — catalogada aquí como LC por esquema de base con alerta de curaduría estricta; ambitoRegistro: "externo" · Osa / Pacífico Sur). Inofensiva (NO es serpiente); no manipular y proteger localidades exactas.',
+    bioacousticsNotes: 'Sin vocalización.',
+    featuredNote:
+      'Anfibio sin patas endémico de la Península de Osa y Pacífico Sur; raramente observado salvo tras lluvias intensas.',
+    references: REF_AMPH,
+    fotoCredito: 'f_fleming-ochoverde · iNaturalist (Puntarenas, CR)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/57904818',
+  },
+  {
+    num: 651,
+    scientificName: 'Caecilia sp.',
+    commonName: 'Cecilia (curaduría)',
+    taxon: 'Anfibios',
+    orderFamily: 'Gymnophiona · Caeciliidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/267512930/medium.jpeg',
+    altitudinalRange: '0–1 500 m s. n. m.',
+    habitat:
+      'Suelos húmedos, hojarasca, bordes de quebradas y bosques húmedos donde emergen anfibios ápodos tras lluvias intensas (ambitoRegistro: "externo" · Curaduría / Suelo húmedo).',
+    description:
+      'Ficha taxonómica de respaldo curatorial para cecilias (anfibios ápodos del orden Gymnophiona) cuando la evidencia fotográfica confirma un anfibio anillado sin patas pero no permite diferenciar con certeza entre Gymnopis multiplicata, Dermophis spp. u Oscaecilia.',
+    ethologyBehavior:
+      'Fosorial y discreta; vive bajo tierra o entre raíces y hojarasca húmeda, saliendo ocasionalmente a caminos o suelos inundados durante aguaceros nocturnos.',
+    reproductionNotes:
+      'Muchas especies neotropicales de cecilias son vivíparas o presentan cuidado parental de puestas subterráneas.',
+    safetyCurationNotes:
+      'CURADURÍA ESTRICTA DE ANFIBIOS ÁPODOS (ambitoRegistro: "externo" · Curaduría / Suelo húmedo). Nunca confundir con serpientes ni lombrices; documentar cabeza lateral, posición del tentáculo sensorial y anillos corporales a distancia sin manipular (bioseguridad Bd).',
+    bioacousticsNotes: 'Sin vocalización.',
+    featuredNote:
+      'Ficha de respaldo curatorial para cecilias (Gymnophiona) observadas en suelos húmedos sin confirmación específica.',
+    references: REF_AMPH,
+    fotoCredito: 'Alejandro Lopez · iNaturalist (Cundinamarca, Colombia)',
+    fotoLicencia: 'CC BY-NC-SA',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/154800217',
+  },
+  {
+    num: 652,
+    scientificName: 'Bolitoglossa sp.',
+    commonName: 'Complejo de salamandras (respaldo)',
+    taxon: 'Anfibios',
+    orderFamily: 'Caudata · Plethodontidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl: '/assets/aistudio/image_6772b35f.png',
+    altitudinalRange: '0–3 200 m s. n. m.',
+    habitat:
+      'Bosques nubosos, robledales, bromelias, vegetación nocturna de sotobosque, musgo y troncos húmedos de todo el eje CBLS y Talamanca (CBLS / Talamanca).',
+    description:
+      'Ficha taxonómica de respaldo curatorial para salamandras de lengua de hongo del género Bolitoglossa (extremidades con dedos parcial o totalmente palmados, ~13 surcos costales) cuando la foto de campo no permite distinguir con certeza especies cercanas o crípticas (ej. complejo B. subpalmata, B. pesrubra, B. robusta, B. colonnea o B. striatula).',
+    ethologyBehavior:
+      'Nocturna, de respiración exclusivamente cutánea; trepa sobre hojas húmedas y bromelias en noches con neblina o llovizna.',
+    reproductionNotes:
+      'Desarrollo directo sin fase acuática de renacuajo; puestas terrestres custodiadas en musgo o bajo corteza.',
+    safetyCurationNotes:
+      'CURADURÍA TAXONÓMICA CBLS (ambitoRegistro: "cbls" · CBLS / Talamanca). Usar esta ficha de respaldo siempre que exista duda a nivel de especie dentro de Bolitoglossa (recordar que Chiropterotriton NO habita en Costa Rica). Protocolo Academia CBLS: no manipular, aplicar bioseguridad Bd/Bsal y anotar altitud exacta.',
+    bioacousticsNotes: 'Sin vocalización.',
+    featuredNote:
+      'Respaldo curatorial oficial del CBLS para salamandras del género Bolitoglossa cuando la fotografía no permite confirmar especie exacta.',
+    references: REF_AMPH,
+    fotoCredito: 'Reynerfoto_naturalistacr (ej. Bolitoglossa colonnea)',
+  },
+  // =========================================================================
+  // INVERTEBRADOS — LOTE 9: ARÁCNIDOS (4 nuevas · CBLS-SP-653 a CBLS-SP-656)
+  // =========================================================================
+  {
+    num: 653,
+    scientificName: 'Pamphobeteus sp.',
+    commonName: 'Tarántula de bosque / Tarántula terrizo',
+    taxon: 'Arácnidos',
+    orderFamily: 'Araneae · Theraphosidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/156595646/medium.jpg',
+    altitudinalRange: '400–2 200 m s. n. m.',
+    habitat:
+      'Suelo de bosque húmedo, taludes con musgo, raíces huecas y madrigueras entre hojarasca en laderas del CBLS y Talamanca (CBLS / Talamanca).',
+    description:
+      'Tarántula terrestre robusta de gran porte, de coloración pardo oscura a negruzca con setas largas y reflejos tenues en el caparazón o fémures según sexo y muda; ficha de curaduría para terafósidos grandes de bosque húmedo.',
+    ethologyBehavior:
+      'Nocturna y oportunista; aguarda presas (insectos grandes y pequeños vertebrados) desde la entrada de su refugio bajo raíces o piedras.',
+    reproductionNotes:
+      'Los machos adultos vagan en época lluviosa buscando madrigueras de hembras; las hembras son longevas y resguardan un saco de huevos de seda en su cueva.',
+    safetyCurationNotes:
+      'PRECAUCIÓN CON PELOS URTICANTES (ambitoRegistro: "cbls" · CBLS / Talamanca). Observar y fotografiar SIEMPRE a distancia segura sin manipular ni provocar; ante estrés puede patear setas urticantes irritantes para piel y ojos. Verificar en curaduría frente a géneros locales de Costa Rica (Sericopelma, Megaphobema, Abdomegaphobema).',
+    bioacousticsNotes: 'Sin vocalización aérea; percibe vibraciones del sustrato.',
+    featuredNote:
+      'Tarántula terrestre robusta de bosque húmedo; documentar siempre a distancia por presencia de pelos urticantes.',
+    references: REF_ARACH,
+    fotoCredito: 'danielblanco521 · iNaturalist (Heath River Wildlife Center)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/94405935',
+  },
+  {
+    num: 654,
+    scientificName: 'Psalmopoeus reduncus',
+    commonName: 'Tarántula arborícola de Costa Rica',
+    taxon: 'Arácnidos',
+    orderFamily: 'Araneae · Theraphosidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/718254354/medium.jpg',
+    altitudinalRange: '0–1 800 m s. n. m.',
+    habitat:
+      'Cortezas, huecos de árboles, bromelias epífitas y troncos con musgo de bosques húmedos y premontanos (Bosque húmedo / CBLS).',
+    description:
+      'Tarántula arborícola esbelta y ágil de Costa Rica (envergadura 9–13 cm), coloración pardo olivácea a chocolate oscuro con largas patas peludas, franjas claras sutiles en el abdomen en juveniles y almohadillas tarsales iridiscentes para trepar.',
+    ethologyBehavior:
+      'Estrictamente nocturna y arborícola; teje tubos de seda disimulados con líquenes y detritos sobre troncos o dentro de bromelias.',
+    reproductionNotes:
+      'La hembra produce una ooteca esférica de seda dentro de su refugio arbóreo y custodia a las crías hasta sus primeras mudas.',
+    safetyCurationNotes:
+      'OBSERVACIÓN A DISTANCIA SEGURA (ambitoRegistro: "cbls" · Bosque húmedo / CBLS). Carece de pelos urticantes, pero es extremadamente rápida y defensiva si se acorrala; su mordedura es dolorosa aunque sin riesgo letal documentado. No manipular ni desalojar de su refugio.',
+    bioacousticsNotes: 'Sin vocalización; puede producir leve estridulación defensiva.',
+    featuredNote:
+      'Tarántula arborícola ágil y emblemática de Costa Rica que habita troncos con musgo y bromelias en bosque húmedo.',
+    references: REF_ARACH,
+    fotoCredito: 'Bastian Gargiulo · iNaturalist (Osa, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/391963867',
+  },
+  {
+    num: 655,
+    scientificName: 'Brachypelma / Sericopelma sp.',
+    commonName: 'Tarántula de madriguera (curaduría)',
+    taxon: 'Arácnidos',
+    orderFamily: 'Araneae · Theraphosidae',
+    regionBiogeografica: 'Tierras Bajas (Ambas Vertientes)',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/57394716/medium.jpg',
+    altitudinalRange: '0–1 600 m s. n. m.',
+    habitat:
+      'Madrigueras excavadas en taludes, potreros arbolados, cafetales y bordes de bosque en corredores biológicos (ambitoRegistro: "externo" · Corredores / Curaduría).',
+    description:
+      'Ficha taxonómica de respaldo curatorial para tarántulas terrestres cavadoras de los géneros Sericopelma, Tliltocatl o Brachypelma (en sentido amplio), de cuerpo aterciopelado oscuro o con pelos rojizos/dorados cuando la foto no permite determinación específica.',
+    ethologyBehavior:
+      'Nocturna y sedentaria; excava galerías tubulares forradas ligeramente con seda en taludes de tierra firme y sale al anochecer.',
+    reproductionNotes:
+      'Crecimiento lento y alta longevidad en hembras; vulnerables a extracción ilegal para comercio de mascotas y atropello vial de machos errantes.',
+    safetyCurationNotes:
+      'PRECAUCIÓN POR PELOS URTICANTES Y CURADURÍA (ambitoRegistro: "externo" · Corredores / Curaduría). Documentar a distancia segura sin tocar ni extraer; recordar que en Costa Rica muchas especies históricamente citadas como Brachypelma hoy pertenecen a Tliltocatl o Sericopelma.',
+    bioacousticsNotes: 'Sin vocalización.',
+    featuredNote:
+      'Respaldo curatorial para tarántulas cavadoras terrestres (Sericopelma / complejo Brachypelma) en corredores biológicos.',
+    references: REF_ARACH,
+    fotoCredito: 'Alex Novarro · iNaturalist (Sarapiquí, Costa Rica)',
+    fotoLicencia: 'CC BY',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/36317131',
+  },
+  {
+    num: 656,
+    scientificName: 'Cupiennius salei',
+    commonName: 'Araña errante de bromelias',
+    taxon: 'Arácnidos',
+    orderFamily: 'Araneae · Trechaleidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/743592186/medium.jpg',
+    altitudinalRange: '0–1 900 m s. n. m.',
+    habitat:
+      'Bromelias epífitas, platanillas, hojas anchas de sotobosque y bordes de cafetales y bosque nuboso (Nuboso / CBLS).',
+    description:
+      'Araña cazadora grande (longitud corporal 25–35 mm; envergadura hasta 10 cm), dorso pardo rojizo o grisáceo con patrón foliar sutil, patas fuertes con manchas anilladas y faz ventral clara sin las marcas negras y rojas típicas de Phoneutria.',
+    ethologyBehavior:
+      'Nocturna y cazadora al acecho sin telaraña de captura; de día se oculta en axilas de bromelias o bajo hojas de banano y heliconias.',
+    reproductionNotes:
+      'La hembra transporta un saco de huevos blanco esférico sujeto a sus hileras y quelíceros hasta la eclosión de las crías.',
+    safetyCurationNotes:
+      'OBSERVAR A DISTANCIA SEGURA (ambitoRegistro: "cbls" · Nuboso / CBLS). Aunque su veneno es mucho más leve que el de Phoneutria boliviensis (araña bananera), frecuentemente se confunde con ella en campo; NO manipular y fotografiar quelíceros y patrón dorsal con zoom.',
+    bioacousticsNotes:
+      'Los machos producen vibraciones de cortejo transmitidas a través de las hojas de bromelias y bananos.',
+    featuredNote:
+      'Gran araña cazadora nocturna de bromelias y hojas anchas; clave diferenciarla a distancia de Phoneutria.',
+    references: REF_ARACH,
+    fotoCredito: 'Roster Moraga · iNaturalist (La Cruz, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/404875301',
+  },
+  // =========================================================================
+  // INVERTEBRADOS — LOTE 9: INSECTOS (5 nuevas · CBLS-SP-657 a CBLS-SP-661)
+  // =========================================================================
+  {
+    num: 657,
+    scientificName: 'Heliconius melpomene',
+    commonName: 'Heliconia / Mariposa pasión',
+    taxon: 'Insectos',
+    orderFamily: 'Lepidoptera · Nymphalidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/53387659/medium.jpg',
+    altitudinalRange: '0–1 800 m s. n. m.',
+    habitat:
+      'Bordes de bosque húmedo, claros soleados, senderos con bejucos de Passiflora y cafetales biodiversos (Bordes / CBLS).',
+    description:
+      'Mariposa alargada de alas negro aterciopelado con intensa banda carmesí en las alas anteriores y barra amarilla en las posteriores (en Costa Rica, subespecie H. melpomene rosina); célebre co-mimética mülleriana de Heliconius erato.',
+    ethologyBehavior:
+      'Diurna, de vuelo lento y conspicuo; se alimenta de néctar y polen (lo que le otorga gran longevidad) y duerme en perchas comunales sobre ramas delgadas.',
+    reproductionNotes:
+      'Las larvas se alimentan exclusivamente de plantas hospederas del género Passiflora (granadillas y maracuyás silvestres), acumulando compuestos defensivos.',
+    safetyCurationNotes:
+      'LEPIDÓPTERO SENSIBLE (ambitoRegistro: "cbls" · Bordes / CBLS). Fotografiar sin capturar ni tocar las alas (las escamas se dañan irreversiblemente). En curaduría, separar de Heliconius erato revisando el número de puntos rojos en la base ventral del ala posterior.',
+    bioacousticsNotes: 'Sin vocalización.',
+    featuredNote:
+      'Mariposa negra con bandas roja y amarilla que forma un clásico anillo de mimetismo mülleriano junto a Heliconius erato.',
+    references: REF_INSECT,
+    fotoCredito:
+      'bridgitte1234 · iNaturalist (Provincia de Puntarenas, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/33956502',
+  },
+  {
+    num: 658,
+    scientificName: 'Phanaeus pyrois',
+    commonName: 'Escarabajo estercolero iridiscente',
+    taxon: 'Insectos',
+    orderFamily: 'Coleoptera · Scarabaeidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/253330939/medium.jpeg',
+    altitudinalRange: '0–1 800 m s. n. m.',
+    habitat:
+      'Suelo de bosque húmedo, bordes boscosos, senderos y potreros arbolados con presencia de fauna silvestre (Potreros / Bosque).',
+    description:
+      'Escarabajo coprófago compacto y robusto (13–20 mm) con brillo metálico deslumbrante que varía entre rojo cobrizo, verde esmeralda, azul eléctrico o negro violáceo; los machos mayores portan un cuerno cefálico recurvado y pronoto triangular esculpido.',
+    ethologyBehavior:
+      'Diurno; localiza estiércol de mamíferos silvestres (monos, dantas, felinos) y carroña mediante el olfato, enterrando porciones en túneles profundos para reciclar nutrientes.',
+    reproductionNotes:
+      'La pareja coopera cavando galerías subterráneas donde moldean bolas nido de estiércol para el desarrollo larvario.',
+    safetyCurationNotes:
+      'BIOINDICADOR CLAVE DE SALUD DEL SUELO (ambitoRegistro: "cbls" · Potreros / Bosque). Inofensivo; documentar en su sitio sin extraer ni perturbar su labor de reciclaje de nutrientes y dispersión secundaria de semillas.',
+    bioacousticsNotes: 'Zumbido grave en vuelo diurno bajo sobre el sotobosque.',
+    featuredNote:
+      'Escarabajo estercolero metálico iridiscente esencial para el reciclaje de nutrientes y salud ecológica del bosque.',
+    references: REF_INSECT,
+    fotoCredito: 'yoley · iNaturalist (Finca El Nisperal)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/147242415',
+  },
+  {
+    num: 659,
+    scientificName: 'Odontotaenius disjunctus',
+    commonName: 'Escarabajo de tronco podrido',
+    taxon: 'Insectos',
+    orderFamily: 'Coleoptera · Passalidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/235146321/medium.jpg',
+    altitudinalRange: '800–2 600 m s. n. m.',
+    habitat:
+      'Interior de troncos caídos en descomposición húmeda de robledales y bosques montanos (Robledales / CBLS).',
+    description:
+      'Escarabajo pasálido alargado y aplanado (30–40 mm), negro azabache brillante con élitros profundamente estriados, pequeño cuerno frontal curvado hacia adelante y flecos dorados en el margen del tórax y patas.',
+    ethologyBehavior:
+      'Subsocial; adultos y larvas conviven dentro de galerías excavadas en madera podrida, descomponiendo celulosa y comunicándose mediante chirridos de estridulación.',
+    reproductionNotes:
+      'Cuidado parental notable: ambos padres mastican pulpa de madera enriquecida con sus simbiontes intestinales para alimentar a las larvas.',
+    safetyCurationNotes:
+      'CURADURÍA ENTOMOLÓGICA CBLS (ambitoRegistro: "cbls" · Robledales / CBLS). En Costa Rica, los pasálidos de robledales montanos incluyen especies centroamericanas cercanas (ej. Odontotaenius striatopunctatus, Heliscus, Passalus y Proculus); registrar sin destruir los troncos ni manipular las colonias.',
+    bioacousticsNotes:
+      'Produce más de una docena de señales acústicas de estridulación frotando el abdomen contra las alas bajo los élitros.',
+    featuredNote:
+      'Escarabajo negro brillante subsocial de madera podrida que cuida a sus larvas y se comunica por estridulación.',
+    references: REF_INSECT,
+    fotoCredito: 'The Leach · iNaturalist (FL, US)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/137658403',
+  },
+  {
+    num: 660,
+    scientificName: 'Bombus ephippiatus',
+    commonName: 'Abejorro de montaña',
+    taxon: 'Insectos',
+    orderFamily: 'Hymenoptera · Apidae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Diurna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/542169004/medium.jpg',
+    altitudinalRange: '1 200–3 400 m s. n. m.',
+    habitat:
+      'Bosques nubosos, robledales, bordes floridos, cafetales de altura, cultivos de mora/aguacate y páramos del CBLS y Cerro de la Muerte (CBLS / Páramo).',
+    description:
+      'Abejorro robusto y muy peludo de tierras altas mesoamericanas, con tórax negro aterciopelado, collar y segmentos anteriores del abdomen amarillo brillante o anaranjado-rojizo y extremo abdominal negro (polimórfico según elevación).',
+    ethologyBehavior:
+      'Diurno y activo incluso con temperaturas frías y neblina; realiza polinización por zumbido (buzz pollination) fundamental para flora de montaña y cultivos de la Zona de los Santos.',
+    reproductionNotes:
+      'Eusocial; forma colonias en cavidades subterráneas, troncos huecos o bajo macollas densas de pasto y musgo.',
+    safetyCurationNotes:
+      'POLINIZADOR CLAVE DE ALTURA (ambitoRegistro: "cbls" · CBLS / Páramo). Documentar a distancia prudente mientras forrajea flores; aunque dócil, las hembras pueden aguijonear si son apretadas o si se perturba su nido.',
+    bioacousticsNotes:
+      'Zumbido grave y constante en vuelo; vibración aguda audible durante la polinización por zumbido en flores.',
+    featuredNote:
+      'Polinizador esencial de los bosques nubosos, cafetales de altura y páramos de la Zona de los Santos y Cerro de la Muerte.',
+    references: REF_INSECT,
+    fotoCredito: 'Aspen Workman · iNaturalist (Copey District, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/300891102',
+  },
+  {
+    num: 661,
+    scientificName: 'Photinus sp.',
+    commonName: 'Luciérnaga / Candelilla',
+    taxon: 'Insectos',
+    orderFamily: 'Coleoptera · Lampyridae',
+    regionBiogeografica: 'CBLS / Montano',
+    iucn: 'LC',
+    medicalAlert: false,
+    activityCycle: 'Nocturna',
+    photoUrl:
+      'https://inaturalist-open-data.s3.amazonaws.com/photos/77000720/medium.jpeg',
+    altitudinalRange: '0–2 400 m s. n. m.',
+    habitat:
+      'Bordes de bosque húmedo, quebradas, cafetales con sombra, potreros arbolados y vegetación ribereña libre de contaminación lumínica (Bordes / Quebradas).',
+    description:
+      'Escarabajo de cuerpo blando y alargado (8–16 mm) con élitros pardo oscuros bordeados de amarillo pálido, pronoto rosado-anaranjado con mancha central oscura y segmentos abdominales ventrales bioluminiscentes.',
+    ethologyBehavior:
+      'Crepuscular y nocturno; los machos vuelan emitiendo destellos amarillo-verdosos codificados en ritmos específicos para localizar hembras posadas en la vegetación.',
+    reproductionNotes:
+      'Las larvas depredadoras viven en suelos húmedos y hojarasca alimentándose de babosas, caracoles y lombrices.',
+    safetyCurationNotes:
+      'BIOINDICADOR DE CALIDAD AMBIENTAL Y OSCURIDAD NOCTURNA (ambitoRegistro: "cbls" · Bordes / Quebradas). Evitar usar linternas fuertes o flash repetido sobre grupos en cortejo; observar y documentar sin capturar.',
+    bioacousticsNotes: 'Comunicación luminosa (bioluminiscencia), sin sonido.',
+    featuredNote:
+      'Luciérnaga de bordes y quebradas sumamente sensible a pesticidas y contaminación lumínica; valioso indicador nocturno del CBLS.',
+    references: REF_INSECT,
+    fotoCredito: 'Gerrit Öhm · iNaturalist (San José Province, Costa Rica)',
+    fotoLicencia: 'CC BY-NC',
+    fotoFuenteUrl: 'https://www.inaturalist.org/observations/48524339',
   },
 ];
 

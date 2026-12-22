@@ -1644,18 +1644,59 @@ export const ExpressSightingModal: React.FC<ExpressSightingModalProps> = ({
                           </button>
                         </div>
                       </div>
+                      {selectedSpecies.taxon === 'Reptiles' &&
+                        (/\b(bothriechis|bothrops|lachesis|crotalus|cerrophidion|atropoides|metlapilcoatlus|porthidium)\b/i.test(
+                          selectedSpecies.scientificName,
+                        ) ||
+                          /viperidae/i.test(
+                            selectedSpecies.botanicalGroup || '',
+                          )) && (
+                          <div
+                            role="alert"
+                            className="flex items-start gap-2 rounded-lg border border-rose-400/50 bg-rose-950/35 px-3 py-2 text-[11px] leading-relaxed text-rose-100"
+                          >
+                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-300" />
+                            <span>
+                              <strong className="font-semibold text-rose-200">
+                                Precaución Viperidae (Reptil venenoso):
+                              </strong>{' '}
+                              No manipular. Documentar a distancia segura y registrar percha/altitud.
+                            </span>
+                          </div>
+                        )}
                       {(selectedSpecies.taxon === 'Anfibios' ||
                         esEspecieSalamandraCBLS(selectedSpecies)) && (
                         <div
                           role="note"
-                          className="flex items-start gap-2 rounded-lg border border-amber-400/35 bg-amber-950/25 px-3 py-2 text-[11px] leading-relaxed text-amber-100/95"
+                          className="flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-950/25 px-3 py-2 text-[11px] leading-relaxed text-amber-100/95"
                         >
                           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
                           <span>
                             <strong className="font-semibold text-amber-200">
-                              Nota de campo (Anfibios / Salamandras):
+                              Bioseguridad Bd/Bsal (Anfibios · Plethodontidae / Anura):
                             </strong>{' '}
-                            Registra altitud, microhábitat, cola truncada/regenerada y evita manipular sin guantes húmedos.
+                            Evita manipular (riesgo de quitridiomicosis Bd/Bsal); usa guantes húmedos sin talco solo si es estrictamente necesario, anota altitud/microhábitat y emplea etiqueta{' '}
+                            <code className="rounded bg-amber-900/50 px-1 font-mono text-[10px] text-amber-200">
+                              sp.
+                            </code>{' '}
+                            ante duda taxonómica.
+                          </span>
+                        </div>
+                      )}
+                      {(selectedSpecies.taxon === 'Arácnidos' ||
+                        selectedSpecies.taxon === 'Insectos' ||
+                        selectedSpecies.taxon === 'Crustáceos' ||
+                        selectedSpecies.taxon === 'Moluscos') && (
+                        <div
+                          role="note"
+                          className="flex items-start gap-2 rounded-lg border border-orange-400/45 bg-orange-950/25 px-3 py-2 text-[11px] leading-relaxed text-orange-100/95"
+                        >
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-300" />
+                          <span>
+                            <strong className="font-semibold text-orange-200">
+                              Precaución en campo (Invertebrados / Artrópodos):
+                            </strong>{' '}
+                            Documentar a distancia segura sin manipular: precaución por pelos urticantes en tarántulas y artrópodos, lepidópteros o coleópteros de manejo sensible.
                           </span>
                         </div>
                       )}

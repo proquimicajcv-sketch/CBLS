@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Pencil, Plus, Search, Shuffle, Trash2, User, X } from 'lucide-react';
+import { ArrowUpRight, Camera, Pencil, Plus, Search, Shuffle, Trash2, User, X } from 'lucide-react';
 import type {
   CurationStatus,
   EstatusMigratorioCBLS,
@@ -39,6 +39,10 @@ import {
   obtenerEtiquetaEstatusMigratorioCBLS,
 } from '../utils/migratoryStatus';
 import { resolverFotoUrlEspecieCBLS } from '../utils/platformCore';
+import {
+  contarCreditosPendientesCBLS,
+  PendingCreditsAdminModal,
+} from './PendingCreditsAdminModal';
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
 type CollectionSortMode = 'random' | 'scientific' | 'common';
@@ -65,6 +69,10 @@ interface CollectionModuleProps {
   onEditSpecies?: (speciesId: string) => void;
   onQuickSighting: (speciesId: string) => void;
   onOpenNewSpecies: () => void;
+  onSaveSpecies?: (
+    record: SpeciesRecord,
+    overrideAdminCode?: string,
+  ) => Promise<boolean> | void;
   onDeleteSpecies: (speciesId: string) => Promise<boolean> | void;
 }
 
@@ -77,6 +85,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
   onEditSpecies,
   onQuickSighting,
   onOpenNewSpecies,
+  onSaveSpecies,
   onDeleteSpecies,
 }) => {
   const [selectedTaxon, setSelectedTaxon] = useState<TaxonGroup | 'Todos'>(
@@ -95,9 +104,14 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
   const [regionFilter, setRegionFilter] = useState<
     RegionBiogeograficaCBLS | 'Todas'
   >('Todas');
-  const [sortBy, setSortBy] = useState<CollectionSortMode>('random');
+  const [sortBy, setSortBy] = useState<CollectionSortMode>('common');
   const [shuffleSeed, setShuffleSeed] = useState<number>(() =>
     Math.floor(Math.random() * 2147483647),
+  );
+  const [pendingCreditsOpen, setPendingCreditsOpen] = useState<boolean>(false);
+  const pendingCreditsCounts = useMemo(
+    () => contarCreditosPendientesCBLS(species),
+    [species],
   );
   const permisos = useMemo(
     () => obtenerPermisosUsuarioCBLS(currentUser),
@@ -323,6 +337,16 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                 />
               </button>
             </label>
+            {canEditSpecies && onSaveSpecies && (
+              <button
+                type="button"
+                onClick={() => setPendingCreditsOpen(true)}
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-orange-500/50 bg-orange-500/15 px-2.5 py-1 text-xs font-semibold text-orange-300 transition hover:border-orange-400 hover:bg-orange-500/25 hover:text-orange-200"
+              >
+                <Camera className="h-3.5 w-3.5 text-orange-400" />
+                Créditos pendientes ({pendingCreditsCounts.totalPendientes})
+              </button>
+            )}
             {selectedTaxon !== 'Todos' && (
               <Button tone="quiet" onClick={() => setSelectedTaxon('Todos')}>
                 Mostrar todos ({scopedSpecies.length})
@@ -778,6 +802,16 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
             )}
           </div>
         </Surface>
+      )}
+
+      {canEditSpecies && onSaveSpecies && (
+        <PendingCreditsAdminModal
+          open={pendingCreditsOpen}
+          species={species}
+          isAdmin={canEditSpecies}
+          onSaveSpecies={onSaveSpecies}
+          onClose={() => setPendingCreditsOpen(false)}
+        />
       )}
     </div>
   );
