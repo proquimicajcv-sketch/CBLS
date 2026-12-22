@@ -801,15 +801,15 @@ export default function App() {
             setActiveModule(item.id);
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          className={`flex min-h-12 w-full flex-col items-center justify-center gap-1 whitespace-nowrap rounded-lg px-0.5 py-1 text-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary sm:px-1 sm:text-[11px] ${
+          className={`flex min-h-12 w-full flex-col items-center justify-center gap-1 whitespace-nowrap rounded-lg px-0.5 py-1 text-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-orange-400 sm:px-1 sm:text-[11px] ${
             isCurrent
-              ? 'text-primary font-semibold'
+              ? 'text-orange-400 font-semibold'
               : 'text-muted hover:text-foreground'
           }`}
         >
           <span
             className={`flex h-7 w-9 items-center justify-center rounded-md transition-colors ${
-              isCurrent ? 'bg-primary/15 text-primary' : 'bg-transparent'
+              isCurrent ? 'bg-orange-500/15 text-orange-400' : 'bg-transparent'
             }`}
           >
             <Icon className="h-4 w-4 shrink-0" />
