@@ -1,5 +1,26 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Camera, Pencil, Plus, Search, Shuffle, Trash2, User, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Bird,
+  Bug,
+  Camera,
+  Droplets,
+  Hexagon,
+  LayoutGrid,
+  Leaf,
+  PawPrint,
+  Pencil,
+  Plus,
+  Search,
+  Shell,
+  Shuffle,
+  Snail,
+  Sprout,
+  Trash2,
+  Turtle,
+  User,
+  X,
+} from 'lucide-react';
 import type {
   CurationStatus,
   EstatusMigratorioCBLS,
@@ -46,6 +67,22 @@ import {
 import { Button, inputClassName, SpecimenImage, Surface } from './ui';
 
 type CollectionSortMode = 'random' | 'scientific' | 'common';
+
+const TAXON_ICON_MAP: Record<
+  TaxonGroup,
+  React.ComponentType<{ className?: string }>
+> = {
+  Aves: Bird,
+  Anfibios: Droplets,
+  Reptiles: Turtle,
+  Mamíferos: PawPrint,
+  Plantas: Leaf,
+  Hongos: Sprout,
+  Insectos: Bug,
+  Arácnidos: Hexagon,
+  Crustáceos: Shell,
+  Moluscos: Snail,
+};
 
 const normalizeSortText = (value?: string | null): string =>
   (value || '').replace(/\s+/g, ' ').trim();
@@ -190,6 +227,11 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
       return { taxon, count, pct, individuals };
     });
   }, [scopedSpecies, sightingStatsBySpecies]);
+
+  const totalScopedIndividuals = useMemo(
+    () => taxonBreakdown.reduce((acc, item) => acc + item.individuals, 0),
+    [taxonBreakdown],
+  );
 
   const filteredSpecies = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -356,8 +398,76 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
         </div>
 
         <div className="divide-y divide-border sm:grid sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-6">
+          {/* Tarjeta "Todos" — seleccionada por defecto en color naranja */}
+          {(() => {
+            const isAllActive = selectedTaxon === 'Todos';
+            return (
+              <button
+                key="Todos"
+                type="button"
+                onClick={() => setSelectedTaxon('Todos')}
+                aria-pressed={isAllActive}
+                className={`flex w-full flex-col justify-between p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-orange-400 ${
+                  isAllActive
+                    ? 'bg-orange-500/[0.08] text-foreground ring-1 ring-inset ring-orange-500/35'
+                    : 'hover:bg-foreground/5'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors ${
+                        isAllActive
+                          ? 'bg-orange-500/15 text-orange-400'
+                          : 'bg-transparent text-muted'
+                      }`}
+                    >
+                      <LayoutGrid className="h-4 w-4 shrink-0" />
+                    </span>
+                    <span
+                      className={`truncate text-sm font-semibold transition-colors ${
+                        isAllActive ? 'text-orange-400' : 'text-foreground'
+                      }`}
+                    >
+                      Todos
+                    </span>
+                  </div>
+                  <span
+                    className={`font-mono text-xs ${
+                      isAllActive ? 'text-orange-300' : 'text-muted'
+                    }`}
+                  >
+                    100%
+                  </span>
+                </div>
+
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span className="font-display text-2xl font-bold tabular-nums text-foreground">
+                    {scopedSpecies.length}
+                  </span>
+                  <span className="text-xs text-muted">
+                    {totalScopedIndividuals > 0
+                      ? `esp. · ${totalScopedIndividuals} ind.`
+                      : 'esp. en vista'}
+                  </span>
+                </div>
+
+                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-background">
+                  <div
+                    className="h-full rounded-full transition-[width,background-color] duration-200"
+                    style={{
+                      width: scopedSpecies.length > 0 ? '100%' : '0%',
+                      backgroundColor: isAllActive ? '#fb923c' : '#34d399',
+                    }}
+                  />
+                </div>
+              </button>
+            );
+          })()}
+
           {taxonBreakdown.map(({ taxon, count, pct, individuals }) => {
             const isActive = selectedTaxon === taxon;
+            const TaxonIcon = TAXON_ICON_MAP[taxon];
             return (
               <button
                 key={taxon}
@@ -366,17 +476,38 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                   setSelectedTaxon((prev) => (prev === taxon ? 'Todos' : taxon))
                 }
                 aria-pressed={isActive}
-                className={`flex w-full flex-col justify-between p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                className={`flex w-full flex-col justify-between p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-orange-400 ${
                   isActive
-                    ? 'bg-surface-elevated text-foreground'
+                    ? 'bg-orange-500/[0.08] text-foreground ring-1 ring-inset ring-orange-500/35'
                     : 'hover:bg-foreground/5'
                 }`}
               >
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-sm font-semibold text-foreground">
-                    {taxon}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors ${
+                        isActive
+                          ? 'bg-orange-500/15 text-orange-400'
+                          : 'bg-transparent text-muted'
+                      }`}
+                    >
+                      <TaxonIcon className="h-4 w-4 shrink-0" />
+                    </span>
+                    <span
+                      className={`truncate text-sm font-semibold transition-colors ${
+                        isActive ? 'text-orange-400' : 'text-foreground'
+                      }`}
+                    >
+                      {taxon}
+                    </span>
+                  </div>
+                  <span
+                    className={`font-mono text-xs ${
+                      isActive ? 'text-orange-300' : 'text-muted'
+                    }`}
+                  >
+                    {pct}%
                   </span>
-                  <span className="font-mono text-xs text-muted">{pct}%</span>
                 </div>
 
                 <div className="mt-2 flex items-baseline gap-1.5">
@@ -390,10 +521,10 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
 
                 <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-background">
                   <div
-                    className="h-full rounded-full transition-[width] duration-200"
+                    className="h-full rounded-full transition-[width,background-color] duration-200"
                     style={{
                       width: `${Math.max(count > 0 ? 8 : 0, pct)}%`,
-                      backgroundColor: TAXON_COLOR_MAP[taxon],
+                      backgroundColor: isActive ? '#fb923c' : TAXON_COLOR_MAP[taxon],
                     }}
                   />
                 </div>
