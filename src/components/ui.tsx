@@ -19,6 +19,7 @@ import {
 } from '../utils/frasesCbls';
 import {
   invalidarBlobFotoEspecieCBLS,
+  obtenerFotoCacheMemoriaSyncCBLS,
   obtenerFotoEspecieOfflineCBLS,
 } from '../utils/platformCore';
 import { PhotoCreditStrip } from './PhotoCreditStrip';
@@ -302,10 +303,16 @@ export const ImageLightbox = ({
     resetView();
     setImgError(false);
     setRetryCount(0);
-    setDisplaySrc(cleanSrc || cleanFallbackSrc);
+    const immediateCached = obtenerFotoCacheMemoriaSyncCBLS(cleanSrc);
+    setDisplaySrc(immediateCached || cleanSrc || cleanFallbackSrc);
 
     let active = true;
-    if (cleanSrc && !cleanSrc.startsWith('blob:') && !cleanSrc.startsWith('data:')) {
+    if (
+      cleanSrc &&
+      !immediateCached &&
+      !cleanSrc.startsWith('blob:') &&
+      !cleanSrc.startsWith('data:')
+    ) {
       void obtenerFotoEspecieOfflineCBLS(cleanSrc).then((offlineUrl) => {
         if (active && offlineUrl && offlineUrl !== cleanSrc) {
           setDisplaySrc(offlineUrl);
@@ -650,6 +657,7 @@ export const ImageLightbox = ({
             key={`${displaySrc}-${retryCount}`}
             src={displaySrc}
             alt={effectiveAlt}
+            decoding="async"
             referrerPolicy="no-referrer"
             draggable={false}
             onError={() => {
@@ -805,11 +813,14 @@ export const SpecimenImage = ({
   photoLicense,
   photoSourceUrl,
   slides,
+  lightboxSlides,
+  deferredSlidesLabel,
   activeSlideIndex,
   onActiveSlideIndexChange,
   sexualDifferences,
   sexualDifferencesTitle,
   slideBadgePosition = 'top-left',
+  thumbnailMode = false,
   fit = 'contain',
   zoomable = true,
   showZoomHint = true,
@@ -827,11 +838,17 @@ export const SpecimenImage = ({
   photoLicense?: string;
   photoSourceUrl?: string;
   slides?: SpecimenSlide[];
+  /** Slides deferred until the enlarged lightbox opens (avoids downloading secondary photos in grid thumbnails) */
+  lightboxSlides?: SpecimenSlide[];
+  /** Optional subtle badge text shown in thumbnailMode when deferred secondary photos exist */
+  deferredSlidesLabel?: string;
   activeSlideIndex?: number;
   onActiveSlideIndexChange?: (index: number) => void;
   sexualDifferences?: string;
   sexualDifferencesTitle?: string;
   slideBadgePosition?: 'top-left' | 'top-right';
+  /** Lightweight grid thumbnail mode: lazy loading, async decoding, single <img> without blurred backdrop duplicate */
+  thumbnailMode?: boolean;
   fit?: 'contain' | 'cover';
   zoomable?: boolean;
   showZoomHint?: boolean;
@@ -842,7 +859,15 @@ export const SpecimenImage = ({
   const validSlides = Array.isArray(slides)
     ? slides.filter((s) => Boolean(s?.src?.trim()))
     : [];
+  const validLightboxSlides = Array.isArray(lightboxSlides)
+    ? lightboxSlides.filter((s) => Boolean(s?.src?.trim()))
+    : [];
   const hasCarousel = validSlides.length >= 2;
+  const effectiveLightboxSlides = hasCarousel
+    ? validSlides
+    : validLightboxSlides.length >= 2
+      ? validLightboxSlides
+      : undefined;
   const [internalSlideIndex, setInternalSlideIndex] = useState(0);
   const rawSlideIndex = activeSlideIndex ?? internalSlideIndex;
   const resolvedSlideIndex = hasCarousel
@@ -864,7 +889,9 @@ export const SpecimenImage = ({
 
   const [failed, setFailed] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [resolvedSrc, setResolvedSrc] = useState<string>(cleanSrc);
+  const [resolvedSrc, setResolvedSrc] = useState<string>(
+    () => obtenerFotoCacheMemoriaSyncCBLS(cleanSrc) || cleanSrc,
+  );
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipedRef = useRef(false);
 
@@ -878,8 +905,9 @@ export const SpecimenImage = ({
 
   useEffect(() => {
     setFailed(false);
-    setResolvedSrc(cleanSrc);
-    if (!cleanSrc) return;
+    const immediateCached = obtenerFotoCacheMemoriaSyncCBLS(cleanSrc);
+    setResolvedSrc(immediateCached || cleanSrc);
+    if (!cleanSrc || immediateCached) return;
     let active = true;
     void obtenerFotoEspecieOfflineCBLS(cleanSrc).then((offlineUrl) => {
       if (active && offlineUrl && offlineUrl !== cleanSrc) {
@@ -985,12 +1013,14 @@ export const SpecimenImage = ({
             : ''
         } ${className}`}
       >
-        {fit === 'contain' && (
+        {fit === 'contain' && !thumbnailMode && (
           <>
             <img
               src={resolvedSrc}
               alt=""
               aria-hidden="true"
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';
@@ -1004,9 +1034,19 @@ export const SpecimenImage = ({
           </>
         )}
 
+        {thumbnailMode && fit === 'contain' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(16,52,36,0.28)_0%,rgba(4,13,9,0.92)_100%)]"
+          />
+        )}
+
         <img
           src={resolvedSrc}
           alt={effectiveAlt}
+          loading="lazy"
+          decoding="async"
+          fetchPriority={thumbnailMode ? 'low' : 'auto'}
           referrerPolicy="no-referrer"
           onError={() => {
             if (cleanSrc && resolvedSrc !== cleanSrc) {
@@ -1024,6 +1064,16 @@ export const SpecimenImage = ({
               : ''
           }`}
         />
+
+        {!hasCarousel && effectiveLightboxSlides && (
+          <div
+            className={`pointer-events-none absolute top-2.5 z-[3] inline-flex items-center gap-1 rounded-md border border-orange-400/45 bg-[#04110B]/88 px-2 py-0.5 text-[10px] font-semibold text-orange-200 shadow-sm backdrop-blur-sm ${
+              slideBadgePosition === 'top-right' ? 'right-2.5' : 'left-3 top-3'
+            }`}
+          >
+            <span>{deferredSlidesLabel || `${effectiveLightboxSlides.length} fotos`}</span>
+          </div>
+        )}
 
         {hasCarousel && activeSlide && (
           <>
@@ -1077,7 +1127,7 @@ export const SpecimenImage = ({
         )}
       </div>
 
-      {zoomable && (
+      {zoomable && lightboxOpen && (
         <ImageLightbox
           open={lightboxOpen}
           src={resolvedSrc || cleanSrc}
@@ -1089,7 +1139,7 @@ export const SpecimenImage = ({
           photoCredit={effectiveCredit}
           photoLicense={effectiveLicense}
           photoSourceUrl={effectiveSourceUrl}
-          slides={hasCarousel ? validSlides : undefined}
+          slides={effectiveLightboxSlides}
           activeSlideIndex={hasCarousel ? resolvedSlideIndex : undefined}
           onActiveSlideIndexChange={hasCarousel ? handleSelectSlide : undefined}
           sexualDifferences={sexualDifferences}

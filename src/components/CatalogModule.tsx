@@ -4189,6 +4189,7 @@ const LocalSightingMediaPreview: React.FC<{
             <video
               src={videoSrc}
               controls
+              preload="none"
               className="h-28 w-full rounded-md border border-border bg-black object-cover"
             />
           )}
@@ -4199,7 +4200,7 @@ const LocalSightingMediaPreview: React.FC<{
           <p className="mb-1 text-[11px] font-medium text-emerald-200">
             Registro bioacústico / canto capturado
           </p>
-          <audio src={audioSrc} controls className="h-8 w-full" />
+          <audio src={audioSrc} controls preload="none" className="h-8 w-full" />
         </div>
       )}
     </div>

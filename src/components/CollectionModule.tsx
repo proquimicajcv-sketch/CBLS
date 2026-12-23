@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bird,
@@ -77,6 +77,7 @@ import {
 } from './ui';
 
 type CollectionSortMode = 'random' | 'scientific' | 'common';
+const COLLECTION_BATCH_SIZE = 24;
 
 const TAXON_ICON_MAP: Record<
   TaxonGroup,
@@ -381,6 +382,46 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
     shuffleSeed,
   ]);
 
+  const [visibleCount, setVisibleCount] = useState<number>(COLLECTION_BATCH_SIZE);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setVisibleCount(COLLECTION_BATCH_SIZE);
+  }, [
+    selectedTaxon,
+    habitatFilter,
+    curationFilter,
+    migratoryFilter,
+    inventoryScope,
+    regionFilter,
+    query,
+    sortBy,
+    shuffleSeed,
+  ]);
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || visibleCount >= filteredSpecies.length) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) =>
+            Math.min(filteredSpecies.length, prev + COLLECTION_BATCH_SIZE),
+          );
+        }
+      },
+      { rootMargin: '360px 0px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visibleCount, filteredSpecies.length]);
+
+  const visibleSpecies = useMemo(
+    () => filteredSpecies.slice(0, visibleCount),
+    [filteredSpecies, visibleCount],
+  );
+
   return (
     <div className="space-y-6">
       {/* Taxonomic percentage count */}
@@ -496,6 +537,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                     alt=""
                     aria-hidden="true"
                     loading="lazy"
+                    decoding="async"
                     className={`h-full w-full object-cover ${TODOS_BACKDROP.objectPosition} brightness-110 contrast-105 saturate-100 transition-all duration-300 ${
                       isAllActive
                         ? 'scale-[1.03] opacity-95'
@@ -594,6 +636,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                     alt=""
                     aria-hidden="true"
                     loading="lazy"
+                    decoding="async"
                     className={`h-full w-full object-cover ${backdrop.objectPosition} brightness-110 contrast-105 saturate-100 transition-all duration-300 ${
                       isActive
                         ? 'scale-[1.03] opacity-95'
@@ -831,10 +874,11 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
         </div>
       </Surface>
 
-      {/* Filtered Specimen Cards */}
+      {/* Filtered Specimen Cards (incremental lightweight thumbnails; secondary photos, tracks & sounds deferred to Ficha/Lightbox) */}
       {filteredSpecies.length > 0 ? (
+        <>
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {filteredSpecies.map((sp) => {
+          {visibleSpecies.map((sp) => {
             const stats = sightingStatsBySpecies.get(sp.id) ?? {
               sightingsCount: 0,
               individuals: 0,
@@ -845,6 +889,12 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
               : null;
 
             const photoGallery = buildSpeciesPhotoGallery(sp);
+            const deferredSlidesLabel =
+              photoGallery.slides && photoGallery.slides.length >= 2
+                ? photoGallery.variantKind === 'dimorfismo'
+                  ? '♂ / ♀ · 2 fotos'
+                  : 'Melánico · 2 fotos'
+                : undefined;
 
             return (
               <Surface
@@ -863,8 +913,10 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                       photoCredit={sp.fotoCredito}
                       photoLicense={sp.fotoLicencia}
                       photoSourceUrl={sp.fotoFuenteUrl}
-                      slides={photoGallery.slides}
+                      lightboxSlides={photoGallery.slides}
+                      deferredSlidesLabel={deferredSlidesLabel}
                       slideBadgePosition="top-right"
+                      thumbnailMode
                       sexualDifferences={photoGallery.noteBody}
                       sexualDifferencesTitle={photoGallery.noteTitle}
                       className="h-full w-full"
@@ -1038,6 +1090,25 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
             );
           })}
         </div>
+        {visibleCount < filteredSpecies.length && (
+          <div
+            ref={loadMoreRef}
+            className="flex flex-col items-center justify-center gap-2 pt-2"
+          >
+            <Button
+              tone="quiet"
+              onClick={() =>
+                setVisibleCount((prev) =>
+                  Math.min(filteredSpecies.length, prev + COLLECTION_BATCH_SIZE),
+                )
+              }
+              className="min-h-10 px-5 text-xs"
+            >
+              Mostrar más especies ({filteredSpecies.length - visibleCount} restantes)
+            </Button>
+          </div>
+        )}
+        </>
       ) : (
         <Surface className="p-8 text-center">
           <h3 className="text-lg font-semibold text-foreground">

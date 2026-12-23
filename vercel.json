@@ -4,13 +4,33 @@
       "maxDuration": 30
     }
   },
+  "headers": [
+    {
+      "source": "/(huellas|sonidos|species|img|academia|assets)/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(sw\\.js|version\\.json)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",
       "destination": "/api/$1"
     },
     {
-      "source": "/((?!api/|assets/|img/|species/|sw\\.js|manifest\\.json|version\\.json|favicon|icon\\.svg|pwa-|apple-touch-icon).*)",
+      "source": "/((?!api/|assets/|img/|species/|huellas/|sonidos/|academia/|sw\\.js|manifest\\.json|version\\.json|favicon|icon\\.svg|pwa-|apple-touch-icon).*)",
       "destination": "/index.html"
     }
   ]

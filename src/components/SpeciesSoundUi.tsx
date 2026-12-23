@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Music2, Search, Volume2, X } from 'lucide-react';
 import type { SpeciesRecord } from '../types/cbls';
-import { obtenerAudioEspecieOfflineCBLS } from '../utils/platformCore';
+import {
+  obtenerAudioEspecieOfflineCBLS,
+  obtenerFotoCacheMemoriaSyncCBLS,
+} from '../utils/platformCore';
 import { Button, inputClassName } from './ui';
 
 export function esUrlSonidoSeguraCBLS(raw?: string | null): boolean {
@@ -21,14 +24,17 @@ export const OfflineAudioPlayer: React.FC<{
   compact?: boolean;
 }> = ({ src, compact = false }) => {
   const safeUrl = esUrlSonidoSeguraCBLS(src) ? (src || '').trim() : '';
-  const [resolvedSrc, setResolvedSrc] = useState<string>(safeUrl);
+  const [resolvedSrc, setResolvedSrc] = useState<string>(
+    () => obtenerFotoCacheMemoriaSyncCBLS(safeUrl) || safeUrl,
+  );
   const [audioError, setAudioError] = useState<boolean>(false);
 
   useEffect(() => {
     let active = true;
     setAudioError(false);
-    setResolvedSrc(safeUrl);
-    if (!safeUrl) return;
+    const immediate = obtenerFotoCacheMemoriaSyncCBLS(safeUrl);
+    setResolvedSrc(immediate || safeUrl);
+    if (!safeUrl || immediate) return;
 
     void obtenerAudioEspecieOfflineCBLS(safeUrl).then((cachedOrDirect) => {
       if (!active) return;

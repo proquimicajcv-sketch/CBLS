@@ -1,93 +1,21 @@
-const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v73';
+const BUILD_HASH = /* __CBLS_BUILD_HASH__ */ 'dev-v74';
 const CACHE_NAME = `bitacora-cbls-${BUILD_HASH}`;
 const SPECIES_IMAGE_CACHE = 'cbls-especies-v1';
-const SPECIES_TRACK_PRECACHE_URLS = [
-  '/huellas/armadillo.png',
-  '/huellas/caucel.png',
-  '/huellas/coyote.png',
-  '/huellas/danta.png',
-  '/huellas/guatusa.png',
-  '/huellas/jaguar.png',
-  '/huellas/mapache.png',
-  '/huellas/ocelote.png',
-  '/huellas/oncilla.jpeg',
-  '/huellas/pizote.png',
-  '/huellas/puma.png',
-  '/huellas/saino.png',
-  '/huellas/tepezcuintle.png',
-  '/huellas/venado.png',
-  '/huellas/venado-cola-blanca.png',
-  '/huellas/yaguarundi.png',
-  '/huellas/zorro-pelon.png',
-];
-const SPECIES_AUDIO_PRECACHE_URLS = [
-  '/sonidos/alouatta-palliata.mp3',
-  '/sonidos/Panthera-onca.mp3',
-  '/sonidos/Pharomachrus-mocinno.mp3',
-];
 
+// Keep install precache strictly lightweight (app shell & PWA icons only).
+// Heavy media (/huellas/*, /sonidos/*, /species/*, /img/*, /assets/aistudio/*, external photos)
+// is cached lazily on first view/play in persistent `cbls-especies-v1` (strict Cache-First)
+// so deployments and tab/filter switches never re-download megabytes of media.
 const CORE_STATIC_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/manifest.json?v=puma2',
   '/icon.svg',
-  '/icon.svg?v=puma2',
   '/favicon-32x32.png',
-  '/favicon-32x32.png?v=puma2',
   '/pwa-192x192.png',
-  '/pwa-192x192.png?v=puma2',
   '/pwa-512x512.png',
-  '/pwa-512x512.png?v=puma2',
   '/pwa-maskable-512x512.png',
-  '/pwa-maskable-512x512.png?v=puma2',
   '/apple-touch-icon.png',
-  '/apple-touch-icon.png?v=puma2',
-  '/img/brote_roble.png',
-  '/img/semilla_roble.png',
-  '/img/voz_quebrada.png',
-  '/img/guardian_quebrada.png',
-  '/img/rastreador_cafetal.png',
-  '/img/vigia_cafetal.png',
-  '/img/oido_montana.png',
-  '/img/ojo_clinico.png',
-  '/img/explorador_nuboso.png',
-  '/img/caminante_robledal.png',
-  '/img/tejedor_corredor.png',
-  '/img/custodio_talamanca.png',
-  '/img/espiritu_paramo.png',
-  '/species/didelphis_marsupialis.jpg',
-  '/species/caluromys_derbianus.jpg',
-  '/species/chironectes_minimus.jpg',
-  '/species/choloepus_hoffmanni.jpg',
-  '/species/bradypus_variegatus.jpg',
-  '/species/tamandua_mexicana.jpg',
-  ...SPECIES_TRACK_PRECACHE_URLS,
-  ...SPECIES_AUDIO_PRECACHE_URLS,
-  '/assets/aistudio/WhatsApp_Image_2026-11-12_at_10.43.47_e0604207.jpeg',
-  '/assets/aistudio/Gemini_Generated_Image_f61a20ff9ce0455f_6e1d4f28.jpeg',
-  '/assets/aistudio/surco-nasolabial_eb63b789.jpeg',
-  '/assets/aistudio/image_cb9c9fd1.png',
-  '/assets/aistudio/image_e51f1f8f.png',
-  '/assets/aistudio/image_a066d325.png',
-  '/assets/aistudio/Gemini_Generated_Image_ce66edf86658d7ee_12c97017.jpeg',
-  '/assets/aistudio/image_6772b35f.png',
-  '/assets/aistudio/image_831c7116.png',
-  '/assets/aistudio/image_31a91dbf.png',
-  '/assets/aistudio/image_e5e43c97.png',
-  '/assets/aistudio/WhatsApp_Image_2026-12-19_at_17.31.46_6954a639.jpeg',
-  '/assets/aistudio/image_c421c08d.png',
-  '/assets/aistudio/image_eb0d67f9.png',
-  '/assets/aistudio/image_1fddd1a2.png',
-  '/assets/aistudio/Gemini_Generated_Image_0e7b460b3af4eba1_4fc9bda7.jpeg',
-  '/assets/aistudio/Gemini_Generated_Image_fd5357b953902595_10608497.jpeg',
-  '/assets/aistudio/Gemini_Generated_Image_a9f57ce9099eaf2a_0f74e651.jpeg',
-  '/assets/aistudio/Gemini_Generated_Image_f6e1f3f48029a97e_8a948e47.jpeg',
-  '/assets/aistudio/Gemini_Generated_Image_5db6d0c547ac0160_2c3bcd19.jpeg',
-  '/assets/aistudio/Gemini_Generated_Image_f7360c9993a2c770_55a9b4c4.jpeg',
-  '/assets/aistudio/Gemini_Generated_Image_3d1d1ff5ff06ced1_217f0579.jpeg',
-  '/assets/aistudio/Gemini_Generated_Image_2bbfafa7599bbc69_615ebd61.jpeg',
-  '/assets/aistudio/Urotheca-myersi_d93ab55a.jpg',
 ];
 
 const BUILD_ASSET_MANIFEST = /* __CBLS_PRECACHE_MANIFEST__ */ [];
@@ -150,10 +78,10 @@ function shouldBypassServiceWorker(url) {
 }
 
 /**
- * Returns true for index.html, manifest.json, and JS/CSS bundles that MUST use
- * Network-First so mobile PWAs (especially iOS Safari) always receive new builds.
+ * Only HTML documents and manifest use Network-First so new deployments arrive promptly
+ * without forcing re-downloads of content-hashed JS/CSS bundles or media.
  */
-function isNetworkFirstCodeOrShell(url, request) {
+function isNetworkFirstShell(url, request) {
   if (request.mode === 'navigate') return true;
   if (url.origin !== self.location.origin) return false;
 
@@ -168,25 +96,65 @@ function isNetworkFirstCodeOrShell(url, request) {
     return true;
   }
 
+  return false;
+}
+
+/**
+ * Returns true for species photos, tracks (/huellas/), sounds (/sonidos/),
+ * Academia images, and static visual media stored in persistent `cbls-especies-v1`.
+ */
+function isPersistentMediaRequest(url, request) {
+  const p = url.pathname.toLowerCase();
+  if (url.origin === self.location.origin) {
+    if (
+      p.startsWith('/huellas/') ||
+      p.startsWith('/sonidos/') ||
+      p.startsWith('/species/') ||
+      p.startsWith('/img/') ||
+      p.startsWith('/academia/') ||
+      p.startsWith('/assets/aistudio/')
+    ) {
+      return true;
+    }
+  }
+
   if (
-    request.destination === 'script' ||
-    request.destination === 'style' ||
-    request.destination === 'manifest' ||
-    p.endsWith('.js') ||
-    p.endsWith('.mjs') ||
-    p.endsWith('.css')
+    request.destination === 'image' ||
+    request.destination === 'audio' ||
+    p.endsWith('.mp3') ||
+    p.endsWith('.wav') ||
+    p.endsWith('.ogg') ||
+    p.endsWith('.m4a') ||
+    p.endsWith('.webp') ||
+    p.endsWith('.jpg') ||
+    p.endsWith('.jpeg') ||
+    p.endsWith('.png')
   ) {
+    // Keep small root PWA icons in app-shell cache; put all species/field media in persistent cache
+    if (
+      url.origin === self.location.origin &&
+      (p.startsWith('/pwa-') ||
+        p.startsWith('/favicon') ||
+        p === '/apple-touch-icon.png' ||
+        p === '/icon.svg')
+    ) {
+      return false;
+    }
     return true;
   }
 
   return false;
 }
 
-async function precacheUrlsResilient(cache, urls) {
+async function precacheUrlsIfMissing(cache, urls) {
   await Promise.allSettled(
     urls.map(async (assetUrl) => {
       try {
-        const request = new Request(assetUrl, { cache: 'reload' });
+        const existing = await cache.match(assetUrl);
+        if (existing && (existing.ok || existing.type === 'opaque')) {
+          return;
+        }
+        const request = new Request(assetUrl, { cache: 'default' });
         const response = await fetch(request);
         if (response && response.ok) {
           await cache.put(assetUrl, response.clone());
@@ -203,41 +171,9 @@ self.addEventListener('install', (event) => {
     (async () => {
       try {
         const appCache = await caches.open(CACHE_NAME);
-        await precacheUrlsResilient(appCache, ALL_PRECACHE_URLS);
+        await precacheUrlsIfMissing(appCache, ALL_PRECACHE_URLS);
       } catch {
         // Keep SW install resilient if app-shell cache fails
-      }
-      try {
-        const speciesCache = await caches.open(SPECIES_IMAGE_CACHE);
-        await precacheUrlsResilient(speciesCache, [
-          ...SPECIES_TRACK_PRECACHE_URLS,
-          ...SPECIES_AUDIO_PRECACHE_URLS,
-          '/assets/aistudio/Gemini_Generated_Image_f61a20ff9ce0455f_6e1d4f28.jpeg',
-          '/assets/aistudio/surco-nasolabial_eb63b789.jpeg',
-          '/assets/aistudio/image_cb9c9fd1.png',
-          '/assets/aistudio/image_e51f1f8f.png',
-          '/assets/aistudio/image_a066d325.png',
-          '/assets/aistudio/Gemini_Generated_Image_ce66edf86658d7ee_12c97017.jpeg',
-          '/assets/aistudio/image_6772b35f.png',
-          '/assets/aistudio/image_831c7116.png',
-          '/assets/aistudio/image_31a91dbf.png',
-          '/assets/aistudio/image_e5e43c97.png',
-          '/assets/aistudio/WhatsApp_Image_2026-12-19_at_17.31.46_6954a639.jpeg',
-          '/assets/aistudio/image_c421c08d.png',
-          '/assets/aistudio/image_eb0d67f9.png',
-          '/assets/aistudio/image_1fddd1a2.png',
-          '/assets/aistudio/Gemini_Generated_Image_0e7b460b3af4eba1_4fc9bda7.jpeg',
-          '/assets/aistudio/Gemini_Generated_Image_fd5357b953902595_10608497.jpeg',
-          '/assets/aistudio/Gemini_Generated_Image_a9f57ce9099eaf2a_0f74e651.jpeg',
-          '/assets/aistudio/Gemini_Generated_Image_f6e1f3f48029a97e_8a948e47.jpeg',
-          '/assets/aistudio/Gemini_Generated_Image_5db6d0c547ac0160_2c3bcd19.jpeg',
-          '/assets/aistudio/Gemini_Generated_Image_f7360c9993a2c770_55a9b4c4.jpeg',
-          '/assets/aistudio/Gemini_Generated_Image_3d1d1ff5ff06ced1_217f0579.jpeg',
-          '/assets/aistudio/Gemini_Generated_Image_2bbfafa7599bbc69_615ebd61.jpeg',
-          '/assets/aistudio/Urotheca-myersi_d93ab55a.jpg',
-        ]);
-      } catch {
-        // Keep SW install resilient if track/audio precache fails offline
       }
       await self.skipWaiting();
     })(),
@@ -251,7 +187,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys.map((key) => {
-            // Preserve cbls-especies-v1 offline photo cache and IndexedDB intact;
+            // Preserve `cbls-especies-v1` offline photo/track/audio cache and IndexedDB intact;
             // only purge older app-shell caches.
             if (key.startsWith('bitacora-cbls-') && key !== CACHE_NAME) {
               return caches.delete(key);
@@ -303,15 +239,21 @@ self.addEventListener('message', (event) => {
         u.startsWith('/') &&
         u !== '/version.json' &&
         u !== '/sw.js' &&
+        !u.startsWith('/huellas/') &&
+        !u.startsWith('/sonidos/') &&
+        !u.startsWith('/species/') &&
+        !u.startsWith('/assets/aistudio/') &&
         !u.startsWith('/src/') &&
         !u.startsWith('/@') &&
         !u.startsWith('/node_modules/') &&
         !u.endsWith('.ts') &&
         !u.endsWith('.tsx'),
     );
-    event.waitUntil(
-      caches.open(CACHE_NAME).then((cache) => precacheUrlsResilient(cache, cleanUrls)),
-    );
+    if (cleanUrls.length > 0) {
+      event.waitUntil(
+        caches.open(CACHE_NAME).then((cache) => precacheUrlsIfMissing(cache, cleanUrls)),
+      );
+    }
   }
 });
 
@@ -322,7 +264,7 @@ async function networkFirstWithTimeout(request, timeoutMs, isNavigation) {
     setTimeout(() => resolve(null), timeoutMs);
   });
 
-  // Bypass browser HTTP disk cache for HTML/manifest/JS/CSS so iOS Safari gets fresh deployments
+  // Bypass browser HTTP disk cache for HTML/manifest so mobile PWAs see fresh deployments
   const freshRequest = new Request(request, { cache: 'no-cache' });
 
   const networkPromise = fetch(freshRequest)
@@ -353,7 +295,6 @@ async function networkFirstWithTimeout(request, timeoutMs, isNavigation) {
     }
   }
 
-  // Wait for slow network if cache is still empty
   const slowNetwork = await networkPromise;
   if (slowNetwork) return slowNetwork;
 
@@ -374,53 +315,109 @@ async function networkFirstWithTimeout(request, timeoutMs, isNavigation) {
   });
 }
 
-async function cacheFirstOrRevalidate(request) {
+/**
+ * Serves a HTTP 206 Partial Content slice directly from a cached 200 OK audio response
+ * so seeking/replaying MP3s in `/sonidos/` costs 0 bytes of outbound bandwidth.
+ */
+async function buildRangeResponseFromCached(cachedResponse, rangeHeader) {
+  try {
+    const buffer = await cachedResponse.arrayBuffer();
+    const totalLength = buffer.byteLength;
+    const match = /bytes=(\d*)-(\d*)/i.exec(rangeHeader || '');
+    if (!match || totalLength === 0) {
+      return cachedResponse;
+    }
+    const start = match[1] ? parseInt(match[1], 10) : 0;
+    const end = match[2] ? Math.min(parseInt(match[2], 10), totalLength - 1) : totalLength - 1;
+    if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= totalLength) {
+      return new Response(null, {
+        status: 416,
+        headers: { 'Content-Range': `bytes */${totalLength}` },
+      });
+    }
+    const sliced = buffer.slice(start, end + 1);
+    const headers = new Headers(cachedResponse.headers);
+    headers.set('Content-Range', `bytes ${start}-${end}/${totalLength}`);
+    headers.set('Content-Length', String(sliced.byteLength));
+    headers.set('Accept-Ranges', 'bytes');
+    return new Response(sliced, {
+      status: 206,
+      statusText: 'Partial Content',
+      headers,
+    });
+  } catch {
+    return cachedResponse;
+  }
+}
+
+/**
+ * Strict Cache-First with ZERO background network re-fetch on cache hit.
+ * Minimizes Vercel Fast Data Transfer across tab/filter switches and repeat visits.
+ */
+async function cacheFirstStrict(request, targetCacheName) {
   const reqUrl = new URL(request.url);
+  const rangeHeader = request.headers.get('range');
+  const cacheKey = reqUrl.origin === self.location.origin ? reqUrl.pathname : request;
+
+  // 1. Always check persistent `cbls-especies-v1` first
   const speciesCache = await caches.open(SPECIES_IMAGE_CACHE);
   const cachedSpecies =
-    (await speciesCache.match(request)) ||
-    (reqUrl.origin === self.location.origin
-      ? await speciesCache.match(reqUrl.pathname)
-      : undefined);
+    (await speciesCache.match(cacheKey)) ||
+    (cacheKey !== request ? await speciesCache.match(request) : undefined);
   if (cachedSpecies) {
+    if (rangeHeader && cachedSpecies.status === 200) {
+      return buildRangeResponseFromCached(cachedSpecies, rangeHeader);
+    }
     return cachedSpecies;
   }
 
-  const cache = await caches.open(CACHE_NAME);
-  const cached =
-    (await cache.match(request)) ||
-    (reqUrl.origin === self.location.origin
-      ? await cache.match(reqUrl.pathname)
-      : undefined);
-
-  const networkUpdate = fetch(request)
-    .then((response) => {
-      if (response && (response.ok || response.type === 'opaque')) {
-        const targetCache =
-          reqUrl.origin === self.location.origin &&
-          reqUrl.pathname.startsWith('/academia/')
-            ? speciesCache
-            : cache;
-        targetCache.put(request, response.clone()).catch(() => undefined);
-      }
-      return response;
-    })
-    .catch(() => null);
-
-  if (cached) {
-    // Revalidate quietly in the background without blocking offline UI
-    void networkUpdate;
-    return cached;
+  // 2. Check app-shell cache as fallback
+  const appCache = await caches.open(CACHE_NAME);
+  const cachedApp =
+    (await appCache.match(cacheKey)) ||
+    (cacheKey !== request ? await appCache.match(request) : undefined);
+  if (cachedApp) {
+    if (rangeHeader && cachedApp.status === 200) {
+      return buildRangeResponseFromCached(cachedApp, rangeHeader);
+    }
+    return cachedApp;
   }
 
-  const fresh = await networkUpdate;
-  if (fresh) return fresh;
+  // 3. Cache miss: fetch once from network and persist in target cache
+  try {
+    const destCache =
+      targetCacheName === SPECIES_IMAGE_CACHE ? speciesCache : appCache;
 
-  return new Response('Offline: recurso estático no disponible sin conexión.', {
-    status: 503,
-    statusText: 'Service Unavailable',
-    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-  });
+    // For same-origin audio range requests (/sonidos/*.mp3), fetch full file once,
+    // store 200 OK in `cbls-especies-v1`, then serve the requested 206 slice locally.
+    if (
+      rangeHeader &&
+      reqUrl.origin === self.location.origin &&
+      reqUrl.pathname.toLowerCase().startsWith('/sonidos/')
+    ) {
+      const fullResponse = await fetch(new Request(reqUrl.pathname, { cache: 'default' }));
+      if (fullResponse && fullResponse.ok && fullResponse.status === 200) {
+        await destCache.put(reqUrl.pathname, fullResponse.clone()).catch(() => undefined);
+        return buildRangeResponseFromCached(fullResponse, rangeHeader);
+      }
+      if (fullResponse) return fullResponse;
+    }
+
+    const networkResponse = await fetch(request);
+    if (
+      networkResponse &&
+      (networkResponse.status === 200 || networkResponse.type === 'opaque')
+    ) {
+      destCache.put(cacheKey, networkResponse.clone()).catch(() => undefined);
+    }
+    return networkResponse;
+  } catch {
+    return new Response('Offline: recurso estático no disponible sin conexión.', {
+      status: 503,
+      statusText: 'Service Unavailable',
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
 }
 
 self.addEventListener('fetch', (event) => {
@@ -429,22 +426,26 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (shouldBypassServiceWorker(url)) return;
 
-  // Network-First for index.html, manifest.json, and JS/CSS bundles (with 3.5s mountain-signal timeout)
-  if (isNetworkFirstCodeOrShell(url, event.request)) {
+  // Network-First ONLY for HTML documents & manifest.json
+  if (isNetworkFirstShell(url, event.request)) {
     event.respondWith(
       networkFirstWithTimeout(event.request, 3500, event.request.mode === 'navigate'),
     );
     return;
   }
 
-  // Google Fonts, Icons, Audio & Preloaded Offline Species Media: Cache-First + background revalidate
+  // Strict Cache-First into persistent `cbls-especies-v1` for /huellas/, /sonidos/, /species/, /img/, and photos
+  if (isPersistentMediaRequest(url, event.request)) {
+    event.respondWith(cacheFirstStrict(event.request, SPECIES_IMAGE_CACHE));
+    return;
+  }
+
+  // Strict Cache-First into `CACHE_NAME` for Vite hashed JS/CSS bundles, fonts, and PWA icons
   if (
     url.origin === self.location.origin ||
     url.origin === 'https://fonts.googleapis.com' ||
-    url.origin === 'https://fonts.gstatic.com' ||
-    event.request.destination === 'image' ||
-    event.request.destination === 'audio'
+    url.origin === 'https://fonts.gstatic.com'
   ) {
-    event.respondWith(cacheFirstOrRevalidate(event.request));
+    event.respondWith(cacheFirstStrict(event.request, CACHE_NAME));
   }
 });

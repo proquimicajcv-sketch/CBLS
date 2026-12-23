@@ -28,6 +28,10 @@ let activeRegistration: ServiceWorkerRegistration | null = null;
 let initialBuildHash: string | null = COMPILED_BUILD_HASH;
 let initialized = false;
 let reloadTriggered = false;
+let lastUpdateCheckAt = 0;
+
+// Avoid hitting /version.json and /sw.js on every tab/app switch
+const MIN_UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 
 function emitState(next: Partial<PwaUpdateState>) {
   currentState = { ...currentState, ...next };
@@ -71,8 +75,13 @@ async function fetchRemoteBuildHash(): Promise<string | null> {
   }
 }
 
-export async function checkForPwaUpdate(): Promise<boolean> {
+export async function checkForPwaUpdate(options?: { force?: boolean }): Promise<boolean> {
   if (typeof window === 'undefined' || !navigator.onLine) return false;
+  const now = Date.now();
+  if (!options?.force && now - lastUpdateCheckAt < MIN_UPDATE_CHECK_INTERVAL_MS) {
+    return false;
+  }
+  lastUpdateCheckAt = now;
 
   let found = false;
 
@@ -87,7 +96,7 @@ export async function checkForPwaUpdate(): Promise<boolean> {
         });
       }
     } catch {
-      // ignore offline or transient SW update errors
+      // ignore offline or transient SW update errors — never reload automatically
     }
   }
 
@@ -155,9 +164,10 @@ export function registerServiceWorker(): void {
   }
   initialized = true;
 
-  const collectRuntimeAssetUrls = (): string[] => {
+  // Collect only lightweight app-shell JS/CSS/manifest URLs (never bulk-cache DOM <img> media)
+  const collectRuntimeShellUrls = (): string[] => {
     const urls = new Set<string>(['/', '/index.html', '/manifest.json']);
-    document.querySelectorAll('script[src], link[href], img[src]').forEach((el) => {
+    document.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
       const attr = el.getAttribute('src') || el.getAttribute('href') || '';
       if (!attr) return;
       try {
@@ -182,19 +192,20 @@ export function registerServiceWorker(): void {
     return Array.from(urls);
   };
 
-  const warmServiceWorkerCache = (registration: ServiceWorkerRegistration) => {
+  const warmServiceWorkerShellCache = (registration: ServiceWorkerRegistration) => {
     const target = registration.active || navigator.serviceWorker.controller;
     if (!target) return;
     target.postMessage({
       type: 'CACHE_URLS',
-      urls: collectRuntimeAssetUrls(),
+      urls: collectRuntimeShellUrls(),
     });
   };
 
   const register = () => {
     const hadController = Boolean(navigator.serviceWorker.controller);
 
-    // Compare deployed version.json against compile-time build hash immediately on startup
+    // Compare deployed version.json against compile-time build hash once on startup
+    lastUpdateCheckAt = Date.now();
     void fetchRemoteBuildHash().then((hash) => {
       if (!hash) return;
       if (!initialBuildHash) {
@@ -236,7 +247,7 @@ export function registerServiceWorker(): void {
       .register('/sw.js', { scope: '/', updateViaCache: 'none' })
       .then((registration) => {
         activeRegistration = registration;
-        warmServiceWorkerCache(registration);
+        warmServiceWorkerShellCache(registration);
 
         // If a new SW is already waiting (common on iOS Safari PWA resume), activate & notify
         if (registration.waiting && navigator.serviceWorker.controller) {
@@ -259,18 +270,14 @@ export function registerServiceWorker(): void {
               });
             }
             if (installing.state === 'activated') {
-              warmServiceWorkerCache(registration);
+              warmServiceWorkerShellCache(registration);
             }
           });
         });
 
-        // Immediately check for newer SW on startup
-        void registration.update().catch(() => undefined);
-
-        // Re-check whenever user returns to the PWA on iOS/Android or regains network
+        // Re-check gently (throttled to at most once every 10 minutes) when returning online or foreground
         window.addEventListener('online', () => {
           void checkForPwaUpdate();
-          warmServiceWorkerCache(registration);
         });
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
@@ -283,12 +290,12 @@ export function registerServiceWorker(): void {
           }
         });
 
-        // Periodic background check every 5 minutes when online
+        // Periodic background check every 15 minutes when online & visible
         window.setInterval(() => {
           if (document.visibilityState === 'visible' && navigator.onLine) {
             void checkForPwaUpdate();
           }
-        }, 5 * 60 * 1000);
+        }, 15 * 60 * 1000);
       })
       .catch((err) => {
         console.warn('No se pudo registrar el Service Worker CBLS:', err);

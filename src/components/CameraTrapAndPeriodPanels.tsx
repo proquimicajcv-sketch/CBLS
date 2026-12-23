@@ -1577,7 +1577,7 @@ const CameraTrapCaptureModal: React.FC<{
 
                   {audioPreviewUrl && (
                     <div className="flex items-center gap-2">
-                      <audio controls src={audioPreviewUrl} className="h-8 w-full" />
+                      <audio controls preload="none" src={audioPreviewUrl} className="h-8 w-full" />
                       <button
                         type="button"
                         onClick={() => {

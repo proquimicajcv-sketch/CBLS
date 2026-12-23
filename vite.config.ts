@@ -14,33 +14,45 @@ function cblsServiceWorkerPrecachePlugin(buildHash: string): Plugin {
       if (!fs.existsSync(swPath)) return;
 
       const discoveredUrls: string[] = ['/'];
-      const allowedExt = new Set([
-        '.html',
-        '.js',
-        '.css',
-        '.png',
-        '.jpg',
-        '.jpeg',
-        '.svg',
-        '.webp',
-        '.woff',
-        '.woff2',
-        '.json',
+      const shellStaticFiles = new Set([
+        '/index.html',
+        '/manifest.json',
+        '/icon.svg',
+        '/favicon-32x32.png',
+        '/pwa-192x192.png',
+        '/pwa-512x512.png',
+        '/pwa-maskable-512x512.png',
+        '/apple-touch-icon.png',
       ]);
+      const hashedAssetExt = new Set(['.js', '.css', '.woff', '.woff2']);
 
       const walk = (dir: string) => {
         for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
           const full = path.join(dir, entry.name);
           if (entry.isDirectory()) {
+            const relDir = '/' + path.relative(outDir, full).replace(/\\/g, '/');
+            // Never eagerly precache heavy media folders on SW install (served on-demand Cache-First via cbls-especies-v1)
+            if (
+              relDir === '/huellas' ||
+              relDir === '/sonidos' ||
+              relDir === '/species' ||
+              relDir === '/img' ||
+              relDir === '/academia' ||
+              relDir === '/assets/aistudio'
+            ) {
+              continue;
+            }
             walk(full);
             continue;
           }
           const rel = '/' + path.relative(outDir, full).replace(/\\/g, '/');
           if (rel === '/sw.js' || rel === '/version.json') continue;
-          // Exclude conversation screenshot attachments that are not UI assets
-          if (/^\/assets\/aistudio\/image_[^/]+\.png$/i.test(rel)) continue;
+          if (shellStaticFiles.has(rel)) {
+            discoveredUrls.push(rel);
+            continue;
+          }
           const ext = path.extname(entry.name).toLowerCase();
-          if (allowedExt.has(ext)) {
+          if (rel.startsWith('/assets/') && hashedAssetExt.has(ext)) {
             discoveredUrls.push(rel);
           }
         }

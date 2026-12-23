@@ -555,7 +555,7 @@ export async function precargarImagenesCBLS(
             url.startsWith('/') || url.startsWith(window.location.origin);
           const respuesta = await fetchWithTimeout(url, {
             mode: isSameOrigin ? 'same-origin' : 'cors',
-            cache: forceRefresh ? 'reload' : 'no-cache',
+            cache: forceRefresh ? 'reload' : 'default',
           });
           if (respuesta.ok || respuesta.type === 'opaque') {
             await cache.put(url, respuesta.clone());
@@ -679,6 +679,21 @@ export function invalidarBlobFotoEspecieCBLS(fotoUrl?: string | null): void {
   const cleanUrl = String(fotoUrl || '').trim();
   if (!cleanUrl) return;
   offlineBlobUrlMemoryCache.delete(cleanUrl);
+}
+
+/**
+ * Consulta síncrona de URL blob ya resuelta en memoria para evitar
+ * re-descargas o parpadeos al cambiar de pestaña o filtro en Colección.
+ */
+export function obtenerFotoCacheMemoriaSyncCBLS(
+  fotoUrl?: string | null,
+): string | null {
+  const cleanUrl = String(fotoUrl || '').trim();
+  if (!cleanUrl) return null;
+  if (cleanUrl.startsWith('data:') || cleanUrl.startsWith('blob:')) {
+    return cleanUrl;
+  }
+  return offlineBlobUrlMemoryCache.get(cleanUrl) || null;
 }
 
 /**
