@@ -1,11 +1,14 @@
-import { initializeApp } from 'firebase/app';
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import {
+  disableNetwork,
   doc,
+  enableNetwork,
   getDocFromServer,
+  getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
+  memoryLocalCache,
+  type Firestore,
 } from 'firebase/firestore';
 import {
   deleteObject,
@@ -26,23 +29,88 @@ import type {
   SyncBatchLog,
 } from './types/cbls';
 
-const app = initializeApp(firebaseConfig);
+// Singleton Firebase app guard prevents duplicate initialization across HMR/tab lifecycles
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
-export const db = initializeFirestore(
-  app,
-  {
-    experimentalAutoDetectLongPolling: true,
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager(),
-    }),
-  },
-  firebaseConfig.firestoreDatabaseId,
-);
+// Use memoryLocalCache in Firestore SDK because Bitácora CBLS already persists 100% of
+// species, sightings, pending outbox queue, and offline media in its own IndexedDB
+// (bitacora_cbls_db) + Cache Storage (cbls-especies-v1). This prevents parallel multi-tab
+// Firestore IndexedDB persistence races that trigger INTERNAL ASSERTION FAILED (ID: b815).
+const globalStore = globalThis as typeof globalThis & {
+  __cblsFirestoreInstance?: Firestore;
+};
+
+function getOrInitializeFirestoreSingleton(): Firestore {
+  if (globalStore.__cblsFirestoreInstance) {
+    return globalStore.__cblsFirestoreInstance;
+  }
+  try {
+    const instance = initializeFirestore(
+      app,
+      {
+        experimentalAutoDetectLongPolling: true,
+        localCache: memoryLocalCache(),
+      },
+      firebaseConfig.firestoreDatabaseId,
+    );
+    globalStore.__cblsFirestoreInstance = instance;
+    return instance;
+  } catch {
+    const existing = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    globalStore.__cblsFirestoreInstance = existing;
+    return existing;
+  }
+}
+
+export const db = getOrInitializeFirestoreSingleton();
 
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 storage.maxUploadRetryTime = 5000;
 storage.maxOperationRetryTime = 5000;
+
+// Serialized Firestore network state coordinator: avoids overlapping disableNetwork/enableNetwork
+// calls when toggling "En vivo" or recovering across tabs (major trigger of b815 assertion).
+let firestoreNetworkPaused = false;
+let firestoreNetworkTransitionQueue: Promise<void> = Promise.resolve();
+
+export function isFirestoreNetworkPaused(): boolean {
+  return firestoreNetworkPaused;
+}
+
+export function safeDisableFirestoreNetwork(): Promise<void> {
+  firestoreNetworkTransitionQueue = firestoreNetworkTransitionQueue
+    .catch(() => undefined)
+    .then(async () => {
+      if (firestoreNetworkPaused) return;
+      firestoreNetworkPaused = true;
+      try {
+        await disableNetwork(db);
+      } catch (err) {
+        // Keep paused flag active so automatic retries stay halted even if SDK threw b815
+        console.warn('Firestore disableNetwork capturado de forma segura:', err);
+      }
+    });
+  return firestoreNetworkTransitionQueue;
+}
+
+export function safeEnableFirestoreNetwork(force = false): Promise<void> {
+  firestoreNetworkTransitionQueue = firestoreNetworkTransitionQueue
+    .catch(() => undefined)
+    .then(async () => {
+      if (!force && !firestoreNetworkPaused) return;
+      try {
+        await enableNetwork(db);
+        firestoreNetworkPaused = false;
+      } catch (err) {
+        if (isFirestoreInternalAssertionError(err)) {
+          firestoreNetworkPaused = true;
+        }
+        throw err;
+      }
+    });
+  return firestoreNetworkTransitionQueue;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -97,6 +165,7 @@ export function handleFirestoreError(
 }
 
 async function testConnection() {
+  if (firestoreNetworkPaused) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -160,6 +229,52 @@ export interface FormattedFirebaseError {
 }
 
 /**
+ * Detects Firestore SDK internal state crashes such as
+ * `FIRESTORE (...) INTERNAL ASSERTION FAILED: Unexpected state (ID: b815)` or `(ID: ca9)`
+ * so the app can stop network retry loops, enter cooldown, and keep local IndexedDB safe.
+ */
+export function extractFirestoreAssertionId(error: unknown): string | null {
+  const rawObj =
+    error && typeof error === 'object'
+      ? (error as { message?: string; stack?: string })
+      : null;
+  const text =
+    error instanceof Error
+      ? `${error.message || ''} ${error.stack || ''}`
+      : typeof rawObj?.message === 'string'
+        ? `${rawObj.message} ${rawObj.stack || ''}`
+        : String(error || '');
+  const match = text.match(/\(?\s*ID:\s*([a-zA-Z0-9_-]{2,16})\s*\)?/i);
+  return match?.[1] || null;
+}
+
+export function isFirestoreInternalAssertionError(error: unknown): boolean {
+  const rawObj =
+    error && typeof error === 'object'
+      ? (error as { code?: string; message?: string; name?: string; stack?: string })
+      : null;
+  const code = String(rawObj?.code || '').trim().toLowerCase();
+  const msg = (
+    error instanceof Error
+      ? `${error.name || ''} ${error.message || ''} ${error.stack || ''}`
+      : typeof rawObj?.message === 'string'
+        ? `${rawObj.name || ''} ${rawObj.message} ${rawObj.stack || ''}`
+        : String(error || '')
+  ).toLowerCase();
+
+  return (
+    msg.includes('internal assertion failed') ||
+    (msg.includes('firestore') && msg.includes('unexpected state')) ||
+    msg.includes('id: b815') ||
+    msg.includes('id: ca9') ||
+    msg.includes('(b815)') ||
+    msg.includes('(ca9)') ||
+    (code === 'internal' &&
+      (msg.includes('assertion') || msg.includes('unexpected state') || msg.includes('firestore')))
+  );
+}
+
+/**
  * Detects Firestore quota/rate-limit exhaustion errors (`resource-exhausted`,
  * `quota-exceeded`, HTTP 429, or "Quota exceeded") so callers can switch
  * silently to local IndexedDB cache with exponential cooldown backoff.
@@ -195,6 +310,16 @@ export function isFirestoreQuotaExhaustedError(error: unknown): boolean {
  * Spanish diagnostics preserving the exact error code.
  */
 export function formatFirebaseSyncError(error: unknown): FormattedFirebaseError {
+  if (isFirestoreInternalAssertionError(error)) {
+    const assertionId = extractFirestoreAssertionId(error);
+    return {
+      code: 'internal-assertion',
+      message: `Error interno de sincronización Firestore${
+        assertionId ? ` (ID: ${assertionId})` : ''
+      }. Se detuvieron los reintentos automáticos; tu cola local y archivos permanecen seguros en IndexedDB.`,
+    };
+  }
+
   const rawObj =
     error && typeof error === 'object'
       ? (error as { code?: string; message?: string; name?: string })

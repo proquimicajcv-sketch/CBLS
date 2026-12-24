@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Compass,
   Database,
+  Download,
   GraduationCap,
   HelpCircle,
   Home,
@@ -1046,6 +1047,11 @@ export default function App() {
                         <WifiOff className="h-3.5 w-3.5 text-coral" />
                         <span className="text-coral">Offline</span>
                       </>
+                    ) : store.quotaCacheMode ? (
+                      <>
+                        <Database className="h-3.5 w-3.5 text-amber-300" />
+                        <span className="text-amber-200">Caché local</span>
+                      </>
                     ) : (
                       <>
                         <Wifi className="h-3.5 w-3.5 text-primary" />
@@ -1168,7 +1174,7 @@ export default function App() {
                           : `${store.pendingMediaCaptures.length} archivo(s) multimedia locales pendientes de subir a Firebase Storage.`}
                 </span>
               </div>
-              <div className="flex items-center gap-2 font-mono text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                 {store.pendingMediaCaptures.length > 0 ? (
                   <span className="text-secondary">
                     {store.pendingMediaCaptures.length} media pendiente
@@ -1178,7 +1184,19 @@ export default function App() {
                     {store.localMediaStats.count} media local
                   </span>
                 ) : null}
+                {(store.outboxCount > 0 || store.pendingMediaCaptures.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={store.downloadBackupJson}
+                    className="inline-flex items-center gap-1 rounded border border-amber-400/45 bg-amber-500/15 px-2.5 py-0.5 font-sans font-semibold text-amber-200 transition-colors hover:bg-amber-500/25"
+                    title="Descargar respaldo JSON con toda la cola local pendiente"
+                  >
+                    <Download className="h-3 w-3" />
+                    Respaldo JSON
+                  </button>
+                )}
                 {!store.effectiveOffline &&
+                  !store.quotaCacheMode &&
                   !store.isAutoSyncing &&
                   (store.outboxCount > 0 || store.pendingMediaCaptures.length > 0) && (
                     <button
@@ -1194,24 +1212,58 @@ export default function App() {
           </div>
         )}
 
-        {/* Discrete Non-Blocking Local Cache Mode Banner (Quota Cooldown) */}
+        {/* Discrete Non-Blocking Local Cache / Firestore Safety Fallback Banner */}
         {store.quotaCacheMode && (
           <div
             role="status"
             aria-live="polite"
-            className="border-b border-amber-400/25 bg-[#121a14]/95 px-4 py-1.5 text-xs sm:px-6"
+            className="border-b border-amber-400/30 bg-[#121a14]/95 px-4 py-2 text-xs sm:px-6"
           >
-            <div className="mx-auto flex max-w-[90rem] flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 font-medium text-amber-200/95">
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
-                />
-                <span>Modo caché local (cuota temporal)</span>
-              </span>
-              <span className="text-[11px] text-emerald-100/70">
-                Mostrando datos guardados en el dispositivo · reconexión en pausa automática
-              </span>
+            <div className="mx-auto flex max-w-[90rem] flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-2 font-semibold text-amber-200">
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
+                  />
+                  <span>
+                    {store.firestoreFallbackReason === 'assertion'
+                      ? 'Modo caché local (protección Firestore)'
+                      : store.firestoreFallbackReason === 'sync-error'
+                        ? 'Modo caché local (pausa de sincronización)'
+                        : 'Modo caché local (cuota temporal)'}
+                  </span>
+                </span>
+                <span className="text-[11px] text-emerald-100/75">
+                  Reintentos automáticos detenidos · cola en IndexedDB y caché{' '}
+                  <code className="font-mono text-amber-200/90">cbls-especies-v1</code> intacta
+                  {store.outboxCount > 0 || store.pendingMediaCaptures.length > 0
+                    ? ` (${store.outboxCount} reg. · ${store.pendingMediaCaptures.length} media)`
+                    : ''}
+                  {store.firestoreFallbackDetail
+                    ? ` · ${store.firestoreFallbackDetail}`
+                    : ''}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={store.downloadBackupJson}
+                  className="inline-flex items-center gap-1.5 rounded border border-amber-400/55 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-500/30"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Exportar respaldo JSON
+                </button>
+                {viewMode === 'brigadista' && activeModule !== 'respaldo' && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule('respaldo')}
+                    className="rounded border border-emerald-500/35 bg-[#082217] px-2.5 py-1 text-[11px] font-medium text-emerald-200 transition-colors hover:border-emerald-400/60 hover:text-white"
+                  >
+                    Ver cola local
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1449,6 +1501,9 @@ export default function App() {
               userSession={store.userSession}
               onRequestUserSession={() => setUserSessionModalOpen(true)}
               offlineAutonomousMode={store.offlineAutonomousMode}
+              isTogglingLiveMode={store.isTogglingLiveMode}
+              quotaCacheMode={store.quotaCacheMode}
+              firestoreFallbackReason={store.firestoreFallbackReason}
               effectiveOffline={store.effectiveOffline}
               wsConnected={store.wsConnected}
               isAutoSyncing={store.isAutoSyncing}

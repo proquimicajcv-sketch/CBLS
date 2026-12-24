@@ -40,6 +40,9 @@ interface BackupModuleProps {
   userSession: UserSession | null;
   onRequestUserSession: () => void;
   offlineAutonomousMode: boolean;
+  isTogglingLiveMode?: boolean;
+  quotaCacheMode?: boolean;
+  firestoreFallbackReason?: 'quota' | 'assertion' | 'sync-error' | null;
   effectiveOffline: boolean;
   wsConnected: boolean;
   isAutoSyncing?: boolean;
@@ -71,6 +74,9 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
   userSession,
   onRequestUserSession,
   offlineAutonomousMode,
+  isTogglingLiveMode = false,
+  quotaCacheMode = false,
+  firestoreFallbackReason = null,
   effectiveOffline,
   wsConnected,
   isAutoSyncing = false,
@@ -260,22 +266,41 @@ export const BackupModule: React.FC<BackupModuleProps> = ({
 
             <Button
               tone={offlineAutonomousMode ? 'coral' : 'secondary'}
+              disabled={isTogglingLiveMode}
               onClick={onToggleAutonomousMode}
             >
-              {offlineAutonomousMode
-                ? 'Salir de Modo Campo Autónomo'
-                : 'Activar Modo Campo Autónomo'}
+              {isTogglingLiveMode
+                ? 'Cambiando modo...'
+                : offlineAutonomousMode
+                  ? 'Salir de Modo Campo Autónomo'
+                  : 'Activar Modo Campo Autónomo'}
             </Button>
+
+            {(quotaCacheMode || totalPendingItems > 0) && (
+              <Button tone="secondary" onClick={handleDownloadJson}>
+                <Download className="h-4 w-4" />
+                Exportar respaldo JSON
+              </Button>
+            )}
 
             <Button
               tone="primary"
-              disabled={effectiveOffline || isAutoSyncing}
+              disabled={effectiveOffline || isAutoSyncing || quotaCacheMode || isTogglingLiveMode}
               onClick={onSyncNow}
+              title={
+                quotaCacheMode
+                  ? firestoreFallbackReason === 'assertion'
+                    ? 'Reintentos en pausa temporal por protección de Firestore; cola local intacta en IndexedDB.'
+                    : 'Reintentos en pausa temporal; cola local intacta en IndexedDB.'
+                  : undefined
+              }
             >
               <CloudUpload className="h-4 w-4" />
               {isAutoSyncing
                 ? 'Sincronizando...'
-                : `Sincronizar ahora (${totalPendingItems})`}
+                : quotaCacheMode
+                  ? `En pausa local (${totalPendingItems})`
+                  : `Sincronizar ahora (${totalPendingItems})`}
             </Button>
           </div>
         </div>

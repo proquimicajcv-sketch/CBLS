@@ -2,9 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   deleteDoc,
-  disableNetwork,
   doc,
-  enableNetwork,
   getDoc,
   getDocsFromServer,
   onSnapshot,
@@ -18,11 +16,15 @@ import {
   db,
   deleteSightingStoragePhotoIfOwned,
   encodePhotoBlobToFirestoreDataUrl,
+  extractFirestoreAssertionId,
   formatFirebaseSyncError,
   handleFirestoreError,
   isFirebaseStorageUnavailableError,
+  isFirestoreInternalAssertionError,
   isFirestoreQuotaExhaustedError,
   OperationType,
+  safeDisableFirestoreNetwork,
+  safeEnableFirestoreNetwork,
   sanitizeFirestoreId,
   toFirestoreBrigadistaPayload,
   toFirestoreChangeLogPayload,
@@ -703,6 +705,96 @@ function formatMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+export type FirestoreFallbackReason = 'quota' | 'assertion' | 'sync-error';
+
+const CBLS_SYNC_GUARD_CHANNEL = 'cbls-firestore-sync-guard-v1';
+const CBLS_COOLDOWN_STORAGE_KEY = 'cbls_firestore_cooldown_guard_v1';
+const CBLS_OUTBOX_LEASE_KEY = 'cbls_outbox_sync_lease_v1';
+const OUTBOX_LEASE_TTL_MS = 25_000;
+
+interface SharedCooldownRecord {
+  until: number;
+  reason: FirestoreFallbackReason;
+  detail?: string | null;
+  sourceTabId: string;
+}
+
+function readSharedFirestoreCooldown(): SharedCooldownRecord | null {
+  try {
+    const raw = localStorage.getItem(CBLS_COOLDOWN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SharedCooldownRecord>;
+    if (
+      typeof parsed.until === 'number' &&
+      parsed.until > Date.now() &&
+      (parsed.reason === 'quota' ||
+        parsed.reason === 'assertion' ||
+        parsed.reason === 'sync-error')
+    ) {
+      return {
+        until: parsed.until,
+        reason: parsed.reason,
+        detail: typeof parsed.detail === 'string' ? parsed.detail : null,
+        sourceTabId: typeof parsed.sourceTabId === 'string' ? parsed.sourceTabId : '',
+      };
+    }
+    localStorage.removeItem(CBLS_COOLDOWN_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function persistSharedFirestoreCooldown(record: SharedCooldownRecord | null): void {
+  try {
+    if (!record || record.until <= Date.now()) {
+      localStorage.removeItem(CBLS_COOLDOWN_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(CBLS_COOLDOWN_STORAGE_KEY, JSON.stringify(record));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function acquireOutboxSyncLease(tabId: string): boolean {
+  try {
+    const now = Date.now();
+    const raw = localStorage.getItem(CBLS_OUTBOX_LEASE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { tabId?: string; expiresAt?: number };
+      if (
+        parsed.tabId &&
+        parsed.tabId !== tabId &&
+        typeof parsed.expiresAt === 'number' &&
+        parsed.expiresAt > now
+      ) {
+        return false;
+      }
+    }
+    localStorage.setItem(
+      CBLS_OUTBOX_LEASE_KEY,
+      JSON.stringify({ tabId, expiresAt: now + OUTBOX_LEASE_TTL_MS }),
+    );
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function releaseOutboxSyncLease(tabId: string): void {
+  try {
+    const raw = localStorage.getItem(CBLS_OUTBOX_LEASE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { tabId?: string };
+    if (parsed.tabId === tabId) {
+      localStorage.removeItem(CBLS_OUTBOX_LEASE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function useCblsStore() {
   const [species, setSpecies] = useState<SpeciesRecord[]>([]);
   const [sightings, setSightings] = useState<SightingEntry[]>([]);
@@ -734,11 +826,17 @@ export function useCblsStore() {
   const [isAutoSyncing, setIsAutoSyncing] = useState<boolean>(false);
 
   const [offlineAutonomousMode, setOfflineAutonomousMode] = useState<boolean>(false);
+  const [isTogglingLiveMode, setIsTogglingLiveMode] = useState<boolean>(false);
   const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
   const [cloudConnected, setCloudConnected] = useState<boolean>(false);
   const [quotaCacheMode, setQuotaCacheMode] = useState<boolean>(false);
+  const [firestoreFallbackReason, setFirestoreFallbackReason] =
+    useState<FirestoreFallbackReason | null>(null);
+  const [firestoreFallbackDetail, setFirestoreFallbackDetail] = useState<string | null>(
+    null,
+  );
   const [quotaCooldownUntil, setQuotaCooldownUntil] = useState<number>(0);
   const [pendingCloudWrites, setPendingCloudWrites] = useState<number>(0);
   const [lastSavedIso, setLastSavedIso] = useState<string>(() => new Date().toISOString());
@@ -831,9 +929,16 @@ export function useCblsStore() {
   const quotaCooldownUntilRef = useRef<number>(0);
   const quotaBackoffStepRef = useRef<number>(0);
   const quotaCooldownTimerRef = useRef<number | null>(null);
+  const firestoreFallbackReasonRef = useRef<FirestoreFallbackReason | null>(null);
+  const listenerEpochRef = useRef<number>(0);
+  const liveTransitionLockRef = useRef<Promise<void>>(Promise.resolve());
+  const tabIdRef = useRef<string>(
+    `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+  );
+  const syncGuardChannelRef = useRef<BroadcastChannel | null>(null);
   const listenerRegistryRef = useRef<Map<string, () => void>>(new Map());
   const detachAllListenersRef = useRef<(() => void) | null>(null);
-  const reconnectAllListenersRef = useRef<(() => void) | null>(null);
+  const reconnectAllListenersRef = useRef<(() => Promise<void>) | null>(null);
 
   const syncInFlightRef = useRef<Promise<SyncDiagnosticSummary> | null>(null);
   const lastServerCatalogSyncRef = useRef<number>(0);
@@ -952,75 +1057,136 @@ export function useCblsStore() {
   const clearQuotaCacheMode = useCallback(() => {
     quotaBackoffStepRef.current = 0;
     quotaCooldownUntilRef.current = 0;
+    firestoreFallbackReasonRef.current = null;
     if (quotaCooldownTimerRef.current !== null) {
       window.clearTimeout(quotaCooldownTimerRef.current);
       quotaCooldownTimerRef.current = null;
     }
+    persistSharedFirestoreCooldown(null);
     setQuotaCooldownUntil(0);
     setQuotaCacheMode(false);
+    setFirestoreFallbackReason(null);
+    setFirestoreFallbackDetail(null);
   }, []);
 
-  // Silent fallback to local IndexedDB / cbls-especies-v1 cache when Firestore hits
-  // resource-exhausted / quota-exceeded, with exponential cooldown (60s -> 5m -> 30m)
-  // and strict cancellation of active listeners to prevent retry loops.
-  const activateQuotaCacheFallback = useCallback(() => {
-    const QUOTA_COOLDOWN_STEPS_MS = [60_000, 5 * 60_000, 30 * 60_000] as const;
+  // Unified circuit-breaker for Firestore INTERNAL ASSERTION FAILED (e.g. ID: b815),
+  // sync-error, and resource-exhausted/quota-exceeded:
+  // - Immediately unsubscribes all active listeners and halts Firestore automatic network retries.
+  // - Activates exponential cooldown (60s -> 5m -> 30m) without reloading the page.
+  // - Keeps the entire local outbox queue & media safe in IndexedDB / cbls-especies-v1.
+  const activateFirestoreSafetyFallback = useCallback(
+    (
+      reason: FirestoreFallbackReason,
+      detail?: string | null,
+      options?: { broadcast?: boolean; explicitUntil?: number },
+    ) => {
+      const COOLDOWN_STEPS_MS = [60_000, 5 * 60_000, 30 * 60_000] as const;
 
-    // Immediately unsubscribe any active Firestore listeners so zero retry loops occur
-    detachAllListenersRef.current?.();
-    setCloudConnected(false);
-    setQuotaCacheMode(true);
-    setStorageError((prev) =>
-      prev &&
-      (prev.includes('Error de lectura en tiempo real') ||
-        prev.includes('Cuota diaria de Firestore') ||
-        prev.includes('resource-exhausted'))
-        ? null
-        : prev,
-    );
+      // Invalidate current listener epoch and unsubscribe every active Firestore listener immediately
+      listenerEpochRef.current += 1;
+      detachAllListenersRef.current?.();
 
-    const now = Date.now();
-    // Load sightings & species silently from IndexedDB without blocking UI
-    void reloadFromIdb();
-
-    // If a cooldown window is already active, avoid escalating multiple times in the same burst
-    if (quotaCooldownUntilRef.current > now) {
-      return;
-    }
-
-    const stepIndex = Math.min(
-      quotaBackoffStepRef.current,
-      QUOTA_COOLDOWN_STEPS_MS.length - 1,
-    );
-    const cooldownMs = QUOTA_COOLDOWN_STEPS_MS[stepIndex];
-    quotaBackoffStepRef.current = Math.min(
-      quotaBackoffStepRef.current + 1,
-      QUOTA_COOLDOWN_STEPS_MS.length - 1,
-    );
-
-    const until = now + cooldownMs;
-    quotaCooldownUntilRef.current = until;
-    setQuotaCooldownUntil(until);
-
-    if (quotaCooldownTimerRef.current !== null) {
-      window.clearTimeout(quotaCooldownTimerRef.current);
-    }
-    quotaCooldownTimerRef.current = window.setTimeout(() => {
-      quotaCooldownTimerRef.current = null;
-      if (navigator.onLine && !offlineAutonomousRef.current) {
-        reconnectAllListenersRef.current?.();
+      // For INTERNAL ASSERTION FAILED (e.g. b815), explicitly pause Firestore network transport
+      // so internal SDK retry streams stop immediately without risking a crash loop.
+      if (reason === 'assertion') {
+        void safeDisableFirestoreNetwork();
       }
-    }, cooldownMs);
-  }, [reloadFromIdb]);
+
+      setCloudConnected(false);
+      setQuotaCacheMode(true);
+      firestoreFallbackReasonRef.current = reason;
+      setFirestoreFallbackReason(reason);
+      if (detail) {
+        setFirestoreFallbackDetail(detail);
+      }
+
+      // Clear noisy transient live-read errors while preserving real permission/validation errors
+      setStorageError((prev) =>
+        prev &&
+        (prev.includes('Error de lectura en tiempo real') ||
+          prev.includes('Cuota diaria de Firestore') ||
+          prev.includes('resource-exhausted') ||
+          prev.includes('INTERNAL ASSERTION FAILED') ||
+          prev.includes('sync-error'))
+          ? null
+          : prev,
+      );
+
+      // Keep local sightings, species, pending outbox & media visible from IndexedDB without blocking UI
+      void reloadFromIdb();
+
+      const now = Date.now();
+      const alreadyCooling = quotaCooldownUntilRef.current > now;
+
+      let until = quotaCooldownUntilRef.current;
+      let cooldownMs = Math.max(1000, until - now);
+
+      if (typeof options?.explicitUntil === 'number' && options.explicitUntil > now) {
+        until = Math.max(until, options.explicitUntil);
+        cooldownMs = until - now;
+      } else if (!alreadyCooling) {
+        const stepIndex = Math.min(
+          quotaBackoffStepRef.current,
+          COOLDOWN_STEPS_MS.length - 1,
+        );
+        cooldownMs = COOLDOWN_STEPS_MS[stepIndex];
+        quotaBackoffStepRef.current = Math.min(
+          quotaBackoffStepRef.current + 1,
+          COOLDOWN_STEPS_MS.length - 1,
+        );
+        until = now + cooldownMs;
+      }
+
+      quotaCooldownUntilRef.current = until;
+      setQuotaCooldownUntil(until);
+
+      if (options?.broadcast !== false) {
+        const record: SharedCooldownRecord = {
+          until,
+          reason,
+          detail: detail || null,
+          sourceTabId: tabIdRef.current,
+        };
+        persistSharedFirestoreCooldown(record);
+        try {
+          syncGuardChannelRef.current?.postMessage({
+            type: 'cooldown',
+            payload: record,
+          });
+        } catch {
+          // ignore BroadcastChannel errors
+        }
+      }
+
+      if (quotaCooldownTimerRef.current !== null) {
+        window.clearTimeout(quotaCooldownTimerRef.current);
+      }
+      quotaCooldownTimerRef.current = window.setTimeout(() => {
+        quotaCooldownTimerRef.current = null;
+        if (
+          navigator.onLine &&
+          !offlineAutonomousRef.current &&
+          document.visibilityState === 'visible'
+        ) {
+          void reconnectAllListenersRef.current?.();
+        }
+      }, cooldownMs);
+    },
+    [reloadFromIdb],
+  );
+
+  const activateQuotaCacheFallback = useCallback(() => {
+    activateFirestoreSafetyFallback('quota');
+  }, [activateFirestoreSafetyFallback]);
 
   // Force-fetch live species, sightings & brigadistas directly from Firestore server
-  // so iOS Safari PWAs never stay pinned to an older persistentLocalCache snapshot
+  // so iOS Safari PWAs never stay pinned to an older snapshot
   // and brigadista approvals synchronize immediately across all devices.
   const refreshCatalogFromServer = useCallback(
     async (force = false): Promise<{ speciesCount: number; sightingsCount: number; brigadistasCount: number } | null> => {
       if (offlineAutonomousRef.current || !navigator.onLine) return null;
       const now = Date.now();
-      // Respect active quota cooldown backoff (60s -> 5m -> 30m)
+      // Respect active cooldown backoff (60s -> 5m -> 30m)
       if (quotaCooldownUntilRef.current > now) {
         return null;
       }
@@ -1030,7 +1196,7 @@ export function useCblsStore() {
       lastServerCatalogSyncRef.current = now;
 
       try {
-        await enableNetwork(db).catch(() => undefined);
+        await safeEnableFirestoreNetwork();
         const speciesQuery = query(
           collection(db, 'species'),
           where('isSample', '==', true),
@@ -1109,15 +1275,28 @@ export function useCblsStore() {
           brigadistasCount: mergedBr.length,
         };
       } catch (err) {
+        if (isFirestoreInternalAssertionError(err)) {
+          const assertionId = extractFirestoreAssertionId(err);
+          activateFirestoreSafetyFallback(
+            'assertion',
+            assertionId ? `Firestore ID: ${assertionId}` : 'Firestore INTERNAL ASSERTION FAILED',
+          );
+          return null;
+        }
         if (isFirestoreQuotaExhaustedError(err)) {
-          activateQuotaCacheFallback();
+          activateFirestoreSafetyFallback('quota');
+          return null;
+        }
+        const formatted = formatFirebaseSyncError(err);
+        if (formatted.code === 'sync-error') {
+          activateFirestoreSafetyFallback('sync-error', formatted.message);
           return null;
         }
         console.warn('No se pudo refrescar el catálogo desde el servidor:', err);
         return null;
       }
     },
-    [syncIdbMirror, activateQuotaCacheFallback, clearQuotaCacheMode],
+    [syncIdbMirror, activateFirestoreSafetyFallback, clearQuotaCacheMode],
   );
 
   // One-time idempotent repair of broken/403 species photo URLs + metadata backfill on EXISTING cloud docs only.
@@ -1342,12 +1521,21 @@ export function useCblsStore() {
         timestamp: new Date().toISOString(),
       };
 
-      if (offlineAutonomousRef.current || !navigator.onLine) {
+      if (
+        offlineAutonomousRef.current ||
+        !navigator.onLine ||
+        Date.now() < quotaCooldownUntilRef.current
+      ) {
         return emptySummary;
       }
 
       if (syncInFlightRef.current) {
         return syncInFlightRef.current;
+      }
+
+      // Cross-tab lease prevents two open tabs from flushing the same IndexedDB outbox in parallel
+      if (!acquireOutboxSyncLease(tabIdRef.current)) {
+        return emptySummary;
       }
 
       const task = (async (): Promise<SyncDiagnosticSummary> => {
@@ -1361,6 +1549,7 @@ export function useCblsStore() {
           outboxRef.current = [];
           setOutboxItems([]);
           setPendingMediaCaptures([]);
+          releaseOutboxSyncLease(tabIdRef.current);
           return emptySummary;
         }
 
@@ -1371,6 +1560,7 @@ export function useCblsStore() {
         let failedMedia = 0;
         let firstErrorCode: string | undefined;
         let firstErrorMessage: string | undefined;
+        let circuitBroken = false;
         const attemptedMediaIds = new Set<string>();
 
         const recordError = (code?: string, message?: string) => {
@@ -1381,7 +1571,29 @@ export function useCblsStore() {
         };
 
         try {
-          await enableNetwork(db).catch(() => undefined);
+          try {
+            await safeEnableFirestoreNetwork();
+          } catch (netErr) {
+            const formatted = formatFirebaseSyncError(netErr);
+            if (isFirestoreInternalAssertionError(netErr)) {
+              const assertionId = extractFirestoreAssertionId(netErr);
+              activateFirestoreSafetyFallback(
+                'assertion',
+                assertionId ? `Firestore ID: ${assertionId}` : formatted.message,
+              );
+            } else if (isFirestoreQuotaExhaustedError(netErr)) {
+              activateFirestoreSafetyFallback('quota', formatted.message);
+            } else if (formatted.code === 'sync-error') {
+              activateFirestoreSafetyFallback('sync-error', formatted.message);
+            }
+            return {
+              ...emptySummary,
+              failedRecords: queue.length,
+              failedMedia: pendingCapturesBefore.length,
+              firstErrorCode: formatted.code,
+              firstErrorMessage: formatted.message,
+            };
+          }
 
           // Phase A: Sequential Outbox sync (brigadistas -> species -> sightings -> updates -> deletes -> changelogs)
           const orderWeight: Record<OfflineOutboxItem['kind'], number> = {
@@ -1619,11 +1831,32 @@ export function useCblsStore() {
               console.warn('Reintento pendiente para item offline:', item.id, formatted);
               failedRecords += 1;
               recordError(formatted.code, formatted.message);
+              // NEVER drop pending outbox record on Firestore assertion/sync/quota errors
               await idbUpdateOutboxItem({
                 ...item,
                 retries: (item.retries || 0) + 1,
                 lastError: formatted.message,
               }).catch(() => undefined);
+
+              if (isFirestoreInternalAssertionError(err)) {
+                const assertionId = extractFirestoreAssertionId(err);
+                activateFirestoreSafetyFallback(
+                  'assertion',
+                  assertionId ? `Firestore ID: ${assertionId}` : formatted.message,
+                );
+                circuitBroken = true;
+                break;
+              }
+              if (isFirestoreQuotaExhaustedError(err)) {
+                activateFirestoreSafetyFallback('quota', formatted.message);
+                circuitBroken = true;
+                break;
+              }
+              if (formatted.code === 'sync-error') {
+                activateFirestoreSafetyFallback('sync-error', formatted.message);
+                circuitBroken = true;
+                break;
+              }
             }
           }
 
@@ -1736,6 +1969,25 @@ export function useCblsStore() {
                 const formatted = formatFirebaseSyncError(mediaErr);
                 failedMedia += 1;
                 recordError(formatted.code, formatted.message);
+                if (isFirestoreInternalAssertionError(mediaErr)) {
+                  const assertionId = extractFirestoreAssertionId(mediaErr);
+                  activateFirestoreSafetyFallback(
+                    'assertion',
+                    assertionId ? `Firestore ID: ${assertionId}` : formatted.message,
+                  );
+                  circuitBroken = true;
+                  break;
+                }
+                if (isFirestoreQuotaExhaustedError(mediaErr)) {
+                  activateFirestoreSafetyFallback('quota', formatted.message);
+                  circuitBroken = true;
+                  break;
+                }
+                if (formatted.code === 'sync-error') {
+                  activateFirestoreSafetyFallback('sync-error', formatted.message);
+                  circuitBroken = true;
+                  break;
+                }
               }
             }
           }
@@ -1746,7 +1998,7 @@ export function useCblsStore() {
           await refreshMediaStats();
 
           const totalSynced = syncedRecords + syncedMedia;
-          if (totalSynced > 0) {
+          if (totalSynced > 0 && !circuitBroken && Date.now() >= quotaCooldownUntilRef.current) {
             const hash = computeDatasetChecksum(
               latestDataRef.current.species,
               latestDataRef.current.sightings,
@@ -1776,7 +2028,7 @@ export function useCblsStore() {
           };
           setLastSyncDiagnostic(summary);
 
-          if (!options?.silentIfEmpty) {
+          if (!options?.silentIfEmpty && !circuitBroken) {
             if (failedRecords > 0 || failedMedia > 0) {
               setStorageError(
                 `Sincronización parcial (${syncedRecords} reg. / ${syncedMedia} media subidos · ${failedRecords} reg. / ${failedMedia} media pendientes): ${firstErrorMessage || 'Revisa conexión o permisos de Firebase.'}`,
@@ -1793,13 +2045,14 @@ export function useCblsStore() {
         } finally {
           setIsAutoSyncing(false);
           syncInFlightRef.current = null;
+          releaseOutboxSyncLease(tabIdRef.current);
         }
       })();
 
       syncInFlightRef.current = task;
       return task;
     },
-    [refreshMediaStats, uploadSingleMediaWithTracking],
+    [refreshMediaStats, uploadSingleMediaWithTracking, activateFirestoreSafetyFallback],
   );
 
   // Cloud-authoritative IndexedDB sync readiness (never re-uploads deleted cloud species from old local IDB)
@@ -1860,14 +2113,91 @@ export function useCblsStore() {
     [],
   );
 
-  // Real-time Firestore subscriptions + automatic reconnection sync listeners
+  // Real-time Firestore subscriptions + global INTERNAL ASSERTION FAILED (b815) shield
+  // + cross-tab coordination + serialized listener lifecycle
   useEffect(() => {
     let disposed = false;
+    let resumeDebounceTimer: number | null = null;
     const isQuotaCoolingDown = () => Date.now() < quotaCooldownUntilRef.current;
 
+    // 1. Capture global asynchronous Firestore SDK crashes (e.g. INTERNAL ASSERTION FAILED ID: b815)
+    //    so they NEVER freeze/white-screen the app or wipe the local IndexedDB queue.
+    const onGlobalError = (event: ErrorEvent) => {
+      const candidate = event.error || event.message;
+      if (isFirestoreInternalAssertionError(candidate)) {
+        event.preventDefault();
+        const assertionId = extractFirestoreAssertionId(candidate);
+        activateFirestoreSafetyFallback(
+          'assertion',
+          assertionId ? `Firestore ID: ${assertionId}` : 'Firestore INTERNAL ASSERTION FAILED',
+        );
+      }
+    };
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      if (isFirestoreInternalAssertionError(event.reason)) {
+        event.preventDefault();
+        const assertionId = extractFirestoreAssertionId(event.reason);
+        activateFirestoreSafetyFallback(
+          'assertion',
+          assertionId ? `Firestore ID: ${assertionId}` : 'Firestore INTERNAL ASSERTION FAILED',
+        );
+      }
+    };
+    window.addEventListener('error', onGlobalError);
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
+
+    // 2. Cross-tab sync guard (BroadcastChannel + localStorage fallback):
+    //    if another tab hits b815 / resource-exhausted / sync-error, pause this tab too.
+    let guardChannel: BroadcastChannel | null = null;
+    const applyExternalCooldown = (record: SharedCooldownRecord | null) => {
+      if (!record || record.sourceTabId === tabIdRef.current) return;
+      if (record.until <= Date.now()) return;
+      activateFirestoreSafetyFallback(record.reason, record.detail, {
+        broadcast: false,
+        explicitUntil: record.until,
+      });
+    };
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        guardChannel = new BroadcastChannel(CBLS_SYNC_GUARD_CHANNEL);
+        syncGuardChannelRef.current = guardChannel;
+        guardChannel.onmessage = (evt: MessageEvent) => {
+          const data = evt.data as { type?: string; payload?: SharedCooldownRecord } | null;
+          if (data?.type === 'cooldown' && data.payload) {
+            applyExternalCooldown(data.payload);
+          }
+        };
+      } catch {
+        guardChannel = null;
+      }
+    }
+    const onStorageSyncGuard = (evt: StorageEvent) => {
+      if (evt.key === CBLS_COOLDOWN_STORAGE_KEY && evt.newValue) {
+        applyExternalCooldown(readSharedFirestoreCooldown());
+      }
+    };
+    window.addEventListener('storage', onStorageSyncGuard);
+
+    // Respect any cooldown already active from another tab before opening listeners
+    const initialSharedCooldown = readSharedFirestoreCooldown();
+    if (initialSharedCooldown && initialSharedCooldown.until > Date.now()) {
+      quotaCooldownUntilRef.current = initialSharedCooldown.until;
+      firestoreFallbackReasonRef.current = initialSharedCooldown.reason;
+      setQuotaCooldownUntil(initialSharedCooldown.until);
+      setQuotaCacheMode(true);
+      setFirestoreFallbackReason(initialSharedCooldown.reason);
+      setFirestoreFallbackDetail(initialSharedCooldown.detail || null);
+    }
+
     const flushAndRefresh = (forceServerSnapshot: boolean) => {
-      if (!navigator.onLine || offlineAutonomousRef.current || isQuotaCoolingDown()) return;
-      void enableNetwork(db).catch(() => undefined);
+      if (
+        disposed ||
+        !navigator.onLine ||
+        offlineAutonomousRef.current ||
+        isQuotaCoolingDown()
+      ) {
+        return;
+      }
       const needsOutboxFlush = outboxRef.current.length > 0;
       const flushPromise = needsOutboxFlush
         ? syncOfflineOutboxToFirebase({ silentIfEmpty: true })
@@ -1877,6 +2207,7 @@ export function useCblsStore() {
         // only fall back to a server collection fetch when explicitly forced (offline recovery)
         // or when the live stream is not yet connected from server.
         if (
+          !disposed &&
           navigator.onLine &&
           !offlineAutonomousRef.current &&
           !isQuotaCoolingDown() &&
@@ -1889,55 +2220,30 @@ export function useCblsStore() {
 
     void reloadFromIdb().then(() => {
       if (
+        !disposed &&
         outboxRef.current.length > 0 &&
         navigator.onLine &&
         !offlineAutonomousRef.current &&
-        !isQuotaCoolingDown()
+        !isQuotaCoolingDown() &&
+        document.visibilityState === 'visible'
       ) {
         void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
       }
     });
 
-    const onOnline = () => {
-      setBrowserOnline(true);
-      flushAndRefresh(true);
-    };
-    const onOffline = () => {
-      setBrowserOnline(false);
-      setCloudConnected(false);
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        flushAndRefresh(false);
-      }
-    };
-
-    const onPageShow = () => {
-      flushAndRefresh(!cloudConnectedRef.current);
-    };
-
-    const onFocus = () => {
-      flushAndRefresh(false);
-    };
-
-    // Periodic automatic outbox retry (zero Firestore reads when outbox is empty or during quota cooldown)
+    // Periodic automatic outbox retry (zero Firestore reads when outbox is empty or during cooldown)
     const outboxAutoRetryTimer = window.setInterval(() => {
       if (
         !disposed &&
         outboxRef.current.length > 0 &&
         navigator.onLine &&
         !offlineAutonomousRef.current &&
-        !isQuotaCoolingDown()
+        !isQuotaCoolingDown() &&
+        document.visibilityState === 'visible'
       ) {
         void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
       }
-    }, 15_000);
-
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    window.addEventListener('pageshow', onPageShow);
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    }, 20_000);
 
     const speciesQuery = query(
       collection(db, 'species'),
@@ -2004,7 +2310,7 @@ export function useCblsStore() {
       },
     ) => {
       let attempts = 0;
-      let isDetached = false;
+      let isDetached = true;
       let lastPermanentErrorAt = 0;
 
       const clearCurrent = () => {
@@ -2025,58 +2331,105 @@ export function useCblsStore() {
       };
 
       const connect = () => {
-        if (disposed || isQuotaCoolingDown()) {
+        if (disposed || offlineAutonomousRef.current || isQuotaCoolingDown()) {
           detach();
           return;
         }
         // Always unsubscribe previous listener for this label before opening a new one (prevents duplicates)
         clearCurrent();
+        const epochAtConnect = listenerEpochRef.current;
         isDetached = false;
-        const unsub = attach(
-          (error) => {
-            if (disposed) return;
-            clearCurrent();
-            isDetached = true;
+        try {
+          const unsub = attach(
+            (error) => {
+              if (disposed || epochAtConnect !== listenerEpochRef.current) return;
+              clearCurrent();
+              isDetached = true;
 
-            if (isFirestoreQuotaExhaustedError(error)) {
-              lastPermanentErrorAt = Date.now();
-              activateQuotaCacheFallback();
-              return;
-            }
-
-            const formatted = formatFirebaseSyncError(error);
-            if (formatted.code === 'permission-denied' || attempts >= 4) {
-              lastPermanentErrorAt = Date.now();
-              options.onPermanentError?.(error);
-              return;
-            }
-            attempts += 1;
-            const delayMs = Math.min(12_000, 1500 * Math.pow(2, attempts - 1));
-            const timer = window.setTimeout(() => {
-              if (!disposed && !offlineAutonomousRef.current && !isQuotaCoolingDown()) {
-                connect();
+              if (isFirestoreInternalAssertionError(error)) {
+                lastPermanentErrorAt = Date.now();
+                const assertionId = extractFirestoreAssertionId(error);
+                activateFirestoreSafetyFallback(
+                  'assertion',
+                  assertionId
+                    ? `Firestore ID: ${assertionId}`
+                    : 'Firestore INTERNAL ASSERTION FAILED',
+                );
+                return;
               }
-            }, delayMs);
-            retryTimers.push(timer);
-          },
-          () => {
-            attempts = 0;
-            lastPermanentErrorAt = 0;
-            clearQuotaCacheMode();
-          },
-        );
-        listenerRegistryRef.current.set(options.label, unsub);
+
+              if (isFirestoreQuotaExhaustedError(error)) {
+                lastPermanentErrorAt = Date.now();
+                activateFirestoreSafetyFallback('quota');
+                return;
+              }
+
+              const formatted = formatFirebaseSyncError(error);
+              if (formatted.code === 'sync-error') {
+                lastPermanentErrorAt = Date.now();
+                activateFirestoreSafetyFallback('sync-error', formatted.message);
+                return;
+              }
+
+              if (formatted.code === 'permission-denied' || attempts >= 3) {
+                lastPermanentErrorAt = Date.now();
+                options.onPermanentError?.(error);
+                return;
+              }
+              attempts += 1;
+              const delayMs = Math.min(15_000, 2000 * Math.pow(2, attempts - 1));
+              const timer = window.setTimeout(() => {
+                if (
+                  !disposed &&
+                  epochAtConnect === listenerEpochRef.current &&
+                  !offlineAutonomousRef.current &&
+                  !isQuotaCoolingDown()
+                ) {
+                  connect();
+                }
+              }, delayMs);
+              retryTimers.push(timer);
+            },
+            () => {
+              if (epochAtConnect !== listenerEpochRef.current) return;
+              attempts = 0;
+              lastPermanentErrorAt = 0;
+              clearQuotaCacheMode();
+            },
+          );
+          listenerRegistryRef.current.set(options.label, unsub);
+        } catch (syncAttachErr) {
+          clearCurrent();
+          isDetached = true;
+          if (isFirestoreInternalAssertionError(syncAttachErr)) {
+            const assertionId = extractFirestoreAssertionId(syncAttachErr);
+            activateFirestoreSafetyFallback(
+              'assertion',
+              assertionId
+                ? `Firestore ID: ${assertionId}`
+                : 'Firestore INTERNAL ASSERTION FAILED',
+            );
+          } else if (isFirestoreQuotaExhaustedError(syncAttachErr)) {
+            activateFirestoreSafetyFallback('quota');
+          } else {
+            const formatted = formatFirebaseSyncError(syncAttachErr);
+            activateFirestoreSafetyFallback('sync-error', formatted.message);
+          }
+        }
       };
 
       detachHooks.push(detach);
-      connect();
+      // Avoid racing parallel listener initialization from hidden background tabs;
+      // background tabs attach cleanly when brought to foreground.
+      if (document.visibilityState === 'visible' && !offlineAutonomousRef.current && !isQuotaCoolingDown()) {
+        connect();
+      }
       reconnectHooks.push(() => {
         if (isDetached && !disposed && !offlineAutonomousRef.current && !isQuotaCoolingDown()) {
           if (lastPermanentErrorAt > 0 && Date.now() - lastPermanentErrorAt < 45_000) {
             return;
           }
           attempts = 0;
-          void enableNetwork(db).catch(() => undefined);
           connect();
         }
       });
@@ -2086,22 +2439,82 @@ export function useCblsStore() {
       clearAllRetryTimers();
       detachHooks.forEach((fn) => fn());
     };
-    reconnectAllListenersRef.current = () => {
-      if (!disposed && navigator.onLine && !offlineAutonomousRef.current && !isQuotaCoolingDown()) {
-        void enableNetwork(db).catch(() => undefined);
-        reconnectHooks.forEach((fn) => fn());
+    reconnectAllListenersRef.current = async () => {
+      if (disposed || !navigator.onLine || offlineAutonomousRef.current || isQuotaCoolingDown()) {
+        return;
       }
+      try {
+        await safeEnableFirestoreNetwork();
+      } catch (err) {
+        if (isFirestoreInternalAssertionError(err)) {
+          const assertionId = extractFirestoreAssertionId(err);
+          activateFirestoreSafetyFallback(
+            'assertion',
+            assertionId ? `Firestore ID: ${assertionId}` : 'Firestore INTERNAL ASSERTION FAILED',
+          );
+          return;
+        }
+        if (isFirestoreQuotaExhaustedError(err)) {
+          activateFirestoreSafetyFallback('quota');
+          return;
+        }
+        const formatted = formatFirebaseSyncError(err);
+        activateFirestoreSafetyFallback('sync-error', formatted.message);
+        return;
+      }
+      if (disposed || offlineAutonomousRef.current || isQuotaCoolingDown()) return;
+      reconnectHooks.forEach((fn) => fn());
     };
 
-    const onReconnectListeners = () => {
-      if (navigator.onLine && !offlineAutonomousRef.current && !isQuotaCoolingDown()) {
-        reconnectHooks.forEach((fn) => fn());
+    // Single unified debounced resume handler (eliminates duplicate parallel reconnect/enableNetwork storms)
+    const scheduleResumeSync = (forceServerSnapshot: boolean) => {
+      if (disposed || !navigator.onLine || offlineAutonomousRef.current || isQuotaCoolingDown()) {
+        return;
+      }
+      if (resumeDebounceTimer !== null) {
+        window.clearTimeout(resumeDebounceTimer);
+      }
+      resumeDebounceTimer = window.setTimeout(() => {
+        resumeDebounceTimer = null;
+        if (
+          disposed ||
+          !navigator.onLine ||
+          offlineAutonomousRef.current ||
+          isQuotaCoolingDown()
+        ) {
+          return;
+        }
+        void (reconnectAllListenersRef.current?.() ?? Promise.resolve()).finally(() => {
+          flushAndRefresh(forceServerSnapshot);
+        });
+      }, 650);
+    };
+
+    const onOnline = () => {
+      setBrowserOnline(true);
+      scheduleResumeSync(true);
+    };
+    const onOffline = () => {
+      setBrowserOnline(false);
+      setCloudConnected(false);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        scheduleResumeSync(!cloudConnectedRef.current);
       }
     };
-    window.addEventListener('online', onReconnectListeners);
-    window.addEventListener('pageshow', onReconnectListeners);
-    window.addEventListener('focus', onReconnectListeners);
-    document.addEventListener('visibilitychange', onReconnectListeners);
+    const onPageShow = () => {
+      scheduleResumeSync(!cloudConnectedRef.current);
+    };
+    const onFocus = () => {
+      scheduleResumeSync(false);
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     subscribeResilient(
       (onError, onHealthy) =>
@@ -2427,7 +2840,12 @@ export function useCblsStore() {
 
     return () => {
       disposed = true;
+      listenerEpochRef.current += 1;
       window.clearInterval(outboxAutoRetryTimer);
+      if (resumeDebounceTimer !== null) {
+        window.clearTimeout(resumeDebounceTimer);
+        resumeDebounceTimer = null;
+      }
       clearAllRetryTimers();
       if (quotaCooldownTimerRef.current !== null) {
         window.clearTimeout(quotaCooldownTimerRef.current);
@@ -2435,15 +2853,22 @@ export function useCblsStore() {
       }
       detachAllListenersRef.current = null;
       reconnectAllListenersRef.current = null;
+      window.removeEventListener('error', onGlobalError);
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
+      window.removeEventListener('storage', onStorageSyncGuard);
+      if (guardChannel) {
+        try {
+          guardChannel.close();
+        } catch {
+          // ignore
+        }
+        syncGuardChannelRef.current = null;
+      }
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('online', onReconnectListeners);
-      window.removeEventListener('pageshow', onReconnectListeners);
-      window.removeEventListener('focus', onReconnectListeners);
-      document.removeEventListener('visibilitychange', onReconnectListeners);
       listenerRegistryRef.current.forEach((u) => {
         try {
           u();
@@ -2461,6 +2886,7 @@ export function useCblsStore() {
     syncOfflineOutboxToFirebase,
     refreshCatalogFromServer,
     refreshMediaStats,
+    activateFirestoreSafetyFallback,
     activateQuotaCacheFallback,
     clearQuotaCacheMode,
   ]);
@@ -3595,29 +4021,67 @@ export function useCblsStore() {
   }, [species, sightings, localMediaStats.totalBytes]);
 
   const toggleAutonomousMode = useCallback(async () => {
-    const next = !offlineAutonomousMode;
-    setOfflineAutonomousMode(next);
-    offlineAutonomousRef.current = next;
-    try {
-      if (next) {
-        await disableNetwork(db);
-        setCloudConnected(false);
-        setStatusMessage(
-          'Modo Campo Autónomo activado: Todo se guarda en IndexedDB local sin consumir red.',
-        );
-      } else {
-        await enableNetwork(db);
-        setStatusMessage(
-          'Enlace en la nube reactivado: sincronizando registros pendientes con Firebase...',
-        );
-        if (navigator.onLine) {
-          void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
+    const next = !offlineAutonomousRef.current;
+    setIsTogglingLiveMode(true);
+
+    // Serialize "En vivo" <-> "Modo Campo Autónomo" transitions so Firestore listeners and
+    // enableNetwork/disableNetwork never overlap or race (prevents INTERNAL ASSERTION FAILED b815).
+    const transition = liveTransitionLockRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        setOfflineAutonomousMode(next);
+        offlineAutonomousRef.current = next;
+        try {
+          if (next) {
+            // Detach all active listeners FIRST before disabling Firestore network
+            listenerEpochRef.current += 1;
+            detachAllListenersRef.current?.();
+            await new Promise((resolve) => window.setTimeout(resolve, 60));
+            await safeDisableFirestoreNetwork();
+            setCloudConnected(false);
+            setStatusMessage(
+              'Modo Campo Autónomo activado: Todo se guarda en IndexedDB local sin consumir red.',
+            );
+          } else {
+            if (Date.now() < quotaCooldownUntilRef.current) {
+              setStatusMessage(
+                'Modo caché local en pausa de protección temporal. Tus registros y media permanecen intactos en IndexedDB; puedes exportar respaldo JSON ahora.',
+              );
+              return;
+            }
+            // Re-enable network FIRST while listeners are detached, then attach once sequentially
+            await safeEnableFirestoreNetwork(true);
+            await new Promise((resolve) => window.setTimeout(resolve, 60));
+            await reconnectAllListenersRef.current?.();
+            setStatusMessage(
+              'Enlace en la nube reactivado: sincronizando registros pendientes con Firebase...',
+            );
+            if (navigator.onLine && Date.now() >= quotaCooldownUntilRef.current) {
+              void syncOfflineOutboxToFirebase({ silentIfEmpty: true });
+            }
+          }
+        } catch (err) {
+          console.error('Error al cambiar estado de red Firestore:', err);
+          if (isFirestoreInternalAssertionError(err)) {
+            const assertionId = extractFirestoreAssertionId(err);
+            activateFirestoreSafetyFallback(
+              'assertion',
+              assertionId ? `Firestore ID: ${assertionId}` : 'Firestore INTERNAL ASSERTION FAILED',
+            );
+          } else if (isFirestoreQuotaExhaustedError(err)) {
+            activateFirestoreSafetyFallback('quota');
+          } else {
+            const formatted = formatFirebaseSyncError(err);
+            activateFirestoreSafetyFallback('sync-error', formatted.message);
+          }
+        } finally {
+          setIsTogglingLiveMode(false);
         }
-      }
-    } catch (err) {
-      console.error('Error al cambiar estado de red Firestore:', err);
-    }
-  }, [offlineAutonomousMode, syncOfflineOutboxToFirebase]);
+      });
+
+    liveTransitionLockRef.current = transition;
+    await transition;
+  }, [syncOfflineOutboxToFirebase, activateFirestoreSafetyFallback]);
 
   // Upsert sample species (strictly Admin-only: Prof. Jorge Carvajal Vanegas)
   const upsertSpecies = useCallback(
@@ -3769,7 +4233,8 @@ export function useCblsStore() {
       );
 
       // Save immediately in IndexedDB + UI state (instantaneous even in zero-signal mountains)
-      const isOfflineNow = effectiveOffline || !navigator.onLine;
+      const isCooldownNow = Date.now() < quotaCooldownUntilRef.current;
+      const isOfflineNow = effectiveOffline || !navigator.onLine || isCooldownNow;
       const localRecord: SpeciesRecord = {
         ...cleanPayload,
         synced: !isOfflineNow,
@@ -3843,7 +4308,9 @@ export function useCblsStore() {
         );
         setStorageError(null);
         setStatusMessage(
-          `Especie guardada offline en el dispositivo: ${localRecord.commonName}. Se sincronizará con Firebase al recuperar señal.`,
+          isCooldownNow
+            ? `Especie guardada en cola local IndexedDB: ${localRecord.commonName}. Se sincronizará cuando finalice la pausa de protección.`
+            : `Especie guardada offline en el dispositivo: ${localRecord.commonName}. Se sincronizará con Firebase al recuperar señal.`,
         );
         return true;
       }
@@ -3857,7 +4324,7 @@ export function useCblsStore() {
       // para que el botón "Guardar" responda al instante y los cambios se propaguen en tiempo real a todos los dispositivos.
       void (async () => {
         try {
-          await enableNetwork(db).catch(() => undefined);
+          await safeEnableFirestoreNetwork();
           await Promise.race([
             setDoc(doc(db, 'species', cleanPayload.id), cleanPayload),
             new Promise<never>((_resolve, reject) => {
@@ -3900,6 +4367,20 @@ export function useCblsStore() {
             createdAt: nowIso,
             retries: 0,
           });
+          if (isFirestoreInternalAssertionError(err)) {
+            const assertionId = extractFirestoreAssertionId(err);
+            activateFirestoreSafetyFallback(
+              'assertion',
+              assertionId ? `Firestore ID: ${assertionId}` : 'Firestore INTERNAL ASSERTION FAILED',
+            );
+          } else if (isFirestoreQuotaExhaustedError(err)) {
+            activateFirestoreSafetyFallback('quota');
+          } else {
+            const formatted = formatFirebaseSyncError(err);
+            if (formatted.code === 'sync-error') {
+              activateFirestoreSafetyFallback('sync-error', formatted.message);
+            }
+          }
           await appendCloudChangeLog(
             exists ? 'Editó especie' : 'Creó especie',
             `${localRecord.commonName} (${localRecord.catalogCode})`,
@@ -3913,7 +4394,14 @@ export function useCblsStore() {
 
       return true;
     },
-    [species, userSession, effectiveOffline, enqueueOutbox, appendCloudChangeLog],
+    [
+      species,
+      userSession,
+      effectiveOffline,
+      enqueueOutbox,
+      appendCloudChangeLog,
+      activateFirestoreSafetyFallback,
+    ],
   );
 
   // Delete Species + its sightings (strictly requires Admin session + verified personal Admin PIN)
@@ -4290,6 +4778,26 @@ export function useCblsStore() {
         return;
       }
 
+      if (Date.now() < quotaCooldownUntilRef.current) {
+        const queuedEntry: SightingEntry = { ...localEntry, synced: false };
+        await idbSaveSighting(queuedEntry).catch(() => undefined);
+        setSightings((prev) =>
+          prev.map((s) => (s.id === queuedEntry.id ? queuedEntry : s)),
+        );
+        await enqueueOutbox({
+          id: `outbox-si-${queuedEntry.id}`,
+          kind: 'sighting_create',
+          entityId: queuedEntry.id,
+          payload: queuedEntry,
+          createdAt: nowIso,
+          retries: 0,
+        });
+        setStatusMessage(
+          'Modo caché local activo: avistamiento y archivos guardados en cola IndexedDB sin pérdida.',
+        );
+        return;
+      }
+
       // Online path: upload each media file individually with Firestore fallback, then write Firestore
       try {
         let finalPhotoUrl = basePayload.photoUrl;
@@ -4392,6 +4900,20 @@ export function useCblsStore() {
           createdAt: nowIso,
           retries: 0,
         });
+        if (isFirestoreInternalAssertionError(err)) {
+          const assertionId = extractFirestoreAssertionId(err);
+          activateFirestoreSafetyFallback(
+            'assertion',
+            assertionId ? `Firestore ID: ${assertionId}` : 'Firestore INTERNAL ASSERTION FAILED',
+          );
+        } else if (isFirestoreQuotaExhaustedError(err)) {
+          activateFirestoreSafetyFallback('quota');
+        } else {
+          const formatted = formatFirebaseSyncError(err);
+          if (formatted.code === 'sync-error') {
+            activateFirestoreSafetyFallback('sync-error', formatted.message);
+          }
+        }
         await appendCloudChangeLog(
           'Registró avistamiento',
           targetSpeciesLabel,
@@ -4409,6 +4931,7 @@ export function useCblsStore() {
       enqueueOutbox,
       appendCloudChangeLog,
       refreshMediaStats,
+      activateFirestoreSafetyFallback,
     ],
   );
 
@@ -4872,7 +5395,7 @@ export function useCblsStore() {
       const actorNameForLog =
         authCheck.assignedName || userSession?.observerName || existing.observer;
 
-      if (isOfflineNow) {
+      if (isOfflineNow || Date.now() < quotaCooldownUntilRef.current) {
         await enqueueCoalescedSightingEdit(localEntry);
         await appendCloudChangeLog(
           logAction,
@@ -4882,10 +5405,10 @@ export function useCblsStore() {
         );
         setStatusMessage(
           promotingDraftToCuration
-            ? 'Borrador confirmado y encolado para envío a Curaduría en cuanto recuperes internet.'
+            ? 'Borrador confirmado y encolado en IndexedDB para envío a Curaduría.'
             : revertedVerifiedToReview
-              ? 'Cambios guardados offline (volverá a Curaduría al sincronizarse con internet).'
-              : 'Avistamiento guardado localmente en cola de sincronización. Se subirá al recuperar internet.',
+              ? 'Cambios guardados en cola local IndexedDB (volverá a Curaduría al sincronizarse).'
+              : 'Avistamiento guardado localmente en cola de sincronización IndexedDB.',
         );
         return true;
       }
@@ -5002,6 +5525,20 @@ export function useCblsStore() {
           prev.map((s) => (s.id === unsyncedEntry.id ? unsyncedEntry : s)),
         );
         await enqueueCoalescedSightingEdit(unsyncedEntry);
+        if (isFirestoreInternalAssertionError(err)) {
+          const assertionId = extractFirestoreAssertionId(err);
+          activateFirestoreSafetyFallback(
+            'assertion',
+            assertionId ? `Firestore ID: ${assertionId}` : 'Firestore INTERNAL ASSERTION FAILED',
+          );
+        } else if (isFirestoreQuotaExhaustedError(err)) {
+          activateFirestoreSafetyFallback('quota');
+        } else {
+          const formatted = formatFirebaseSyncError(err);
+          if (formatted.code === 'sync-error') {
+            activateFirestoreSafetyFallback('sync-error', formatted.message);
+          }
+        }
         await appendCloudChangeLog(
           logAction,
           sp ? `${sp.commonName} (${sp.catalogCode})` : existing.occurrenceId,
@@ -5026,6 +5563,7 @@ export function useCblsStore() {
       enqueueOutbox,
       appendCloudChangeLog,
       refreshMediaStats,
+      activateFirestoreSafetyFallback,
     ],
   );
 
@@ -5218,8 +5756,13 @@ export function useCblsStore() {
 
     if (Date.now() < quotaCooldownUntilRef.current) {
       void reloadFromIdb();
+      const reason = firestoreFallbackReasonRef.current;
       setStatusMessage(
-        'Modo caché local (cuota temporal): mostrando avistamientos y fichas desde el dispositivo mientras concluye la pausa automática.',
+        reason === 'assertion'
+          ? 'Modo caché local (protección Firestore): tus registros y media siguen seguros en IndexedDB. Puedes exportar respaldo JSON mientras concluye la pausa automática.'
+          : reason === 'sync-error'
+            ? 'Modo caché local (error de sincronización): cola local intacta en IndexedDB mientras concluye la pausa automática.'
+            : 'Modo caché local (cuota temporal): mostrando avistamientos y fichas desde el dispositivo mientras concluye la pausa automática.',
       );
       return;
     }
@@ -5227,9 +5770,25 @@ export function useCblsStore() {
     setStorageError(null);
 
     try {
-      await enableNetwork(db);
+      await safeEnableFirestoreNetwork(true);
     } catch (netErr) {
       const formatted = formatFirebaseSyncError(netErr);
+      if (isFirestoreInternalAssertionError(netErr)) {
+        const assertionId = extractFirestoreAssertionId(netErr);
+        activateFirestoreSafetyFallback(
+          'assertion',
+          assertionId ? `Firestore ID: ${assertionId}` : formatted.message,
+        );
+        return;
+      }
+      if (isFirestoreQuotaExhaustedError(netErr)) {
+        activateFirestoreSafetyFallback('quota', formatted.message);
+        return;
+      }
+      if (formatted.code === 'sync-error') {
+        activateFirestoreSafetyFallback('sync-error', formatted.message);
+        return;
+      }
       setStorageError(`No se pudo reconectar la red de Firebase: ${formatted.message}`);
       return;
     }
@@ -5268,11 +5827,23 @@ export function useCblsStore() {
         userSession.observerName,
       );
     } catch (logErr) {
+      if (isFirestoreInternalAssertionError(logErr)) {
+        const assertionId = extractFirestoreAssertionId(logErr);
+        activateFirestoreSafetyFallback(
+          'assertion',
+          assertionId ? `Firestore ID: ${assertionId}` : 'Firestore INTERNAL ASSERTION FAILED',
+        );
+        return;
+      }
       if (isFirestoreQuotaExhaustedError(logErr)) {
-        activateQuotaCacheFallback();
+        activateFirestoreSafetyFallback('quota');
         return;
       }
       const formatted = formatFirebaseSyncError(logErr);
+      if (formatted.code === 'sync-error') {
+        activateFirestoreSafetyFallback('sync-error', formatted.message);
+        return;
+      }
       console.warn('Error al registrar acta de sincronización (synclogs):', formatted);
       auditLogError = formatted.message;
     }
@@ -5326,6 +5897,8 @@ export function useCblsStore() {
     syncOfflineOutboxToFirebase,
     refreshCatalogFromServer,
     appendCloudChangeLog,
+    reloadFromIdb,
+    activateFirestoreSafetyFallback,
   ]);
 
   // JSON Import across all devices via Cloud Firestore
@@ -5454,9 +6027,33 @@ export function useCblsStore() {
       sightings,
       syncLogs,
       changeLogs,
+      pendingOutbox: outboxItems,
+      pendingMedia: pendingMediaCaptures.map(({ blob: _omitBlob, ...meta }) => meta),
     }),
-    [checksum, species, sightings, syncLogs, changeLogs],
+    [checksum, species, sightings, syncLogs, changeLogs, outboxItems, pendingMediaCaptures],
   );
+
+  const downloadBackupJson = useCallback(() => {
+    try {
+      const payload = JSON.stringify(exportBackupObject(), null, 2);
+      const blob = new Blob([payload], { type: 'application/json;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Respaldo_Bitacora_CBLS_${stamp}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setStatusMessage(
+        `Respaldo JSON descargado con ${species.length} especies, ${sightings.length} avistamientos y ${outboxItems.length} elemento(s) en cola local.`,
+      );
+    } catch (err) {
+      console.error('Error al exportar respaldo JSON local:', err);
+      setStorageError('No se pudo generar la descarga del respaldo JSON.');
+    }
+  }, [exportBackupObject, species.length, sightings.length, outboxItems.length]);
 
   const validateSighting = useCallback(
     async (
@@ -6582,9 +7179,12 @@ export function useCblsStore() {
     toggleSightingLocationPrivacy,
     toggleSightingMapHighlight,
     offlineAutonomousMode,
+    isTogglingLiveMode,
     effectiveOffline,
     wsConnected,
     quotaCacheMode,
+    firestoreFallbackReason,
+    firestoreFallbackDetail,
     quotaCooldownUntil,
     lastSavedIso,
     pendingSyncCount,
@@ -6609,6 +7209,7 @@ export function useCblsStore() {
     importBackupJson,
     resetAllDataToZero,
     exportBackupObject,
+    downloadBackupJson,
     reloadFromIdb,
   };
 }
