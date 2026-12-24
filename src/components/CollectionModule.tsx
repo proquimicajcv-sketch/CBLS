@@ -63,6 +63,11 @@ import {
   obtenerEtiquetaEstatusMigratorioCBLS,
 } from '../utils/migratoryStatus';
 import { resolverFotoUrlEspecieCBLS } from '../utils/platformCore';
+import {
+  esEspecieRegistroRaroCBLS,
+  RARE_SPECIES_BADGE,
+  RARE_SPECIES_LABEL,
+} from '../utils/rareSpeciesCatalog';
 import { buildSpeciesPhotoGallery } from '../utils/sexualDimorphismCatalog';
 import {
   Button,
@@ -868,6 +873,7 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
               : null;
 
             const photoGallery = buildSpeciesPhotoGallery(sp);
+            const isRareSpecies = esEspecieRegistroRaroCBLS(sp);
             const deferredSlidesLabel =
               photoGallery.slides && photoGallery.slides.length >= 2
                 ? photoGallery.variantKind === 'dimorfismo'
@@ -915,33 +921,43 @@ export const CollectionModule: React.FC<CollectionModuleProps> = ({
                   </div>
 
                   <div className="space-y-2 p-4">
-                    <p className="text-xs text-muted">
-                      <span className="font-mono">{sp.catalogCode}</span>
-                      {' · '}
-                      <span>{sp.taxon}</span>
-                      {' · '}
-                      <span
-                        className={
-                          sp.curationStatus === 'Validado'
-                            ? 'text-secondary'
-                            : 'text-muted'
-                        }
-                      >
-                        {sp.curationStatus}
-                      </span>
-                      {' · '}
-                      <span
-                        className={
-                          ['CR', 'EN', 'VU'].includes(sp.iucn) || sp.medicalAlert
-                            ? 'font-mono font-semibold text-coral'
-                            : 'font-mono text-muted'
-                        }
-                      >
-                        {sp.medicalAlert
-                          ? `UICN ${sp.iucn} · ${getKingdomSchema(sp.taxon).alertBadgeShort}`
-                          : `UICN ${sp.iucn}`}
-                      </span>
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <p className="text-xs text-muted">
+                        <span className="font-mono">{sp.catalogCode}</span>
+                        {' · '}
+                        <span>{sp.taxon}</span>
+                        {' · '}
+                        <span
+                          className={
+                            sp.curationStatus === 'Validado'
+                              ? 'text-secondary'
+                              : 'text-muted'
+                          }
+                        >
+                          {sp.curationStatus}
+                        </span>
+                        {' · '}
+                        <span
+                          className={
+                            ['CR', 'EN', 'VU'].includes(sp.iucn) || sp.medicalAlert
+                              ? 'font-mono font-semibold text-coral'
+                              : 'font-mono text-muted'
+                          }
+                        >
+                          {sp.medicalAlert
+                            ? `UICN ${sp.iucn} · ${getKingdomSchema(sp.taxon).alertBadgeShort}`
+                            : `UICN ${sp.iucn}`}
+                        </span>
+                      </p>
+                      {isRareSpecies && (
+                        <span
+                          title={RARE_SPECIES_LABEL}
+                          className="inline-flex items-center rounded border border-violet-400/55 bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight text-violet-200"
+                        >
+                          {RARE_SPECIES_BADGE}
+                        </span>
+                      )}
+                    </div>
 
                     <div>
                       <h3 className="text-lg font-semibold text-foreground">

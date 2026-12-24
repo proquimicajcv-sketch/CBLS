@@ -143,6 +143,8 @@ export interface SpeciesRecord {
   fotoMelanismoUrl?: string;
   fotoMelanismoCredito?: string;
   notaMelanismo?: string;
+  /** Especie de baja detectabilidad / muy poco observada ("Raro / Baja detectabilidad") */
+  registroRaro?: boolean;
   updatedAt: string;
   synced: boolean;
   creatorName?: string;

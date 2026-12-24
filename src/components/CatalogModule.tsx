@@ -132,6 +132,11 @@ import {
 } from './SpeciesEducationUi';
 import { PhotoCreditStrip } from './PhotoCreditStrip';
 import {
+  esEspecieRegistroRaroCBLS,
+  RARE_SPECIES_BADGE,
+  RARE_SPECIES_LABEL,
+} from '../utils/rareSpeciesCatalog';
+import {
   Button,
   Field,
   inputClassName,
@@ -241,6 +246,7 @@ function createEmptySpeciesDraft(
     fotoMelanismoUrl: '',
     fotoMelanismoCredito: '',
     notaMelanismo: '',
+    registroRaro: false,
     updatedAt: new Date().toISOString(),
     synced: false,
     creatorName: user?.observerName,
@@ -311,6 +317,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
     fotoMelanismoUrl: sp.fotoMelanismoUrl || '',
     fotoMelanismoCredito: sp.fotoMelanismoCredito || '',
     notaMelanismo: sp.notaMelanismo || '',
+    registroRaro: esEspecieRegistroRaroCBLS(sp),
     bioacoustics: {
       ...sp.bioacoustics,
       notes: isBlankOrDefaultBioNote(sp.bioacoustics.notes)
@@ -968,6 +975,7 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
       fotoMelanismoUrl: preservedFotoMelanismoUrl,
       fotoMelanismoCredito: preservedFotoMelanismoCredito,
       notaMelanismo: preservedNotaMelanismo,
+      registroRaro: Boolean(draft.registroRaro),
       isSample: true,
       latitude: undefined,
       longitude: undefined,
@@ -1668,12 +1676,27 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                     </span>
                   </div>
 
-                  <h2 className="mt-1.5 text-2xl font-semibold text-foreground">
-                    {activeSpecies.commonName}
-                  </h2>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <h2 className="text-2xl font-semibold text-foreground">
+                      {activeSpecies.commonName}
+                    </h2>
+                    {esEspecieRegistroRaroCBLS(activeSpecies) && (
+                      <span
+                        title={RARE_SPECIES_LABEL}
+                        className="inline-flex items-center rounded border border-violet-400/60 bg-violet-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-violet-200"
+                      >
+                        {RARE_SPECIES_BADGE}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-lg italic text-muted">
                     {activeSpecies.scientificName}
                   </p>
+                  {esEspecieRegistroRaroCBLS(activeSpecies) && (
+                    <p className="mt-0.5 text-[11px] font-medium text-violet-300/90">
+                      {RARE_SPECIES_LABEL} · Especie priorizada de monitoreo
+                    </p>
+                  )}
                   {activeSpecies.botanicalGroup && (
                     <p className="mt-1 text-xs font-medium text-secondary">
                       {activeSchema.botanicalGroupLabel}: {activeSpecies.botanicalGroup}
@@ -3377,6 +3400,35 @@ export const CatalogModule: React.FC<CatalogModuleProps> = ({
                           </Field>
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {isAdmin && (
+                    <div className="rounded-lg border border-border bg-background/60 p-3.5">
+                      <label className="flex cursor-pointer items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(draft.registroRaro)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setDraft((p) => ({
+                              ...p,
+                              registroRaro: checked,
+                            }));
+                          }}
+                          className="mt-0.5 h-4 w-4 rounded border-border bg-input accent-violet-400"
+                        />
+                        <div>
+                          <span className="text-xs font-semibold text-foreground">
+                            {RARE_SPECIES_LABEL} ({RARE_SPECIES_BADGE})
+                          </span>
+                          <p className="text-[11px] text-muted">
+                            {draft.registroRaro
+                              ? 'Activo: muestra el badge «◆ Registro raro» en Colección y Ficha, y resalta sus pines con un anillo sutil en el Mapa.'
+                              : 'Activa esta marca solo en especies elusivas, fosoriales, de dosel o de altísimo valor de monitoreo (no en especies comunes).'}
+                          </p>
+                        </div>
+                      </label>
                     </div>
                   )}
 

@@ -99,6 +99,7 @@ import {
   computeMelanismPatch,
   computeSexualDimorphismPatch,
 } from '../utils/sexualDimorphismCatalog';
+import { computeRegistroRaroPatch } from '../utils/rareSpeciesCatalog';
 import {
   AMBITO_REGISTRO_CBLS,
   esAvistamientoOficialCBLS,
@@ -528,6 +529,13 @@ function normalizeSpeciesPhotoRecord(sp: SpeciesRecord): SpeciesRecord {
     next = {
       ...next,
       ...melanismPatch,
+    };
+  }
+  const rarePatch = computeRegistroRaroPatch(next);
+  if (Object.keys(rarePatch).length > 0) {
+    next = {
+      ...next,
+      ...rarePatch,
     };
   }
   return next;
@@ -1184,6 +1192,10 @@ export function useCblsStore() {
           const melanismPatch = computeMelanismPatch(sp);
           if (Object.keys(melanismPatch).length > 0) {
             Object.assign(patch, melanismPatch);
+          }
+          const rarePatch = computeRegistroRaroPatch(sp);
+          if (Object.keys(rarePatch).length > 0) {
+            Object.assign(patch, rarePatch);
           }
           if (Object.keys(patch).length > 0) {
             toBackfill.push({ id: sp.id, patch });

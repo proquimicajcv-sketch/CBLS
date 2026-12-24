@@ -69,6 +69,11 @@ import {
   puedeEditarCoordenadasAvistamientoCBLS,
   puedeOcultarUbicacionCBLS,
 } from '../utils/locationPrivacy';
+import {
+  esEspecieRegistroRaroCBLS,
+  RARE_SPECIES_BADGE,
+  RARE_SPECIES_LABEL,
+} from '../utils/rareSpeciesCatalog';
 import { Button, SpecimenImage, Surface } from './ui';
 
 interface GisMapModuleProps {
@@ -152,34 +157,54 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function createPinIcon(fill: string, isSelected: boolean, isProbe = false): L.DivIcon {
-  const size = isSelected || isProbe ? 34 : 28;
-  const ring = isSelected ? '#FFFFFF' : '#030F0A';
+function createPinIcon(
+  fill: string,
+  isSelected: boolean,
+  isProbe = false,
+  isRare = false,
+): L.DivIcon {
+  const size = isSelected || isProbe ? 34 : isRare ? 32 : 28;
+  const ring = isSelected ? '#FFFFFF' : isRare ? '#E9D5FF' : '#030F0A';
   const strokeWidth = isSelected ? 2.6 : 2;
   const centerDot = isProbe ? '#030F0A' : '#030F0A';
+  const rareRingSvg =
+    isRare && !isProbe
+      ? `<circle cx="14" cy="11.2" r="11.4" fill="rgba(168, 85, 247, 0.14)" stroke="#C084FC" stroke-width="1.6" />`
+      : '';
 
   return L.divIcon({
-    className: 'cbls-leaflet-pin',
+    className: isRare ? 'cbls-leaflet-pin cbls-leaflet-pin-rare' : 'cbls-leaflet-pin',
     iconSize: [size, size],
     iconAnchor: [size / 2, size - 2],
     popupAnchor: [0, -(size - 6)],
-    html: `<svg width="${size}" height="${size}" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 4px rgba(0,0,0,0.65)); display:block;">
+    html: `<svg width="${size}" height="${size}" viewBox="-2 -2 32 32" xmlns="http://www.w3.org/2000/svg" style="filter: ${
+      isRare && !isProbe
+        ? 'drop-shadow(0 0 5px rgba(192,132,252,0.7)) drop-shadow(0 2px 4px rgba(0,0,0,0.65))'
+        : 'drop-shadow(0 2px 4px rgba(0,0,0,0.65))'
+    }; display:block;">
+      ${rareRingSvg}
       <path d="M14 2C8.9 2 4.8 6.1 4.8 11.2c0 6.8 9.2 14.8 9.2 14.8s9.2-8 9.2-14.8C23.2 6.1 19.1 2 14 2z" fill="${escapeHtml(fill)}" stroke="${ring}" stroke-width="${strokeWidth}"/>
       <circle cx="14" cy="11" r="3.4" fill="${centerDot}" />
     </svg>`,
   });
 }
 
-function createExternalPinIcon(isSelected: boolean): L.DivIcon {
-  const size = isSelected ? 38 : 32;
-  const strokeColor = isSelected ? '#FFFFFF' : '#FDE68A';
+function createExternalPinIcon(isSelected: boolean, isRare = false): L.DivIcon {
+  const size = isSelected ? 38 : isRare ? 34 : 32;
+  const strokeColor = isSelected ? '#FFFFFF' : isRare ? '#E9D5FF' : '#FDE68A';
+  const rareOuterRing = isRare
+    ? `<circle cx="16" cy="13" r="13.8" fill="none" stroke="#C084FC" stroke-width="1.5" />`
+    : '';
 
   return L.divIcon({
-    className: 'cbls-leaflet-pin-external',
+    className: isRare
+      ? 'cbls-leaflet-pin-external cbls-leaflet-pin-rare'
+      : 'cbls-leaflet-pin-external',
     iconSize: [size, size],
     iconAnchor: [size / 2, size - 3],
     popupAnchor: [0, -(size - 6)],
-    html: `<svg width="${size}" height="${size}" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 5px rgba(0,0,0,0.75)); display:block;">
+    html: `<svg width="${size}" height="${size}" viewBox="-1 -1 34 34" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 5px rgba(0,0,0,0.75)); display:block;">
+      ${rareOuterRing}
       <circle cx="16" cy="13" r="11.5" fill="rgba(245, 158, 11, 0.16)" stroke="#F59E0B" stroke-width="1.6" stroke-dasharray="3.5 2.5" />
       <path d="M16 4C11.3 4 7.5 7.8 7.5 12.5c0 6.2 8.5 13.5 8.5 13.5s8.5-7.3 8.5-13.5C24.5 7.8 20.7 4 16 4z" fill="#F59E0B" stroke="${strokeColor}" stroke-width="${isSelected ? 2.5 : 2}"/>
       <rect x="13.2" y="9.8" width="5.6" height="5.6" transform="rotate(45 16 12.6)" fill="#030F0A" />
@@ -199,15 +224,20 @@ function createLandmarkIcon(): L.DivIcon {
   });
 }
 
-function createProtectedZoneIcon(isSelected: boolean): L.DivIcon {
-  const size = isSelected ? 30 : 24;
+function createProtectedZoneIcon(isSelected: boolean, isRare = false): L.DivIcon {
+  const size = isSelected ? 30 : isRare ? 26 : 24;
   const border = isSelected ? '#FFFFFF' : '#F59E0B';
+  const rareRingShadow = isRare
+    ? '0 0 0 3px rgba(192,132,252,0.65), 0 2px 8px rgba(0,0,0,0.65)'
+    : '0 2px 8px rgba(0,0,0,0.65)';
   return L.divIcon({
-    className: 'cbls-leaflet-protected-zone',
+    className: isRare
+      ? 'cbls-leaflet-protected-zone cbls-leaflet-pin-rare'
+      : 'cbls-leaflet-protected-zone',
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
     popupAnchor: [0, -(size / 2)],
-    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:rgba(120,53,15,0.88);border:2px solid ${border};display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.65);">
+    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:rgba(120,53,15,0.88);border:2px solid ${border};display:flex;align-items:center;justify-content:center;box-shadow:${rareRingShadow};">
       <svg width="${Math.round(size * 0.56)}" height="${Math.round(size * 0.56)}" viewBox="0 0 24 24" fill="none" stroke="#FDE68A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
       </svg>
@@ -326,6 +356,7 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
     'solo_cbls',
   );
   const [importantOnly, setImportantOnly] = useState<boolean>(false);
+  const [rareOnly, setRareOnly] = useState<boolean>(false);
   const [mapType, setMapType] = useState<GisLayerOption>('hybrid');
   const [selectedSightingId, setSelectedSightingId] = useState<string | null>(
     null,
@@ -378,17 +409,27 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
   const scopedSightings =
     scopeFilter === 'solo_cbls' ? cblsSightings : allNormalizedSightings;
 
+  const rareSightingsInScope = useMemo(
+    () =>
+      scopedSightings.filter((obs) =>
+        esEspecieRegistroRaroCBLS(speciesLookup[obs.speciesId]),
+      ),
+    [scopedSightings, speciesLookup],
+  );
+
   const filteredSightings = useMemo(() => {
     const base = importantOnly
       ? allNormalizedSightings.filter((obs) => esHallazgoImportanteEnMapaCBLS(obs))
       : scopedSightings;
     return base.filter((obs) => {
-      if (taxonFilter === 'Todos') return true;
       const sp = speciesLookup[obs.speciesId];
+      if (rareOnly && !esEspecieRegistroRaroCBLS(sp)) return false;
+      if (taxonFilter === 'Todos') return true;
       return sp?.taxon === taxonFilter;
     });
   }, [
     importantOnly,
+    rareOnly,
     allNormalizedSightings,
     scopedSightings,
     speciesLookup,
@@ -408,6 +449,9 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
       if (taxonFilter !== 'Todos') {
         setTaxonFilter('Todos');
       }
+      if (rareOnly && !esEspecieRegistroRaroCBLS(speciesLookup[obs.speciesId])) {
+        setRareOnly(false);
+      }
       setSelectedSightingId(obs.id);
       const map = mapInstanceRef.current;
       if (map) {
@@ -419,7 +463,7 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
         });
       }
     },
-    [communityMode, currentUser, scopeFilter, taxonFilter],
+    [communityMode, currentUser, rareOnly, scopeFilter, speciesLookup, taxonFilter],
   );
 
   useEffect(() => {
@@ -647,9 +691,14 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
       const isSelected = selectedSightingId === obs.id;
       const isExternal = obs.enCbls === false;
       const isImportant = esHallazgoImportanteEnMapaCBLS(obs);
+      const isRare = !obsLabels.isPorIdentificar && esEspecieRegistroRaroCBLS(sp);
 
       const importantBadgeHtml = isImportant
         ? `<div style="display:inline-block;margin-bottom:4px;padding:2px 7px;border-radius:4px;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:10px;font-weight:800;letter-spacing:0.02em;">★ HALLAZGO DE IMPORTANCIA</div>`
+        : '';
+
+      const rareBadgeHtml = isRare
+        ? `<div style="display:inline-block;margin-bottom:4px;padding:2px 6px;border-radius:4px;background:#f3e8ff;color:#6b21a8;border:1px solid #a855f7;font-size:10px;font-weight:700;">${escapeHtml(RARE_SPECIES_BADGE)} · Baja detectabilidad</div>`
         : '';
 
       const externalBadgeHtml = isExternal
@@ -664,16 +713,17 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
         // Usuario sin permiso o Modo Comunidad: NUNCA mostrar pin exacto; solo área aproximada (~1 km)
         const areaCircle = L.circle([vis.approxLat, vis.approxLng], {
           radius: vis.radiusMeters,
-          color: '#f59e0b',
+          color: isRare ? '#c084fc' : '#f59e0b',
           fillColor: '#f59e0b',
-          fillOpacity: isSelected ? 0.24 : isImportant ? 0.2 : 0.14,
-          weight: isSelected ? 2.5 : isImportant ? 2 : 1.5,
+          fillOpacity: isSelected ? 0.24 : isImportant || isRare ? 0.2 : 0.14,
+          weight: isSelected ? 2.5 : isImportant || isRare ? 2 : 1.5,
           dashArray: '6 5',
         });
 
         const blurredPopupHtml = `
           <div style="min-width:190px;max-width:250px;font-family:sans-serif;color:#0f172a;line-height:1.35;">
             ${importantBadgeHtml}
+            ${rareBadgeHtml}
             ${protectedBadgeHtml}
             ${externalBadgeHtml}
             <div style="font-size:13px;font-weight:700;">${escapeHtml(obsLabels.commonName)}</div>
@@ -692,9 +742,9 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
         const zoneMarker = L.marker([vis.approxLat, vis.approxLng], {
           icon: isImportant
             ? createImportantProtectedZoneIcon(isSelected)
-            : createProtectedZoneIcon(isSelected),
-          zIndexOffset: isImportant ? 650 : 0,
-          title: `${isImportant ? '★ Hallazgo de importancia · ' : ''}${obsLabels.commonName} · Ubicación protegida (~${vis.radiusKm} km)`,
+            : createProtectedZoneIcon(isSelected, isRare),
+          zIndexOffset: isImportant ? 650 : isRare ? 450 : 0,
+          title: `${isImportant ? '★ Hallazgo de importancia · ' : ''}${isRare ? `${RARE_SPECIES_BADGE} · ` : ''}${obsLabels.commonName} · Ubicación protegida (~${vis.radiusKm} km)`,
         });
         zoneMarker.bindPopup(blurredPopupHtml);
         zoneMarker.on('click', () => {
@@ -725,15 +775,16 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
         icon: isImportant
           ? createImportantPinIcon(isSelected)
           : isExternal
-            ? createExternalPinIcon(isSelected)
-            : createPinIcon(color, isSelected),
-        zIndexOffset: isImportant ? 650 : isSelected ? 500 : 0,
-        title: `${isImportant ? '★ Hallazgo de importancia · ' : ''}${obsLabels.commonName} · ${isExternal ? etiquetaRegistroExterno(obs) : obs.locality}`,
+            ? createExternalPinIcon(isSelected, isRare)
+            : createPinIcon(color, isSelected, false, isRare),
+        zIndexOffset: isImportant ? 650 : isSelected ? 500 : isRare ? 350 : 0,
+        title: `${isImportant ? '★ Hallazgo de importancia · ' : ''}${isRare ? `${RARE_SPECIES_BADGE} · ` : ''}${obsLabels.commonName} · ${isExternal ? etiquetaRegistroExterno(obs) : obs.locality}`,
       });
 
       const popupHtml = `
         <div style="min-width:190px;max-width:250px;font-family:sans-serif;color:#0f172a;line-height:1.35;">
           ${importantBadgeHtml}
+          ${rareBadgeHtml}
           ${protectedBadgeHtml}
           ${externalBadgeHtml}
           <div style="font-size:13px;font-weight:700;">${escapeHtml(obsLabels.commonName)}</div>
@@ -1092,7 +1143,45 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
               />
             </div>
 
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted">
+            {/* Leyenda del mapa + filtro "Solo registros raros" */}
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-[#05140D] px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-muted">
+                <span className="font-semibold text-foreground/85">Leyenda:</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-primary" />
+                  Pin por taxón
+                </span>
+                <span
+                  className="inline-flex items-center gap-1.5 text-violet-200"
+                  title={RARE_SPECIES_LABEL}
+                >
+                  <span className="h-3 w-3 rounded-full border-[1.5px] border-violet-400 bg-violet-500/30 shadow-[0_0_6px_rgba(192,132,252,0.75)]" />
+                  {RARE_SPECIES_BADGE}
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-amber-200/90">
+                  <span className="h-3 w-3 rounded-full border border-dashed border-amber-400 bg-amber-500/20" />
+                  Ubicación protegida (~1 km)
+                </span>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={rareOnly}
+                onClick={() => setRareOnly((prev) => !prev)}
+                title={`${RARE_SPECIES_LABEL} — filtra únicamente especies de baja detectabilidad`}
+                className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors ${
+                  rareOnly
+                    ? 'border-violet-300 bg-violet-400 text-[#0d0518]'
+                    : 'border-violet-400/50 bg-violet-500/15 text-violet-100 hover:border-violet-300 hover:bg-violet-500/25'
+                }`}
+              >
+                <span>◆</span>
+                <span>Solo registros raros ({rareSightingsInScope.length})</span>
+              </button>
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted">
               <span>
                 Inicio: Parque Central, San Marcos de Tarrazú ·{' '}
                 {filteredSightings.length} avistamientos · Toca cualquier punto
@@ -1280,6 +1369,15 @@ export const GisMapModule: React.FC<GisMapModuleProps> = ({
                           : ''}
                       </span>
                     )}
+                    {!activeLabels.isPorIdentificar &&
+                      esEspecieRegistroRaroCBLS(activeSpecies) && (
+                        <span
+                          title={RARE_SPECIES_LABEL}
+                          className="inline-flex items-center rounded border border-violet-400/60 bg-violet-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-violet-200"
+                        >
+                          {RARE_SPECIES_BADGE} · Baja detectabilidad
+                        </span>
+                      )}
                     {activeSighting.enCbls === false && (
                       <span className="inline-block rounded border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200">
                         {etiquetaRegistroExterno(activeSighting)}

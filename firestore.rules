@@ -113,6 +113,7 @@ service cloud.firestore {
           'fotoMelanismoUrl',
           'fotoMelanismoCredito',
           'notaMelanismo',
+          'registroRaro',
           'updatedAt',
           'synced',
           'creatorName'
@@ -158,6 +159,7 @@ service cloud.firestore {
         && (!('fotoMelanismoUrl' in data) || (data.fotoMelanismoUrl is string && data.fotoMelanismoUrl.size() <= 380000))
         && (!('fotoMelanismoCredito' in data) || (data.fotoMelanismoCredito is string && data.fotoMelanismoCredito.size() <= 300))
         && (!('notaMelanismo' in data) || (data.notaMelanismo is string && data.notaMelanismo.size() <= 1500))
+        && (!('registroRaro' in data) || data.registroRaro is bool)
         && data.updatedAt is string && data.updatedAt.size() <= 64
         && data.synced is bool
         && (!('creatorName' in data) || (data.creatorName is string && data.creatorName.size() <= 120));
@@ -475,6 +477,7 @@ service cloud.firestore {
           'fotoMelanismoUrl',
           'fotoMelanismoCredito',
           'notaMelanismo',
+          'registroRaro',
           'updatedAt',
           'synced',
           'creatorName'

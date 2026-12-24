@@ -473,6 +473,9 @@ export function toFirestoreSpeciesPayload(
   if (typeof raw.notaMelanismo === 'string' && raw.notaMelanismo.trim()) {
     payload.notaMelanismo = raw.notaMelanismo.trim().slice(0, 1500);
   }
+  if (typeof raw.registroRaro === 'boolean') {
+    payload.registroRaro = raw.registroRaro;
+  }
   if (typeof raw.creatorName === 'string' && raw.creatorName.trim()) {
     payload.creatorName = raw.creatorName.trim().slice(0, 120);
   }

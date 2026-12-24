@@ -85,6 +85,12 @@ import {
   countPendingSightingsForObserver,
   countVerifiedSightingsForObserver,
 } from '../utils/ranks';
+import { esEspeciePropiaCBLS } from '../utils/biogeographicRegion';
+import {
+  esEspecieRegistroRaroCBLS,
+  RARE_SPECIES_BADGE,
+  RARE_SPECIES_LABEL,
+} from '../utils/rareSpeciesCatalog';
 import { BrigadeChallengeCard, BrigadistaRankCard } from './BrigadistaBadges';
 import {
   CameraTrapBrigadePanel,
@@ -254,7 +260,17 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
     }
   };
 
-  const featuredSpecies = species[0] ?? null;
+  const featuredSpecies = React.useMemo(
+    () =>
+      species.find(
+        (sp) => esEspeciePropiaCBLS(sp) && esEspecieRegistroRaroCBLS(sp),
+      ) ??
+      species.find((sp) => esEspecieRegistroRaroCBLS(sp)) ??
+      species[0] ??
+      null,
+    [species],
+  );
+  const featuredIsRare = esEspecieRegistroRaroCBLS(featuredSpecies);
 
   const speciesMap = React.useMemo(
     () => new Map(species.map((s) => [s.id, s])),
@@ -715,13 +731,23 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({
                   />
                 </div>
                 <div className="min-w-0 space-y-2">
-                  <p className="truncate text-base font-bold text-white sm:text-lg">
-                    <span className="italic text-[#B8EBD0]">
-                      {featuredSpecies.scientificName}
-                    </span>{' '}
-                    <span className="text-white/40">|</span>{' '}
-                    <span>{featuredSpecies.commonName}</span>
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="truncate text-base font-bold text-white sm:text-lg">
+                      <span className="italic text-[#B8EBD0]">
+                        {featuredSpecies.scientificName}
+                      </span>{' '}
+                      <span className="text-white/40">|</span>{' '}
+                      <span>{featuredSpecies.commonName}</span>
+                    </p>
+                    {featuredIsRare && (
+                      <span
+                        title={RARE_SPECIES_LABEL}
+                        className="inline-flex shrink-0 items-center rounded border border-violet-400/60 bg-violet-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-violet-200"
+                      >
+                        {RARE_SPECIES_BADGE}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
